@@ -1,15 +1,12 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import "./style.css";
 
 export const metadata: Metadata = {
-  title: "40 DAYS CAMP",
-  description: "رحلة 40 يوم من الالتزام والإنجاز",
+  title: "40 DAYS CAMP | معسكر الأربعين يومًا",
+  description: "منصة متابعة ومذاكرة وتحدي لمدة 40 يومًا"
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="ar" dir="rtl">
-      <body>{children}</body>
-    </html>
-  );
+export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  return <html lang="ar" dir="rtl"><body>{children}</body></html>;
 }
