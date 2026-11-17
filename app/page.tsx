@@ -396,3 +396,349 @@ export default function Home() {
                         <div className="card">
                           <h3>ابدأ يومك بخطوة</h3>
                           <p className="muted">اختار مهمة، نفذها، وابعت إنجازك للدكتور عشان تعتمد وتكسب نقاطك.</p>
+                          <button className="primary" onClick={()=>setTab("tasks")}>عرض مهامي</button>
+                        </div>
+                        <div className="card">
+                          <h3>آخر الإعلانات</h3>
+                          <AnnouncementList items={announcements.slice(0,3)}/>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+
+                {tab==="requests" && isDoctor && (
+                  <section className="card">
+                    <h2>طلبات الانضمام</h2>
+                    {members.filter(m=>m.status==="pending").length===0 ? (
+                      <Empty>لا توجد طلبات جديدة.</Empty>
+                    ) : (
+                      members.filter(m=>m.status==="pending").map(m=>(
+                        <div className="listrow" key={m.id}>
+                          <div><b>{m.student?.full_name||"طالب"}</b><small>تاريخ الطلب: {dateTime(m.joined_at)}</small></div>
+                          <div className="actions">
+                            <button className="primary small" onClick={()=>reviewMember(m.id,"active")}>قبول</button>
+                            <button className="danger small" onClick={()=>reviewMember(m.id,"rejected")}>رفض</button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </section>
+                )}
+
+                {tab==="tasks" && (
+                  <>
+                    {isDoctor && (
+                      <section className="card">
+                        <h2>إضافة مهمة جديدة</h2>
+                        <form className="form inlineForm" onSubmit={createTask}>
+                          <label>اسم المهمة<input value={taskTitle} onChange={e=>setTaskTitle(e.target.value)} required placeholder="مثال: حل واجب الكيمياء"/></label>
+                          <label>المادة<input value={taskSubject} onChange={e=>setTaskSubject(e.target.value)} placeholder="المادة"/></label>
+                          <div className="rowFields">
+                            <label>اليوم<input type="number" min="1" max="40" value={taskDay} onChange={e=>setTaskDay(e.target.value)}/></label>
+                            <label>النقاط<input type="number" min="0" value={taskPoints} onChange={e=>setTaskPoints(e.target.value)}/></label>
+                          </div>
+                          <button className="primary">إضافة المهمة</button>
+                        </form>
+                      </section>
+                    )}
+                    <section className="card">
+                      <h2>{isDoctor?"المهام المنشورة":"مهامي"}</h2>
+                      {tasks.length===0 ? (
+                        <Empty>لا توجد مهام مضافة حتى الآن.</Empty>
+                      ) : (
+                        tasks.map(t=>{
+                          const sub=mySub(t.id);
+                          return (
+                            <div className="task" key={t.id}>
+                              <div className="taskTop">
+                                <div><b>{t.title}</b><small>{t.subject||"عام"} · اليوم {t.day_number||"—"}</small></div>
+                                <span className="points">{t.points} نقطة</span>
+                              </div>
+                              {t.description&&<p>{t.description}</p>}
+                              {isDoctor ? (
+                                <small>المهمة متاحة للطلاب المعتمدين.</small>
+                              ) : (
+                                <div className="taskBottom">
+                                  {sub ? (
+                                    <span className={"status "+sub.status}>
+                                      {sub.status==="approved"?"تم الاعتماد":sub.status==="submitted"?"بانتظار المراجعة":"مرفوض — أعيدي الإرسال"}
+                                    </span>
+                                  ) : (
+                                    <button className="primary small" onClick={()=>submitTask(t.id)}>إرسال الإنجاز</button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </section>
+                  </>
+                )}
+
+                {tab==="reviews" && isDoctor && (
+                  <section className="card">
+                    <h2>مراجعة الإنجازات</h2>
+                    {submissions.filter(s=>s.status==="submitted").length===0 ? (
+                      <Empty>لا توجد إنجازات تنتظر المراجعة.</Empty>
+                    ) : (
+                      submissions.filter(s=>s.status==="submitted").map(s=>(
+                        <div className="listrow" key={s.id}>
+                          <div><b>{s.student?.full_name||"طالب"} — {s.task?.title||"مهمة"}</b><small>{s.task?.subject||"عام"} · {dateTime(s.submitted_at)}</small></div>
+                          <div className="actions">
+                            <button className="primary small" onClick={()=>reviewSubmission(s.id,"approved")}>اعتماد</button>
+                            <button className="danger small" onClick={()=>reviewSubmission(s.id,"rejected")}>رفض</button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </section>
+                )}
+
+                {tab==="students" && isDoctor && (
+                  <>
+                    <section className="card">
+                      <h2>الطلاب</h2>
+                      {members.filter(m=>m.status==="active").map(m=>(
+                        <div className="listrow" key={m.id}>
+                          <div><b>{m.student?.full_name||"طالب"}</b><small>حالة الحساب: نشط</small></div>
+                          <button className="soft small" onClick={()=>setSelectedStudent(m.student_id)}>اختيار الطالب</button>
+                        </div>
+                      ))}
+                    </section>
+                    <section className="card">
+                      <h2>إضافة أو خصم نقاط</h2>
+                      <form className="form" onSubmit={addPoints}>
+                        <label>الطالب
+                          <select value={selectedStudent} onChange={e=>setSelectedStudent(e.target.value)} required>
+                            <option value="">اختاري طالبًا</option>
+                            {members.filter(m=>m.status==="active").map(m=><option key={m.student_id} value={m.student_id}>{m.student?.full_name}</option>)}
+                          </select>
+                        </label>
+                        <label>عدد النقاط (اكتبي رقمًا سالبًا للخصم)<input type="number" value={manualPoints} onChange={e=>setManualPoints(e.target.value)} required/></label>
+                        <label>السبب<input value={manualReason} onChange={e=>setManualReason(e.target.value)} required/></label>
+                        <button className="primary">حفظ النقاط</button>
+                      </form>
+                    </section>
+                    <section className="card">
+                      <h2>ملاحظة خاصة للطالب المحدد</h2>
+                      <form className="form" onSubmit={saveNote}>
+                        <textarea value={privateNote} onChange={e=>setPrivateNote(e.target.value)} required placeholder="ملاحظة لا يراها إلا الدكتور"/>
+                        <button className="primary">حفظ الملاحظة</button>
+                      </form>
+                    </section>
+                  </>
+                )}
+
+                {tab==="study" && !isDoctor && (
+                  <>
+                    <section className="card timerCard">
+                      <div className="eyebrow">مؤقت التركيز</div>
+                      <div className="timer">{fmtTimer}</div>
+                      <div className="actions center">
+                        <button className="primary" onClick={()=>setTimerRunning(!timerRunning)}>{timerRunning?"إيقاف مؤقت":"ابدأ التركيز"}</button>
+                        <button className="soft" onClick={()=>{setTimerRunning(false);setTimerSeconds(25*60)}}>إعادة 25 دقيقة</button>
+                      </div>
+                    </section>
+                    <section className="card">
+                      <h2>تسجيل جلسة مذاكرة</h2>
+                      <div className="form">
+                        <label>المادة<input value={sessionSubject} onChange={e=>setSessionSubject(e.target.value)} placeholder="المادة"/></label>
+                        <label>مدة التركيز بالدقائق<input type="number" min="1" max="1440" value={sessionMinutes} onChange={e=>setSessionMinutes(e.target.value)}/></label>
+                        <label>ملاحظة<input value={sessionNote} onChange={e=>setSessionNote(e.target.value)} placeholder="أنجزت إيه؟"/></label>
+                        <button className="primary" onClick={saveSession}>حفظ الجلسة</button>
+                      </div>
+                    </section>
+                    <section className="card">
+                      <h2>جلساتي الأخيرة</h2>
+                      {sessions.map(s=>(
+                        <div className="listrow" key={s.id}>
+                          <b>{s.subject||"مذاكرة عامة"}</b>
+                          <span>{s.focus_minutes} دقيقة</span>
+                        </div>
+                      ))}
+                    </section>
+                  </>
+                )}
+
+                {tab==="schedule" && (
+                  <>
+                    {isDoctor && (
+                      <section className="card">
+                        <h2>إضافة موعد للجدول</h2>
+                        <form className="form" onSubmit={addSchedule}>
+                          <label>عنوان الموعد<input value={scheduleTitle} onChange={e=>setScheduleTitle(e.target.value)} required/></label>
+                          <label>المادة<input value={scheduleSubject} onChange={e=>setScheduleSubject(e.target.value)}/></label>
+                          <label>التاريخ والوقت<input type="datetime-local" value={scheduleAt} onChange={e=>setScheduleAt(e.target.value)}/></label>
+                          <button className="primary">إضافة الموعد</button>
+                        </form>
+                      </section>
+                    )}
+                    <section className="card">
+                      <h2>جدول المعسكر</h2>
+                      {schedules.length===0 ? <Empty>لم تتم إضافة مواعيد بعد.</Empty> : schedules.map(s=>(
+                        <div className="listrow" key={s.id}>
+                          <div><b>{s.title}</b><small>{s.subject||"عام"} · {dateTime(s.starts_at)}</small></div>
+                        </div>
+                      ))}
+                    </section>
+                  </>
+                )}
+
+                {tab==="leaderboard" && !isDoctor && (
+                  <section className="card">
+                    <h2>ترتيب المعسكر</h2>
+                    {leaderboard.map((r,i)=>(
+                      <div className="listrow" key={r.student_id}>
+                        <b>#{i+1} {r.full_name}</b>
+                        <strong>{r.total_points} نقطة</strong>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {tab==="tests" && (
+                  <>
+                    {isDoctor ? (
+                      <>
+                        <section className="card">
+                          <h2>إنشاء اختبار</h2>
+                          <form className="form" onSubmit={createTest}>
+                            <label>اسم الاختبار<input value={testTitle} onChange={e=>setTestTitle(e.target.value)} required/></label>
+                            <label>المادة<input value={testSubject} onChange={e=>setTestSubject(e.target.value)}/></label>
+                            <label>الدرجة النهائية<input type="number" min="1" step="0.5" value={testTotal} onChange={e=>setTestTotal(e.target.value)} required/></label>
+                            <label>موعد الاختبار<input type="datetime-local" value={testDate} onChange={e=>setTestDate(e.target.value)}/></label>
+                            <button className="primary">إنشاء الاختبار</button>
+                          </form>
+                        </section>
+                        <section className="card">
+                          <h2>تسجيل نتيجة طالب</h2>
+                          <form className="form" onSubmit={saveTestResult}>
+                            <label>الطالب
+                              <select value={selectedStudent} onChange={e=>setSelectedStudent(e.target.value)} required>
+                                <option value="">اختاري طالبًا</option>
+                                {members.filter(m=>m.status==="active").map(m=><option key={m.student_id} value={m.student_id}>{m.student?.full_name}</option>)}
+                              </select>
+                            </label>
+                            <label>الاختبار
+                              <select value={resultTest} onChange={e=>setResultTest(e.target.value)} required>
+                                <option value="">اختاري اختبارًا</option>
+                                {tests.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}
+                              </select>
+                            </label>
+                            <label>الدرجة<input type="number" min="0" step="0.5" value={resultScore} onChange={e=>setResultScore(e.target.value)} required/></label>
+                            <label>ملاحظات الدكتور<textarea value={resultFeedback} onChange={e=>setResultFeedback(e.target.value)}/></label>
+                            <button className="primary">حفظ النتيجة</button>
+                          </form>
+                        </section>
+                        <section className="card">
+                          <h2>إعداد تقرير طالب</h2>
+                          <form className="form" onSubmit={createReport}>
+                            <label>الطالب
+                              <select value={selectedStudent} onChange={e=>setSelectedStudent(e.target.value)} required>
+                                <option value="">اختاري طالبًا</option>
+                                {members.filter(m=>m.status==="active").map(m=><option key={m.student_id} value={m.student_id}>{m.student?.full_name}</option>)}
+                              </select>
+                            </label>
+                            <label>نوع التقرير
+                              <select value={reportType} onChange={e=>setReportType(e.target.value as any)}>
+                                <option value="daily">يومي</option>
+                                <option value="weekly">أسبوعي</option>
+                                <option value="final">نهائي</option>
+                                <option value="custom">مخصص</option>
+                              </select>
+                            </label>
+                            <label>عنوان التقرير<input value={reportTitle} onChange={e=>setReportTitle(e.target.value)} required/></label>
+                            <label>ملخص التقرير<textarea value={reportSummary} onChange={e=>setReportSummary(e.target.value)}/></label>
+                            <button className="primary">حفظ التقرير</button>
+                          </form>
+                        </section>
+                        <section className="card">
+                          <h2>آخر النتائج</h2>
+                          {testResults.length===0 ? <Empty>لا توجد نتائج مسجلة.</Empty> : testResults.map(r=>(
+                            <div className="listrow" key={r.id}>
+                              <div><b>{r.student?.full_name||"طالب"} — {r.test?.title||"اختبار"}</b><small>{r.test?.subject||"عام"} · {r.doctor_feedback||"لا توجد ملاحظات"}</small></div>
+                              <strong>{r.score} / {r.test?.total_score??"—"}</strong>
+                            </div>
+                          ))}
+                        </section>
+                        <section className="card">
+                          <h2>التقارير المحفوظة</h2>
+                          {reports.length===0 ? <Empty>لا توجد تقارير بعد.</Empty> : reports.map(r=>(
+                            <div className="listrow" key={r.id}>
+                              <div><b>{r.student?.full_name||"طالب"} — {r.title}</b><small>{r.summary||"بدون ملخص"}</small></div>
+                              <span>{r.report_type==="weekly"?"أسبوعي":r.report_type==="daily"?"يومي":r.report_type==="final"?"نهائي":"مخصص"}</span>
+                            </div>
+                          ))}
+                        </section>
+                      </>
+                    ) : (
+                      <>
+                        <section className="card">
+                          <h2>الاختبارات المتاحة</h2>
+                          {tests.length===0 ? <Empty>لا توجد اختبارات منشورة حاليًا.</Empty> : tests.map(t=>(
+                            <div className="listrow" key={t.id}>
+                              <div><b>{t.title}</b><small>{t.subject||"عام"} · الموعد: {dateTime(t.test_date)}</small></div>
+                              <strong>{t.total_score} درجة</strong>
+                            </div>
+                          ))}
+                        </section>
+                        <section className="card">
+                          <h2>نتائجي</h2>
+                          {testResults.length===0 ? <Empty>لم تُسجل لك نتائج بعد.</Empty> : testResults.map(r=>(
+                            <div className="listrow" key={r.id}>
+                              <div><b>{r.test?.title||"اختبار"}</b><small>{r.doctor_feedback||"لا توجد ملاحظات"}</small></div>
+                              <strong>{r.score} / {r.test?.total_score??"—"}</strong>
+                            </div>
+                          ))}
+                        </section>
+                        <section className="card">
+                          <h2>تقاريري</h2>
+                          {reports.length===0 ? <Empty>لم تتم إضافة تقارير لك بعد.</Empty> : reports.map(r=>(
+                            <article className="announcement" key={r.id}>
+                              <b>{r.title}</b>
+                              <p>{r.summary}</p>
+                            </article>
+                          ))}
+                        </section>
+                      </>
+                    )}
+                  </>
+                )}
+
+                {tab==="announcements" && (
+                  <>
+                    {isDoctor && (
+                      <section className="card">
+                        <h2>نشر إعلان</h2>
+                        <form className="form" onSubmit={publishAnnouncement}>
+                          <label>العنوان<input value={announceTitle} onChange={e=>setAnnounceTitle(e.target.value)} required/></label>
+                          <label>التفاصيل<textarea value={announceBody} onChange={e=>setAnnounceBody(e.target.value)} required/></label>
+                          <button className="primary">نشر الإعلان</button>
+                        </form>
+                      </section>
+                    )}
+                    <section className="card">
+                      <h2>إعلانات المعسكر</h2>
+                      <AnnouncementList items={announcements}/>
+                    </section>
+                  </>
+                )}
+              </>
+            )}
+          </section>
+        </>
+      )}
+    </main>
+  );
+}
+
+function Brand({compact=false}:{compact?:boolean}) { 
+  return <div className={"brand "+(compact?"compact":"")}><div className="brandMark">40</div><div><b>40 DAYS CAMP</b><small>معسكر الأربعين يومًا</small></div></div>; 
+}
+function Footer(){return <footer className="footer">40 DAYS CAMP <span>•</span> التزامك اليوم يصنع فرق بكرة</footer>}
+function Notice({children}:{children:ReactNode}){return <div className="notice">{children}</div>}
+function Empty({children}:{children:ReactNode}){return <div className="empty">{children}</div>}
+function Stat({label,value}:{label:string,value:any}){return <div className="stat"><small>{label}</small><b>{value}</b></div>}
+function AnnouncementList({items}:{items:Row[]}){return items.length===0?<Empty>لا توجد إعلانات حتى الآن.</Empty>:<div>{items.map(a=><article className="announcement" key={a.id}><b>{a.title}</b><p>{a.body}</p><small>{dateTime(a.published_at||a.created_at)}</small></article>)}</div>}
