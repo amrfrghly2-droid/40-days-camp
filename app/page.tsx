@@ -163,6 +163,27 @@ export default function Home() {
   }
 
   async function applyToCamp() {
+  if (!supabase || !camp || !session) return;
+
+  setBusy(true);
+  setMessage("");
+
+  try {
+    const { error } = await supabase.rpc("request_camp_join", {
+      p_camp_id: camp.id,
+      p_application_note: null,
+    });
+
+    if (error) throw error;
+
+    setMessage("تم إرسال طلب الانضمام بنجاح. انتظري موافقة الدكتور.");
+    await refresh();
+  } catch (e: any) {
+    setMessage(e.message || "تعذر إرسال الطلب. حاولي مرة أخرى.");
+  } finally {
+    setBusy(false);
+  }
+}
     if (!supabase || !camp) return;
     
   }
