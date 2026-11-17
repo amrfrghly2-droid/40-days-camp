@@ -1,752 +1,95 @@
-"use client";
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
+:root{--navy:#101b36;--navy2:#172747;--gold:#d9b66c;--ivory:#f7f5ef;--paper:#fffefa;--teal:#3c9f9b;--ink:#17233d;--muted:#7d8799;--line:#e9e7df;--red:#b94b4b}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:'Cairo',Tahoma,Arial,sans-serif;background:var(--ivory);color:var(--ink)}button,input,textarea,select{font:inherit}button{cursor:pointer;border:0}
+.shell{min-height:100vh;padding:28px 18px 20px;background:radial-gradient(circle at 10% 5%,#e8dfc9 0,transparent 25%),radial-gradient(circle at 90% 80%,#dce9e4 0,transparent 24%),var(--ivory)}
+.brand{display:flex;align-items:center;gap:12px;justify-content:center;margin:8px auto 26px;color:var(--navy);direction:ltr}.brand>div:last-child{display:flex;flex-direction:column}.brand b{letter-spacing:2px;font-size:15px}.brand small{direction:rtl;color:var(--muted);font-size:11px;text-align:right}.brandMark{width:48px;height:48px;border-radius:15px;background:var(--navy);color:var(--gold);display:grid;place-items:center;font-weight:900;font-size:20px;border:1px solid #caa65b;box-shadow:0 7px 20px #101b3620}
+.auth{max-width:470px;margin:0 auto;padding:36px}.card{background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 12px 35px #14213b08;margin-bottom:18px}.auth h1{font-size:34px;line-height:1.55;margin:8px 0}.auth h1 em{font-style:normal;color:#b58c42}.muted{color:var(--muted);font-size:13px}.eyebrow{color:#ad8845;font-size:11px;font-weight:800;letter-spacing:1.3px}.switch{display:flex;background:#f1efe8;border-radius:12px;padding:4px;margin:24px 0 18px}.switch button{flex:1;padding:10px;background:transparent;color:var(--muted);border-radius:9px;font-size:13px}.switch .chosen{background:white;color:var(--navy);box-shadow:0 2px 8px #0000000b;font-weight:800}.form{display:grid;gap:13px}.form label{display:grid;gap:6px;font-size:12px;color:#4c5870;font-weight:700}.form input,.form textarea,.form select{width:100%;border:1px solid #e3e1d9;background:#fff;border-radius:11px;padding:11px 12px;outline:none;color:var(--ink);font-size:13px}.form input:focus,.form textarea:focus,.form select:focus{border-color:var(--teal);box-shadow:0 0 0 3px #3c9f9b18}.form textarea{min-height:90px;resize:vertical}.primary{background:var(--navy);color:#fff;border-radius:11px;padding:11px 17px;font-size:13px;font-weight:800;transition:.2s}.primary:hover{background:#24385e}.primary:disabled{opacity:.6;cursor:wait}.soft{background:#edf1f0;color:#315e5d;border-radius:10px;padding:10px 14px;font-size:12px;font-weight:700}.danger{background:#f8e9e7;color:var(--red);border-radius:10px;padding:9px 14px;font-size:12px;font-weight:800}.small{padding:8px 12px;font-size:11px}.tiny{font-size:11px;color:var(--muted);text-align:center;margin:18px 0 0}.notice{padding:12px 14px;border-radius:12px;background:#edf5f2;color:#28645d;font-size:12px;line-height:1.8;margin:15px 0}.footer{text-align:center;color:#9096a0;font-size:10px;margin:25px}.footer span{color:var(--gold);padding:0 5px}
 
-import { useEffect, useMemo, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
-import { supabase } from "../lib/supabase";
+.appShell{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh;max-width:1600px;margin:auto}
+.sidebar{background:var(--navy);color:#fff;padding:25px 17px;display:flex;flex-direction:column;min-height:100vh;position:sticky;top:0;height:100vh}
+.sidebar .brand{justify-content:flex-start;color:#fff;margin:0 0 32px;padding:0 8px}
+.sidebar .brand small{color:#b6bdc9}
+.sidebar .brandMark{background:#253656}
+.userbox{display:flex;align-items:center;gap:10px;padding:13px;background:#ffffff0c;border:1px solid #ffffff12;border-radius:14px;margin-bottom:25px}
+.userbox>div:last-child{display:flex;flex-direction:column;gap:2px}
+.userbox b{font-size:12px;color:#fff}
+.userbox small{color:#b7c0cf;font-size:10px}
+.avatar{width:35px;height:35px;border-radius:50%;background:#d9b66c;color:var(--navy);display:grid;place-items:center;font-weight:900}
+.sidebar nav{display:grid;gap:6px}
+.sidebar nav button{background:transparent;color:#c4cbd7;text-align:right;padding:11px 13px;border-radius:10px;font-size:12px}
+.sidebar nav button:hover,.sidebar nav .navActive{background:#ffffff14;color:#fff}
+.logout{margin-top:auto;background:#ffffff10;color:#d9dfea;padding:11px;border-radius:10px;font-size:12px}
 
-type Profile = { id:string; full_name:string; role:"student"|"doctor" };
-type Camp = { id:string; name:string; description?:string; starts_on?:string; ends_on?:string; status:string; capacity:number };
-type Row = Record<string, any>;
+.content{padding:34px clamp(18px,4vw,58px);max-width:1300px;width:100%;margin:auto}
+.pageHead{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:25px}
+.pageHead h1{font-size:25px;margin:5px 0 0;color:var(--navy)}
+.pageHead p{margin:3px 0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.stat{background:var(--paper);border:1px solid var(--line);border-radius:17px;padding:17px}
+.stat small{display:block;color:var(--muted);font-size:11px}
+.stat b{display:block;color:var(--navy);font-size:26px;margin-top:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.card h2,.card h3{color:var(--navy);margin:0 0 14px}
+.card h2{font-size:17px}
+.card h3{font-size:14px}
+.number{font-size:32px;color:#b58c42}
+.textBtn{background:none;color:#397d79;font-weight:800;font-size:12px;display:block;margin-top:12px;padding:0}
 
-const today = () => new Date().toISOString().slice(0,10);
-const dateTime = (d?:string) => d ? new Date(d).toLocaleString("ar-EG",{dateStyle:"medium",timeStyle:"short"}) : "غير محدد";
+.pendingCard{text-align:center;padding:45px 24px;max-width:650px;margin:8vh auto}
+.pendingCard h2{font-size:22px}
+.pendingCard p{color:var(--muted);font-size:13px;line-height:2}
+.bigIcon{font-size:35px;color:#bd9852}
 
-export default function Home() {
-  const [session,setSession] = useState<any>(null);
-  const [profile,setProfile] = useState<Profile|null>(null);
-  const [camp,setCamp] = useState<Camp|null>(null);
-  const [membership,setMembership] = useState<Row|null>(null);
-  const [tab,setTab] = useState("home");
-  const [loading,setLoading] = useState(true);
-  const [busy,setBusy] = useState(false);
-  const [message,setMessage] = useState("");
-  const [email,setEmail] = useState("");
-  const [password,setPassword] = useState("");
-  const [name,setName] = useState("");
-  const [mode,setMode] = useState<"login"|"signup">("login");
-  const [tasks,setTasks] = useState<Row[]>([]);
-  const [submissions,setSubmissions] = useState<Row[]>([]);
-  const [members,setMembers] = useState<Row[]>([]);
-  const [leaderboard,setLeaderboard] = useState<Row[]>([]);
-  const [sessions,setSessions] = useState<Row[]>([]);
-  const [liveSessions,setLiveSessions] = useState<Row[]>([]);
-  const [announcements,setAnnouncements] = useState<Row[]>([]);
-  const [schedules,setSchedules] = useState<Row[]>([]);
-  const [notes,setNotes] = useState<Row[]>([]);
-  const [tests,setTests] = useState<Row[]>([]);
-  const [testResults,setTestResults] = useState<Row[]>([]);
-  const [reports,setReports] = useState<Row[]>([]);
-  const [taskTitle,setTaskTitle] = useState("");
-  const [taskSubject,setTaskSubject] = useState("");
-  const [taskPoints,setTaskPoints] = useState("10");
-  const [taskDay,setTaskDay] = useState("1");
-  const [announceTitle,setAnnounceTitle] = useState("");
-  const [announceBody,setAnnounceBody] = useState("");
-  const [manualPoints,setManualPoints] = useState("5");
-  const [manualReason,setManualReason] = useState("");
-  const [selectedStudent,setSelectedStudent] = useState("");
-  const [privateNote,setPrivateNote] = useState("");
-  const [sessionSubject,setSessionSubject] = useState("");
-  const [sessionMinutes,setSessionMinutes] = useState("50");
-  const [sessionNote,setSessionNote] = useState("");
-  const [timerSeconds,setTimerSeconds] = useState(25*60);
-  const [timerRunning,setTimerRunning] = useState(false);
-  const [scheduleTitle,setScheduleTitle] = useState("");
-  const [scheduleSubject,setScheduleSubject] = useState("");
-  const [scheduleAt,setScheduleAt] = useState("");
-  const [testTitle,setTestTitle] = useState("");
-  const [testSubject,setTestSubject] = useState("");
-  const [testTotal,setTestTotal] = useState("100");
-  const [testDate,setTestDate] = useState("");
-  const [resultTest,setResultTest] = useState("");
-  const [resultScore,setResultScore] = useState("");
-  const [resultFeedback,setResultFeedback] = useState("");
-  const [reportTitle,setReportTitle] = useState("");
-  const [reportSummary,setReportSummary] = useState("");
-  const [reportType,setReportType] = useState<"daily"|"weekly"|"final"|"custom">("weekly");
+.task{padding:16px 0;border-bottom:1px solid var(--line)}
+.task:last-child{border:0}
+.taskTop,.taskBottom,.listrow{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.taskTop b{font-size:14px;color:var(--ink)}
+.task small,.listrow small{display:block;color:var(--muted);font-size:10px;margin-top:4px}
+.points{font-size:11px;color:#a47d35;background:#f7f0df;padding:6px 9px;border-radius:8px;white-space:nowrap}
+.taskBottom{margin-top:12px}
+.status{font-size:11px;padding:6px 10px;border-radius:8px;background:#f0f0ec;color:#777}
+.status.approved{background:#e5f3ed;color:#26705b}
+.status.submitted{background:#f7f0df;color:#99732d}
+.status.rejected{background:#f8e9e7;color:#a74646}
+.listrow{padding:13px 0;border-bottom:1px solid var(--line)}
+.listrow:last-child{border:0}
+.listrow b{font-size:12px;color:var(--ink)}
+.actions{display:flex;gap:7px;align-items:center}
+.empty{text-align:center;padding:25px;color:var(--muted);font-size:12px;background:#faf9f5;border-radius:12px}
 
-  useEffect(() => {
-    if (!supabase) { setLoading(false); return; }
-    supabase.auth.getSession().then(({data}) => {
-      setSession(data.session);
-      if (data.session) void loadAll(data.session.user.id);
-      else setLoading(false);
-    });
-    const {data:{subscription}} = supabase.auth.onAuthStateChange((_event,s) => {
-      setSession(s);
-      if (s) void loadAll(s.user.id);
-      else { setProfile(null); setCamp(null); setMembership(null); setLoading(false); }
-    });
-    return () => subscription.unsubscribe();
-  }, []);
+/* تعديل ألوان جدول العبادات لتكون الخلفية غامقة والكتابة بيضاء واضحة تماماً */
+[id*="ibadah"] div, div[style*="background: rgb(15, 23, 42)"], div[style*="background: #0f172a"] {
+  color: #ffffff !important;
+}
 
-  useEffect(() => {
-    if (!timerRunning) return;
-    const id = window.setInterval(() => setTimerSeconds(s => {
-      if (s <= 1) { setTimerRunning(false); return 0; }
-      return s-1;
-    }),1000);
-    return () => window.clearInterval(id);
-  },[timerRunning]);
-
-  async function loadAll(userId:string) {
-    if (!supabase) return;
-    setLoading(true); setMessage("");
-    const p = await supabase.from("profiles").select("*").eq("id",userId).maybeSingle();
-    if (p.error) setMessage("تعذر قراءة الملف الشخصي: "+p.error.message);
-    setProfile(p.data as Profile|null);
-    const c = await supabase.from("camps").select("*").order("created_at",{ascending:false}).limit(1).maybeSingle();
-    if (c.data) setCamp(c.data as Camp);
-    if (c.data && p.data?.role === "student") {
-      const m = await supabase.from("camp_memberships").select("*").eq("camp_id",c.data.id).eq("student_id",userId).maybeSingle();
-      setMembership(m.data);
-    }
-    if (c.data) {
-      const [t,a,sc,lb,ts] = await Promise.all([
-        supabase.from("tasks").select("*").eq("camp_id",c.data.id).eq("is_active",true).order("day_number"),
-        supabase.from("announcements").select("*").eq("is_published",true).or(`camp_id.eq.${c.data.id},camp_id.is.null`).order("created_at",{ascending:false}).limit(10),
-        supabase.from("study_schedules").select("*").eq("camp_id",c.data.id).order("starts_at"),
-        supabase.rpc("get_camp_leaderboard",{p_camp_id:c.data.id}),
-        supabase.from("tests").select("*").eq("camp_id",c.data.id).order("test_date",{ascending:false})
-      ]);
-      setTasks(t.data||[]); setAnnouncements(a.data||[]); setSchedules(sc.data||[]); setLeaderboard(lb.data||[]); setTests(ts.data||[]);
-      
-      const ss = await supabase.from("study_sessions").select("*").eq("camp_id",c.data.id).eq("student_id",userId).order("started_at",{ascending:false}).limit(10);
-      setSessions(ss.data||[]);
-
-      const live = await supabase
-        .from("study_sessions")
-        .select("*, student:profiles!study_sessions_student_id_fkey(full_name)")
-        .eq("camp_id", c.data.id)
-        .order("started_at", { ascending: false })
-        .limit(30);
-      setLiveSessions(live.data || []);
-
-      if (p.data?.role === "doctor") {
-        const [m,subs] = await Promise.all([
-          supabase.from("camp_memberships").select("*, student:profiles!camp_memberships_student_id_fkey(id,full_name)").eq("camp_id",c.data.id).order("joined_at",{ascending:false}),
-          supabase.from("task_submissions").select("*, task:tasks!task_submissions_task_id_fkey(title,subject,points), student:profiles!task_submissions_student_id_fkey(full_name)").order("submitted_at",{ascending:false}).limit(100)
-        ]);
-        setMembers(m.data||[]); setSubmissions(subs.data||[]);
-        const [tr,rp] = await Promise.all([
-          supabase.from("test_results").select("*, test:tests(title,subject,total_score), student:profiles!test_results_student_id_fkey(full_name)").order("recorded_at",{ascending:false}).limit(150),
-          supabase.from("student_reports").select("*, student:profiles!student_reports_student_id_fkey(full_name)").eq("camp_id",c.data.id).order("created_at",{ascending:false}).limit(100)
-        ]);
-        setTestResults(tr.data||[]); setReports(rp.data||[]);
-      } else {
-        const mine = await supabase.from("task_submissions").select("*").eq("student_id",userId);
-        setSubmissions(mine.data||[]);
-        const [tr,rp] = await Promise.all([
-          supabase.from("test_results").select("*, test:tests(title,subject,total_score)").eq("student_id",userId).order("recorded_at",{ascending:false}),
-          supabase.from("student_reports").select("*").eq("student_id",userId).order("created_at",{ascending:false})
-        ]);
-        setTestResults(tr.data||[]); setReports(rp.data||[]);
-      }
-    }
-    setLoading(false);
-  }
-
-  async function authSubmit(e:FormEvent) {
-    e.preventDefault();
-    if (!supabase) { setMessage("إعدادات Supabase غير مكتملة. راجعي متغيرات البيئة في Vercel."); return; }
-    setBusy(true); setMessage("");
-    try {
-      if (mode==="signup") {
-        const {error} = await supabase.auth.signUp({email,password,options:{data:{full_name:name}}});
-        if (error) throw error;
-        setMessage("وصل طلب إنشاء الحساب. سجّلي الدخول بعد تأكيد البريد إذا طُلب منك ذلك، ثم أرسلي طلب الانضمام للمعسكر.");
-        setMode("login");
-      } else {
-        const {error} = await supabase.auth.signInWithPassword({email,password});
-        if (error) throw error;
-      }
-    } catch(e:any) { setMessage(e.message||"حدث خطأ، راجعي البيانات."); }
-    finally { setBusy(false); }
-  }
-
-  async function logout() { await supabase?.auth.signOut(); setSession(null); setProfile(null); }
-  async function refresh() { if(session) await loadAll(session.user.id); }
-  async function act(fn:()=>Promise<any>,success:string) {
-    setBusy(true); setMessage("");
-    try { const r=await fn(); if(r?.error) throw r.error; setMessage(success); await refresh(); }
-    catch(e:any) { setMessage(e.message||"تعذر تنفيذ العملية."); }
-    finally { setBusy(false); }
-  }
-
-  async function applyToCamp() {
-    if (!supabase || !camp || !session) return;
-    setBusy(true);
-    setMessage("");
-    try {
-      const { error } = await supabase.rpc("request_camp_join", {
-        p_camp_id: camp.id,
-        p_application_note: null,
-      });
-      if (error) throw error;
-      setMessage("تم إرسال طلب الانضمام بنجاح. انتظري موافقة الدكتور.");
-      await refresh();
-    } catch (e: any) {
-      setMessage(e.message || "تعذر إرسال الطلب. حاولي مرة أخرى.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function createTask(e:FormEvent) {
-    e.preventDefault(); 
-    if(!supabase||!camp||!session) return;
-    const { error } = await supabase
-      .from("tasks")
-      .insert([
-        {
-          camp_id: camp.id,
-          title: taskTitle,
-          subject: taskSubject || null,
-          points: Number(taskPoints) || 10,
-          day_number: Number(taskDay) || 1,
-          is_active: true
-        }
-      ]);
-    if (error) {
-      console.error("خطأ في الإضافة:", error.message);
-      setMessage("خطأ في إضافة المهمة: " + error.message);
-      return;
-    }
-    setMessage("تمت إضافة المهمة بنجاح.");
-    setTaskTitle(""); setTaskSubject("");
-    await refresh();
-  }
-
-  async function submitTask(taskId: string) {
-    if (!supabase || !session) return;
-    await act(async () => supabase!.from("task_submissions").upsert({ task_id: taskId, student_id: session.user.id, status: "submitted", student_note: "جارٍ المراجعة" }), "تم تسليم المهمة بنجاح");
-  }
-
-  async function reviewSubmission(id: string, status: "approved" | "rejected") {
-    if (!supabase || !session) return;
-    await act(async () => supabase!.from("task_submissions").update({ status, reviewed_by: session.user.id, reviewed_at: new Date().toISOString() }).eq("id", id), "تم تحديث حالة التسليم");
-  }
-
-  async function reviewMember(id: string, status: "active" | "rejected")  {
-    if(!supabase) return;
-    await act(async () => supabase!.from("camp_memberships").update({ status }).eq("id", id), status === "active" ? "تم قبول الطالب." : "تم رفض الطلب.");
-  }
-
-  async function publishAnnouncement(e:FormEvent) {
-    e.preventDefault(); if(!supabase||!camp||!session) return;
-    await act(async () => supabase!.from("announcements").insert({ camp_id: camp.id, title: announceTitle, body: announceBody, is_published: true, published_by: session.user.id }), "تم نشر الإعلان بنجاح.");
-    setAnnounceTitle(""); setAnnounceBody("");
-  }
-
-  async function addPoints(e:FormEvent) {
-    e.preventDefault(); if(!supabase||!camp||!session||!selectedStudent) return;
-    await act(async()=>supabase!.from("points_ledger").insert({camp_id:camp.id,student_id:selectedStudent,points:Number(manualPoints),reason:manualReason,source_type:Number(manualPoints)<0?"penalty":"manual",created_by:session.user.id}),"تم تسجيل النقاط.");
-    setManualReason("");
-  }
-
-  async function saveNote(e:FormEvent) {
-    e.preventDefault(); if(!supabase||!session||!selectedStudent) return;
-    await act(async()=>supabase!.from("student_private_notes").insert({student_id:selectedStudent,doctor_id:session.user.id,note:privateNote}),"تم حفظ الملاحظة الخاصة.");
-    setPrivateNote("");
-  }
-
-  async function saveSession() {
-    if(!supabase||!camp||!session) return;
-    const mins=Number(sessionMinutes)||0;
-    await act(async()=>supabase!.from("study_sessions").insert({camp_id:camp.id,student_id:session.user.id,subject:sessionSubject||null,started_at:new Date(Date.now()-mins*60000).toISOString(),ended_at:new Date().toISOString(),focus_minutes:mins,session_note:sessionNote||null}),"تم تسجيل جلسة المذاكرة.");
-    setSessionNote("");
-  }
-
-  async function addSchedule(e:FormEvent) {
-    e.preventDefault(); if(!supabase||!camp||!session) return;
-    await act(async()=>supabase!.from("study_schedules").insert({camp_id:camp.id,title:scheduleTitle,subject:scheduleSubject||null,starts_at:scheduleAt?new Date(scheduleAt).toISOString():null,created_by:session.user.id}),"تمت إضافة الموعد.");
-    setScheduleTitle(""); setScheduleSubject(""); setScheduleAt("");
-  }
-
-  async function createTest(e:FormEvent) {
-    e.preventDefault(); if(!supabase||!camp||!session) return;
-    await act(async()=>supabase!.from("tests").insert({camp_id:camp.id,title:testTitle,subject:testSubject||null,total_score:Number(testTotal)||100,test_date:testDate?new Date(testDate).toISOString():null,created_by:session.user.id}),"تم إنشاء الاختبار.");
-    setTestTitle(""); setTestSubject(""); setTestDate("");
-  }
-
-  async function saveTestResult(e:FormEvent) {
-    e.preventDefault(); if(!supabase||!session||!resultTest||!selectedStudent) return;
-    await act(async()=>supabase!.from("test_results").upsert({test_id:resultTest,student_id:selectedStudent,score:Number(resultScore),doctor_feedback:resultFeedback||null,recorded_by:session.user.id},{onConflict:"test_id,student_id"}),"تم حفظ نتيجة الاختبار.");
-    setResultScore(""); setResultFeedback("");
-  }
-
-  async function createReport(e:FormEvent) {
-    e.preventDefault(); if(!supabase||!camp||!session||!selectedStudent) return;
-    await act(async()=>supabase!.from("student_reports").insert({camp_id:camp.id,student_id:selectedStudent,report_type:reportType,title:reportTitle,summary:reportSummary,created_by:session.user.id,metrics:{}}),"تم حفظ التقرير.");
-    setReportTitle(""); setReportSummary("");
-  }
-
-  const isDoctor = profile?.role==="doctor";
-  const activeMember = isDoctor || membership?.status==="active";
-  const pending = membership?.status==="pending";
-  const mySub = (id:string) => submissions.find(s=>s.task_id===id);
-  const myPoints = useMemo(()=>leaderboard.find(x=>x.student_id===session?.user?.id)?.total_points ?? 0,[leaderboard,session]);
-  const fmtTimer = `${String(Math.floor(timerSeconds/60)).padStart(2,"0")}:${String(timerSeconds%60).padStart(2,"0")}`;
-
-  const todayStats = useMemo(() => {
-    const todayStr = today();
-    const map: Record<string, { name: string; totalMins: number; lastSubject: string; lastTime: string }> = {};
-    liveSessions.forEach(s => {
-      if (s.started_at && s.started_at.startsWith(todayStr)) {
-        const uid = s.student_id;
-        if (!map[uid]) {
-          map[uid] = {
-            name: s.student?.full_name || "طالب بالمعسكر",
-            totalMins: 0,
-            lastSubject: s.subject || "مذاكرة عامة",
-            lastTime: s.started_at
-          };
-        }
-        map[uid].totalMins += (Number(s.focus_minutes) || 0);
-      }
-    });
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions]);
-
-  return (
-    <main className="appShell">
-      {!supabase ? (
-        <section className="auth card">
-          <h1>المنصة جاهزة للربط</h1>
-          <p>أضيفي رابط Supabase والمفتاح العام في متغيرات البيئة داخل Vercel، ثم أعيدي النشر.</p>
-          <code>NEXT_PUBLIC_SUPABASE_URL</code>
-          <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>
-        </section>
-      ) : !session ? (
-        <section className="auth card">
-          <div className="eyebrow">رحلة 40 يومًا من الالتزام والإنجاز</div>
-          <h1>كل يوم فرصة<br/><em>لإنجاز جديد.</em></h1>
-          <p className="muted">منصة متابعة ومذاكرة وتحدي، تجمع الطالب والدكتور في مكان واحد.</p>
-          <div className="switch">
-            <button className={mode==="login"?"chosen":""} onClick={()=>{setMode("login");setMessage("");}}>تسجيل الدخول</button>
-            <button className={mode==="signup"?"chosen":""} onClick={()=>{setMode("signup");setMessage("");}}>طلب حساب طالب</button>
-          </div>
-          <form onSubmit={authSubmit} className="form">
-            {mode==="signup"&&<label>الاسم بالكامل<input value={name} onChange={e=>setName(e.target.value)} required placeholder="اكتبي الاسم" /></label>}
-            <label>البريد الإلكتروني<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="البريد الإلكتروني" /></label>
-            <label>كلمة المرور<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={6} placeholder="6 أحرف على الأقل" /></label>
-            <button className="primary" disabled={busy}>{busy?"جارٍ التنفيذ...":mode==="login"?"دخول":"إرسال طلب إنشاء الحساب"}</button>
-          </form>
-          {message&&<Notice>{message}</Notice>}
-          <p className="tiny">كل طلبات الانضمام للمعسكر تحتاج موافقة الدكتور.</p>
-        </section>
-      ) : loading ? (
-        <section className="card"><p>جارٍ تحميل بيانات المعسكر...</p></section>
-      ) : !profile ? (
-        <section className="card">
-          <h2>الحساب غير مكتمل</h2>
-          <p>لم نعثر على ملف الحساب في قاعدة البيانات. راجعي إعدادات قاعدة البيانات.</p>
-          {message&&<Notice>{message}</Notice>}
-          <button onClick={logout}>تسجيل الخروج</button>
-        </section>
-      ) : (
-        <>
-          <aside className="sidebar">
-            <Brand compact/>
-            <div className="userbox">
-              <div className="avatar">{profile.full_name?.slice(0,1)||"م"}</div>
-              <div><b>{profile.full_name}</b><small>{isDoctor?"إدارة المعسكر":"حساب طالب"}</small></div>
-            </div>
-            <nav>
-              {(isDoctor?[
-                ["home","الرئيسية"],
-                ["requests","طلبات الانضمام"],
-                ["tasks","إدارة المهام"],
-                ["reviews","مراجعة الإنجازات"],
-                ["students","الطلاب والنقاط"],
-                ["live_room","غرفة المذاكرة 🔥"],
-                ["schedule","الجداول والجلسات"],
-                ["tests","الاختبارات والتقارير"],
-                ["announcements","الإعلانات"]
-              ]:[
-                ["home","لوحتي"],
-                ["tasks","مهامي"],
-                ["study","جلسة مذاكرة"],
-                ["live_room","غرفة المذاكرة 🔥"],
-                ["schedule","جدولي"],
-                ["leaderboard","الترتيب"],
-                ["tests","اختباراتي وتقاريري"],
-                ["announcements","الإعلانات"]
-              ]).map(([id,label])=><button key={id} className={tab===id?"navActive":""} onClick={()=>setTab(id)}>{label}</button>)}
-            </nav>
-            <button className="logout" onClick={logout}>تسجيل الخروج</button>
-          </aside>
-
-          <section className="content">
-            <header className="pageHead">
-              <div>
-                <div className="eyebrow">40 DAYS CAMP</div>
-                <h1>{isDoctor?"لوحة إدارة المعسكر":"مساحتك داخل المعسكر"}</h1>
-                <p className="muted">{camp?.name||"بانتظار إعداد المعسكر"} · {today()}</p>
-              </div>
-              <button className="soft" onClick={refresh}>تحديث البيانات ↻</button>
-            </header>
-
-            {message&&<Notice>{message}</Notice>}
-
-            {!camp ? (
-              <section className="card">
-                <h2>لم يتم إنشاء المعسكر بعد</h2>
-                <p>يحتاج الدكتور إلى تشغيل المعسكر من قاعدة البيانات أولًا. تواصلي مع مسؤول إعداد المشروع.</p>
-              </section>
-            ) : !isDoctor && !activeMember ? (
-              <section className="card pendingCard">
-                <div className="bigIcon">⌛</div>
-                <h2>{pending?"طلبك قيد المراجعة":"أهلًا بيك في 40 DAYS CAMP"}</h2>
-                <p>{pending?"استلمنا طلبك، والدكتور هيشوفه ويوافق عليه. هتظهر مهامك بمجرد قبولك.":membership?.status==="rejected"?"لم تتم الموافقة على طلبك حاليًا. يمكنك التواصل مع الدكتور.":"حسابك جاهز. أرسلي طلب الانضمام للمعسكر وانتظري موافقة الدكتور."}</p>
-                {!pending&&<button className="primary" onClick={applyToCamp}>إرسال طلب الانضمام</button>}
-              </section>
-            ) : (
-              <>
-                {tab==="home" && (
-                  <>
-                    <div className="stats">
-                      <Stat label="المهام المتاحة" value={tasks.length}/>
-                      <Stat label="إنجازاتي المعتمدة" value={submissions.filter(s=>s.status==="approved").length}/>
-                      <Stat label="نقاطي" value={isDoctor?members.filter(m=>m.status==="active").length:myPoints}/>
-                      <Stat label="أيام المعسكر" value="40"/>
-                    </div>
-                    {isDoctor ? (
-                      <div className="grid2">
-                        <section className="card">
-                          <h3>طلبات تنتظر موافقتك</h3>
-                          <b className="number">{members.filter(m=>m.status==="pending").length}</b>
-                          <button className="textBtn" onClick={()=>setTab("requests")}>مراجعة الطلبات ←</button>
-                        </section>
-                        <section className="card">
-                          <h3>إنجازات تنتظر المراجعة</h3>
-                          <b className="number">{submissions.filter(s=>s.status==="submitted").length}</b>
-                          <button className="textBtn" onClick={()=>setTab("reviews")}>مراجعة الإنجازات ←</button>
-                        </section>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="card">
-                          <h3>ابدأ يومك بخطوة</h3>
-                          <p className="muted">اختار مهمة، نفذها، وابعت إنجازك للدكتور عشان تعتمد وتكسب نقاطك.</p>
-                          <div className="actions">
-                            <button className="primary" onClick={()=>setTab("tasks")}>عرض مهامي</button>
-                            <button className="soft" onClick={()=>setTab("live_room")}>دخول غرفة المذاكرة 🔥</button>
-                          </div>
-                        </div>
-                        <div className="card">
-                          <h3>آخر الإعلانات</h3>
-                          <AnnouncementList items={announcements.slice(0,3)}/>
-                        </div>
-                      </>
-                    )}
-                  </>
-                )}
-
-                {tab==="live_room" && (
-                  <>
-                    <section className="card">
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-                        <div>
-                          <h2>🔥 غرفة المذاكرة الحية</h2>
-                          <p className="muted">شوفي إنجاز زمايلك النهارده ووصلوا لكام ساعة عشان تتشجعي معاهم!</p>
-                        </div>
-                        <div style={{ background: "#f0fdf4", color: "#15803d", padding: "8px 14px", borderRadius: "10px", fontWeight: "bold", border: "1px solid #bbf7d0" }}>
-                          👥 يذاكر اليوم: {todayStats.length} {todayStats.length === 1 ? "طالب" : "طلاب"}
-                        </div>
-                      </div>
-
-                      {todayStats.length === 0 ? (
-                        <Empty>مفيش حد سجل جلسات النهارده لسه.. كوني أول واحدة تبدأ وتفتح التحدي من تبويب (جلسة مذاكرة)!</Empty>
-                      ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "16px" }}>
-                          {todayStats.map(([uid, info], idx) => {
-                            const hours = (info.totalMins / 60).toFixed(1);
-                            return (
-                              <div className="listrow" key={uid} style={{ alignItems: "center" }}>
-                                <div>
-                                  <b>{idx === 0 ? "👑 " : "⚡ "}{info.name}</b>
-                                  <small>آخر مادة: {info.lastSubject} · آخر نشاط: {dateTime(info.lastTime)}</small>
-                                </div>
-                                <div style={{ textAlign: "left" }}>
-                                  <span className="points">
-                                    ⏳ {info.totalMins} دقيقة ({hours} ساعة)
-                                  </span>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </section>
-
-                    <section className="card">
-                      <h3>آخر الجلسات المسجلة في المعسكر</h3>
-                      {liveSessions.length === 0 ? (
-                        <Empty>لا توجد جلسات مسجلة بعد.</Empty>
-                      ) : (
-                        liveSessions.slice(0, 15).map(s => (
-                          <div className="listrow" key={s.id}>
-                            <div>
-                              <b>{s.student?.full_name || "طالب"}</b>
-                              <small>{s.subject || "مذاكرة عامة"} {s.session_note ? `— ${s.session_note}` : ""} · {dateTime(s.started_at)}</small>
-                            </div>
-                            <strong>+{s.focus_minutes} دقيقة</strong>
-                          </div>
-                        ))
-                      )}
-                    </section>
-                  </>
-                )}
-
-                {tab==="requests" && isDoctor && (
-                  <section className="card">
-                    <h2>طلبات الانضمام</h2>
-                    {members.filter(m=>m.status==="pending").length===0 ? (
-                      <Empty>لا توجد طلبات جديدة.</Empty>
-                    ) : (
-                      members.filter(m=>m.status==="pending").map(m=>(
-                        <div className="listrow" key={m.id}>
-                          <div><b>{m.student?.full_name||"طالب"}</b><small>تاريخ الطلب: {dateTime(m.joined_at)}</small></div>
-                          <div className="actions">
-                            <button className="primary small" onClick={()=>reviewMember(m.id,"active")}>قبول</button>
-                            <button className="danger small" onClick={()=>reviewMember(m.id,"rejected")}>رفض</button>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </section>
-                )}
-
-                {tab==="tasks" && (
-                  <>
-                    {isDoctor && (
-                      <section className="card">
-                        <h2>إضافة مهمة جديدة</h2>
-                        <form className="form inlineForm" onSubmit={createTask}>
-                          <label>اسم المهمة<input value={taskTitle} onChange={e=>setTaskTitle(e.target.value)} required placeholder="مثال: حل واجب الكيمياء"/></label>
-                          <label>المادة<input value={taskSubject} onChange={e=>setTaskSubject(e.target.value)} placeholder="المادة"/></label>
-                          <div className="rowFields">
-                            <label>اليوم<input type="number" min="1" max="40" value={taskDay} onChange={e=>setTaskDay(e.target.value)}/></label>
-                            <label>النقاط<input type="number" min="0" value={taskPoints} onChange={e=>setTaskPoints(e.target.value)}/></label>
-                          </div>
-                          <button className="primary">إضافة المهمة</button>
-                        </form>
-                      </section>
-                    )}
-                    <section className="card">
-                      <h2>{isDoctor?"المهام المنشورة":"مهامي"}</h2>
-                      {tasks.length===0 ? (
-                        <Empty>لا توجد مهام مضافة حتى الآن.</Empty>
-                      ) : (
-                        tasks.map(t=>{
-                          const sub=mySub(t.id);
-                          return (
-                            <div className="task" key={t.id}>
-                              <div className="taskTop">
-                                <div><b>{t.title}</b><small>{t.subject||"عام"} · اليوم {t.day_number||"—"}</small></div>
-                                <span className="points">{t.points} نقطة</span>
-                              </div>
-                              {t.description&&<p>{t.description}</p>}
-                              {isDoctor ? (
-                                <small>المهمة متاحة للطلاب المعتمدين.</small>
-                              ) : (
-                                <div className="taskBottom">
-                                  {sub ? (
-                                    <span className={"status "+sub.status}>
-                                      {sub.status==="approved"?"تم الاعتماد":sub.status==="submitted"?"بانتظار المراجعة":"مرفوض — أعيدي الإرسال"}
-                                    </span>
-                                  ) : (
-                                    <button className="primary small" onClick={()=>submitTask(t.id)}>إرسال الإنجاز</button>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })
-                      )}
-                    </section>
-                  </>
-                )}
-
-                {tab==="reviews" && isDoctor && (
-                  <section className="card">
-                    <h2>مراجعة الإنجازات</h2>
-                    {submissions.filter(s=>s.status==="submitted").length===0 ? (
-                      <Empty>لا توجد إنجازات تنتظر المراجعة.</Empty>
-                    ) : (
-                      submissions.filter(s=>s.status==="submitted").map(s=>(
-                        <div className="listrow" key={s.id}>
-                          <div><b>{s.student?.full_name||"طالب"} — {s.task?.title||"مهمة"}</b><small>{s.task?.subject||"عام"} · {dateTime(s.submitted_at)}</small></div>
-                          <div className="actions">
-                            <button className="primary small" onClick={()=>reviewSubmission(s.id,"approved")}>اعتماد</button>
-                            <button className="danger small" onClick={()=>reviewSubmission(s.id,"rejected")}>رفض</button>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </section>
-                )}
-
-                {tab==="students" && isDoctor && (
-                  <>
-                    <section className="card">
-                      <h2>الطلاب</h2>
-                      {members.filter(m=>m.status==="active").map(m=>(
-                        <div className="listrow" key={m.id}>
-                          <div><b>{m.student?.full_name||"طالب"}</b><small>حالة الحساب: نشط</small></div>
-                          <button className="soft small" onClick={()=>setSelectedStudent(m.student_id)}>اختيار الطالب</button>
-                        </div>
-                      ))}
-                    </section>
-                    <section className="card">
-                      <h2>إضافة أو خصم نقاط</h2>
-                      <form className="form" onSubmit={addPoints}>
-                        <label>الطالب
-                          <select value={selectedStudent} onChange={e=>setSelectedStudent(e.target.value)} required>
-                            <option value="">اختار طالبًا</option>
-                            {members.filter(m=>m.status==="active").map(m=><option key={m.student_id} value={m.student_id}>{m.student?.full_name}</option>)}
-                          </select>
-                        </label>
-                        <div className="rowFields">
-                          <label>النقاط (يمكن وضع رقم سالب للخصم)<input type="number" value={manualPoints} onChange={e=>setManualPoints(e.target.value)}/></label>
-                          <label>السبب<input value={manualReason} onChange={e=>setManualReason(e.target.value)} placeholder="مثال: التزام استثنائي"/></label>
-                        </div>
-                        <button className="primary">تنفيذ</button>
-                      </form>
-                    </section>
-                    <section className="card">
-                      <h2>ملاحظة خاصة للطالب</h2>
-                      <form className="form" onSubmit={saveNote}>
-                        <label>الطالب
-                          <select value={selectedStudent} onChange={e=>setSelectedStudent(e.target.value)} required>
-                            <option value="">اختار طالبًا</option>
-                            {members.filter(m=>m.status==="active").map(m=><option key={m.student_id} value={m.student_id}>{m.student?.full_name}</option>)}
-                          </select>
-                        </label>
-                        <label>الملاحظة السرية<textarea value={privateNote} onChange={e=>setPrivateNote(e.target.value)} required placeholder="ملاحظة لا تظهر إلا للطالب والدكتور"/></label>
-                        <button className="primary">حفظ الملاحظة</button>
-                      </form>
-                    </section>
-                  </>
-                )}
-
-                {tab==="study" && !isDoctor && (
-                  <div className="grid2">
-                    <section className="card centerCard">
-                      <h2>توقيت بومودورو ⏱️</h2>
-                      <div className="bigTimer">{fmtTimer}</div>
-                      <div className="timerBtns">
-                        {!timerRunning ? (
-                          <button className="primary" onClick={()=>setTimerRunning(true)}>ابدأ التركيز</button>
-                        ) : (
-                          <button className="danger" onClick={()=>setTimerRunning(false)}>إيقاف مؤقت</button>
-                        )}
-                        <button className="soft" onClick={()=>{setTimerRunning(false);setTimerSeconds(25*60);}}>إعادة</button>
-                      </div>
-                    </section>
-                    <section className="card">
-                      <h2>تسجيل جلسة مذاكرة</h2>
-                      <form className="form" onSubmit={e=>{e.preventDefault();saveSession();}}>
-                        <label>المادة<input value={sessionSubject} onChange={e=>setSessionSubject(e.target.value)} placeholder="مثال: فيزياء"/></label>
-                        <label>عدد الدقائق<input type="number" min="5" value={sessionMinutes} onChange={e=>setSessionMinutes(e.target.value)}/></label>
-                        <label>ملاحظة عن الجلسة<input value={sessionNote} onChange={e=>setSessionNote(e.target.value)} placeholder="مثال: حل مسائل الفصل الأول"/></label>
-                        <button className="primary">حفظ الجلسة وإضافة الدقائق</button>
-                      </form>
-                    </section>
-                  </div>
-                )}
-
-                {tab==="schedule" && (
-                  <>
-                    {isDoctor && (
-                      <section className="card">
-                        <h2>إضافة موعد أو حصة للمعسكر</h2>
-                        <form className="form inlineForm" onSubmit={addSchedule}>
-                          <label>العنوان<input value={scheduleTitle} onChange={e=>setScheduleTitle(e.target.value)} required placeholder="مثال: بث مباشر لمراجعة الباب الأول"/></label>
-                          <label>المادة<input value={scheduleSubject} onChange={e=>setScheduleSubject(e.target.value)} placeholder="المادة"/></label>
-                          <label>الوقت<input type="datetime-local" value={scheduleAt} onChange={e=>setScheduleAt(e.target.value)}/></label>
-                          <button className="primary">إضافة الموعد</button>
-                        </form>
-                      </section>
-                    )}
-                    <section className="card">
-                      <h2>جداول ومواعيد المعسكر</h2>
-                      {schedules.length===0 ? <Empty>لا توجد مواعيد مضافة.</Empty> : schedules.map(s=>(
-                        <div className="listrow" key={s.id}>
-                          <div><b>{s.title}</b><small>{s.subject||"عام"} · {dateTime(s.starts_at)}</small></div>
-                        </div>
-                      ))}
-                    </section>
-                  </>
-                )}
-
-                {tab==="leaderboard" && (
-                  <section className="card">
-                    <h2>لوحة الشرف</h2>
-                    {leaderboard.length===0 ? <Empty>لا توجد نقاط مسجلة بعد.</Empty> : leaderboard.map((l,idx)=>(
-                      <div className="listrow" key={l.student_id}>
-                        <div><b>{idx===0?"🥇 ":idx===1?"🥈 ":idx===2?"🥉 ":"⚡ "} {l.student_name}</b></div>
-                        <span className="points">{l.total_points} نقطة</span>
-                      </div>
-                    ))}
-                  </section>
-                )}
-
-                {tab==="tests" && (
-                  <>
-                    {isDoctor && (
-                      <>
-                        <section className="card">
-                          <h2>إضافة اختبار جديد</h2>
-                          <form className="form inlineForm" onSubmit={createTest}>
-                            <label>اسم الاختبار<input value={testTitle} onChange={e=>setTestTitle(e.target.value)} required placeholder="مثال: امتحان شامل الباب الأول"/></label>
-                            <label>المادة<input value={testSubject} onChange={e=>setTestSubject(e.target.value)} placeholder="المادة"/></label>
-                            <div className="rowFields">
-                              <label>الدرجة النهائية<input type="number" value={testTotal} onChange={e=>setTestTotal(e.target.value)}/></label>
-                              <label>التاريخ<input type="date" value={testDate} onChange={e=>setTestDate(e.target.value)}/></label>
-                            </div>
-                            <button className="primary">إنشاء الاختبار</button>
-                          </form>
-                        </section>
-                        <section className="card">
-                          <h2>تسجيل نتيجة طالب</h2>
-                          <form className="form" onSubmit={saveTestResult}>
-                            <label>الاختبار
-                              <select value={resultTest} onChange={e=>setResultTest(e.target.value)} required>
-                                <option value="">اختار الاختبار</option>
-                                {tests.map(t=><option key={t.id} value={t.id}>{t.title} ({t.subject})</option>)}
-                              </select>
-                            </label>
-                            <label>الطالب
-                              <select value={selectedStudent} onChange={e=>setSelectedStudent(e.target.value)} required>
-                                <option value="">اختار الطالب</option>
-                                {members.filter(m=>m.status==="active").map(m=><option key={m.student_id} value={m.student_id}>{m.student?.full_name}</option>)}
-                              </select>
-                            </label>
-                            <div className="rowFields">
-                              <label>الدرجة الحاصل عليها<input type="number" value={resultScore} onChange={e=>setResultScore(e.target.value)} required/></label>
-                            </div>
-                            <label>تعليق الدكتور<input value={resultFeedback} onChange={e=>setResultFeedback(e.target.value)} placeholder="تعليق على الأداء"/></label>
-                            <button className="primary">حفظ النتيجة</button>
-                          </form>
-                        </section>
-                        <section className="card">
-                          <h2>إصدار تقرير للطالب</h2>
-                          <form className="form" onSubmit={createReport}>
-                            <label>الطالب
-                              <select value={selectedStudent} onChange={e=>setSelectedStudent(e.target.value)} required>
-                                <option value="">اختار الطالب</option>
-                                {members.filter(m=>m.status==="active").map(m=><option key={m.student_id} value={m.student_id}>{m.student?.full_name}</option>)}
-                              </select>
-                            </label>
-                            <div className="rowFields">
-                              <label>نوع التقرير
-                                <select value={reportType} onChange={e=>setReportType(e.target.value as any)}>
-                                  <option value="weekly">أسبوعي</option>
-                                  <option value="daily">يومي</option>
-                                  <option value="final">نهائي</option>
-                                  <option value="custom">مخصص</option>
-                                </select>
-                              </label>
-                              <label>عنوان التقرير<input value={reportTitle} onChange={e=>setReportTitle(
+@media(max-width:850px){
+  .appShell{grid-template-columns:1fr}
+  .sidebar{position:relative;height:auto;min-height:auto;padding:15px}
+  .sidebar .brand{margin-bottom:12px}
+  .userbox{margin-bottom:10px}
+  .sidebar nav{display:flex;overflow-x:auto;padding-bottom:5px}
+  .sidebar nav button{white-space:nowrap}
+  .logout{margin-top:10px}
+  .content{padding:22px 14px}
+  .stats{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:520px){
+  .auth{padding:25px 19px}
+  .auth h1{font-size:29px}
+  .pageHead{align-items:flex-start;flex-direction:column}
+  .grid2{grid-template-columns:1fr}
+  .card{padding:18px}
+  .taskTop,.listrow{align-items:flex-start}
+  .actions{flex-wrap:wrap}
+}
+@media (max-width: 768px) {
+  .appShell { flex-direction: column !important; height: auto !important; overflow-y: auto !important; }
+  .sidebar { width: 100% !important; height: auto !important; position: relative !important; padding: 12px !important; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+  .sidebar nav { display: flex !important; flex-wrap: wrap !important; gap: 6px !important; justify-content: center; margin-top: 10px; }
+  .sidebar nav button { font-size: 13px !important; padding: 8px 12px !important; border-radius: 8px; background: rgba(255, 255, 255, 0.08); }
+  .content { padding: 15px !important; width: 100% !important; }
+  .card h2 { font-size: 18px !important; }
+  .card h3 { font-size: 16px !important; }
+  .pageHead h1 { font-size: 20px !important; }
+  .grid2 { grid-template-columns: 1fr !important; }
+}
