@@ -196,11 +196,11 @@ const { error } = await supabase
 
   async function reviewMember(id: string, status: "active" | "rejected")  {
     if(!supabase) return;
-    await act(()=>supabase!.from("camp_memberships").update({status}).eq("id",id),status==="active"?"تم قبول الطالب.":"تم رفض الطلب.");
+    await act(async () => supabase!.from("camp_memberships").update({ status }).eq("id", id), status === "active" ? "تم قبول الطالب." : "تم رفض الطلب.");
   }
   async function publishAnnouncement(e:FormEvent) {
     e.preventDefault(); if(!supabase||!camp||!session) return;
-    await act(()=>supabase!.from("announcements").insert({camp_id:camp.id,title:announceTitle,body:announceBody,is_published:true,published_at:new Date().toISOString(),created_by:session.user.id}),"تم نشر الإعلان.");
+    await act(async () => supabase!.from("announcements").insert({ ...
     setAnnounceTitle(""); setAnnounceBody("");
   }
   async function addPoints(e:FormEvent) {
