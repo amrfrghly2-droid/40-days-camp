@@ -7,61 +7,14 @@
 .appShell{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh;max-width:1600px;margin:auto}.sidebar{background:var(--navy);color:#fff;padding:25px 17px;display:flex;flex-direction:column;min-height:100vh;position:sticky;top:0;height:100vh}.sidebar .brand{justify-content:flex-start;color:#fff;margin:0 0 32px;padding:0 8px}.sidebar .brand small{color:#b6bdc9}.sidebar .brandMark{background:#253656}.userbox{display:flex;align-items:center;gap:10px;padding:13px;background:#ffffff0c;border:1px solid #ffffff12;border-radius:14px;margin-bottom:25px}.userbox>div:last-child{display:flex;flex-direction:column;gap:2px}.userbox b{font-size:12px}.userbox small{color:#b7c0cf;font-size:10px}.avatar{width:35px;height:35px;border-radius:50%;background:#d9b66c;color:var(--navy);display:grid;place-items:center;font-weight:900}.sidebar nav{display:grid;gap:6px}.sidebar nav button{background:transparent;color:#c4cbd7;text-align:right;padding:11px 13px;border-radius:10px;font-size:12px}.sidebar nav button:hover,.sidebar nav .navActive{background:#ffffff14;color:#fff}.logout{margin-top:auto;background:#ffffff10;color:#d9dfea;padding:11px;border-radius:10px;font-size:12px}.content{padding:34px clamp(18px,4vw,58px);max-width:1300px;width:100%;margin:auto}.pageHead{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:25px}.pageHead h1{font-size:25px;margin:5px 0 0;color:var(--navy)}.pageHead p{margin:3px 0}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}.stat{background:var(--paper);border:1px solid var(--line);border-radius:17px;padding:17px}.stat small{display:block;color:var(--muted);font-size:11px}.stat b{display:block;color:var(--navy);font-size:26px;margin-top:4px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:15px}.card h2,.card h3{color:var(--navy);margin:0 0 14px}.card h2{font-size:17px}.card h3{font-size:14px}.number{font-size:32px;color:#b58c42}.textBtn{background:none;color:#397d79;font-weight:800;font-size:12px;display:block;margin-top:12px;padding:0}.pendingCard{text-align:center;padding:45px 24px;max-width:650px;margin:8vh auto}.pendingCard h2{font-size:22px}.pendingCard p{color:var(--muted);font-size:13px;line-height:2}.bigIcon{font-size:35px;color:#bd9852}.task{padding:16px 0;border-bottom:1px solid var(--line)}.task:last-child{border:0}.taskTop,.taskBottom,.listrow{display:flex;justify-content:space-between;align-items:center;gap:14px}.taskTop b{font-size:14px}.task small,.listrow small{display:block;color:var(--muted);font-size:10px;margin-top:4px}.points{font-size:11px;color:#a47d35;background:#f7f0df;padding:6px 9px;border-radius:8px;white-space:nowrap}.taskBottom{margin-top:12px}.status{font-size:11px;padding:6px 10px;border-radius:8px;background:#f0f0ec;color:#777}.status.approved{background:#e5f3ed;color:#26705b}.status.submitted{background:#f7f0df;color:#99732d}.status.rejected{background:#f8e9e7;color:#a74646}.listrow{padding:13px 0;border-bottom:1px solid var(--line)}.listrow:last-child{border:0}.listrow b{font-size:12px}.actions{display:flex;gap:7px;align-items:center}.empty{text-align:center;padding:25px;color:var(--muted);font-size:12px;background:#faf9f5;border-radius:12px}.announcement{padding:13px 0;border-bottom:1px solid var(--line)}.announcement b{font-size:13px}.announcement p{font-size:12px;color:#59647a;line-height:1.9;margin:5px 0}.announcement small{font-size:10px;color:var(--muted)}.timerCard{text-align:center}.timer{font-size:65px;letter-spacing:4px;color:var(--navy);font-weight:800;direction:ltr;margin:15px}.center{justify-content:center}.inlineForm{max-width:550px}.rowFields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media(max-width:850px){.appShell{grid-template-columns:1fr}.sidebar{position:relative;height:auto;min-height:auto;padding:15px}.sidebar .brand{margin-bottom:12px}.userbox{margin-bottom:10px}.sidebar nav{display:flex;overflow-x:auto;padding-bottom:5px}.sidebar nav button{white-space:nowrap}.logout{margin-top:10px}.content{padding:22px 14px}.stats{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:520px){.auth{padding:25px 19px}.auth h1{font-size:29px}.pageHead{align-items:flex-start;flex-direction:column}.grid2{grid-template-columns:1fr}.card{padding:18px}.taskTop,.listrow{align-items:flex-start}.actions{flex-wrap:wrap}.timer{font-size:52px}}
-/* تحسينات العرض الاحترافي على التليفون والموبايل */
 @media (max-width: 768px) {
-  /* جعل حاوية الموقع الرئيسية تأخد عمود واحد متناسق */
-  .appShell {
-    flex-direction: column !important;
-    height: auto !important;
-    overflow-y: auto !important;
-  }
-
-  /* تحويل القائمة الجانبية لشريط علوي منظم وبدون تكدس */
-  .sidebar {
-    width: 100% !important;
-    height: auto !important;
-    position: relative !important;
-    padding: 12px !important;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.05);
-  }
-
-  /* ترتيب أزرار القائمة أفقياً أو بشكل مريح للعين */
-  .sidebar nav {
-    display: flex !important;
-    flex-wrap: wrap !important;
-    gap: 6px !important;
-    justify-content: center;
-    margin-top: 10px;
-  }
-
-  .sidebar nav button {
-    font-size: 13px !important;
-    padding: 8px 12px !important;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.08);
-  }
-
-  /* مساحة المحتوى وتركيز الخطوط بوضوح */
-  .content {
-    padding: 15px !important;
-    width: 100% !important;
-  }
-
-  /* تكبير الخطوط والعناوين لتكون مريحة للقراءة */
-  .card h2 {
-    font-size: 18px !important;
-  }
-  
-  .card h3 {
-    font-size: 16px !important;
-  }
-
-  .pageHead h1 {
-    font-size: 20px !important;
-  }
-
-  /* ترتيب الكروت والبيانات بشكل عمودي غير مضغوط */
-  .grid2 {
-    grid-template-columns: 1fr !important;
-  }
+  .appShell { flex-direction: column !important; height: auto !important; overflow-y: auto !important; }
+  .sidebar { width: 100% !important; height: auto !important; position: relative !important; padding: 12px !important; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+  .sidebar nav { display: flex !important; flex-wrap: wrap !important; gap: 6px !important; justify-content: center; margin-top: 10px; }
+  .sidebar nav button { font-size: 13px !important; padding: 8px 12px !important; border-radius: 8px; background: rgba(255, 255, 255, 0.08); }
+  .content { padding: 15px !important; width: 100% !important; }
+  .card h2 { font-size: 18px !important; }
+  .card h3 { font-size: 16px !important; }
+  .pageHead h1 { font-size: 20px !important; }
+  .grid2 { grid-template-columns: 1fr !important; }
 }
