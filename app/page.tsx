@@ -164,7 +164,7 @@ export default function Home() {
 
   async function applyToCamp() {
     if (!supabase || !camp) return;
-    await act(()=>supabase!.rpc("request_camp_join",{p_camp_id:camp.id,p_application_note:null}),"تم إرسال طلبك للدكتور، انتظري الموافقة.");
+    
   }
   async function createTask(e:FormEvent) {
     e.preventDefault(); if(!supabase||!camp||!session) return;
