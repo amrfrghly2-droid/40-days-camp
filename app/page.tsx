@@ -183,15 +183,18 @@ const { error } = await supabase
     }
     setTaskTitle(""); setTaskSubject("");
   }
-  async function submitTask(taskId:string) 
-    if(!supabase||!session) return;
-    await act(()=>supabase!.from("task_submissions").upsert({task_id:taskId,student_id:session.user.id,status:"submitted",student_note:"تم الإنجاز"},{onConflict:"task_id,student_id"}),"تم إرسال المهمة للدكتور للمراجعة.");
+
+  async function submitTask(taskId: string) {
+    if (!supabase || !session) return;
+    await act(() => supabase!.from("task_submissions").upsert({ task_id: taskId, student_id: session.user.id, status: "submitted", student_note: "جارٍ المراجعة" }));
   }
-  async function reviewSubmission(id:string,status:"approved"|"rejected") 
-    if(!supabase||!session) return;
-    await act(()=>supabase!.from("task_submissions").update({status,reviewed_by:session.user.id,reviewed_at:new Date().toISOString()}).eq("id",id),status==="approved"?"تم اعتماد الإنجاز وإضافة نقاطه.":"تم رفض الإنجاز.");
+
+  async function reviewSubmission(id: string, status: "approved" | "rejected") {
+    if (!supabase || !session) return;
+    await act(() => supabase!.from("task_submissions").update({ status, reviewed_by: session.user.id, reviewed_at: new Date().toISOString() }).eq("id", id));
   }
-  async function reviewMember(id:string,status:"active"|"rejected") {
+
+  async function reviewMember(id: string, status: "active" | "rejected")  {
     if(!supabase) return;
     await act(()=>supabase!.from("camp_memberships").update({status}).eq("id",id),status==="active"?"تم قبول الطالب.":"تم رفض الطلب.");
   }
