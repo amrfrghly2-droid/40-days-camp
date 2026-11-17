@@ -186,12 +186,12 @@ const { error } = await supabase
 
   async function submitTask(taskId: string) {
     if (!supabase || !session) return;
-    await act(() => supabase!.from("task_submissions").upsert({ task_id: taskId, student_id: session.user.id, status: "submitted", student_note: "جارٍ المراجعة"await act(() => supabase!.from("task_submissions").upsert({ task_id: taskId, student_id: session.user.id, status: "submitted", student_note: "جارٍ المراجعة" }), "تم تسليم المهمة بنجاح"); }));
+    await act(() => supabase!.from("task_submissions").upsert({ task_id: taskId, student_id: session.user.id, status: "submitted", student_note: "جارٍ المراجعة" }), "تم تسليم المهمة بنجاح");
   }
 
   async function reviewSubmission(id: string, status: "approved" | "rejected") {
     if (!supabase || !session) return;
-    await act(() => supabase!.from("task_submissions").update({ status, reviewed_by: session.user.id, reviewed_at: new Date().toISOString() await act(() => supabase!.from("task_submissions").update({ status, reviewed_by: session.user.id, reviewed_at: new Date().toISOString() }).eq("id", id), "تم تحديث حالة التسليم");}).eq("id", id));
+    await act(() => supabase!.from("task_submissions").update({ status, reviewed_by: session.user.id, reviewed_at: new Date().toISOString() }).eq("id", id), "تم تحديث حالة التسليم");
   }
 
   async function reviewMember(id: string, status: "active" | "rejected")  {
