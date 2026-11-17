@@ -168,7 +168,22 @@ export default function Home() {
   }
   async function createTask(e:FormEvent) {
     e.preventDefault(); if(!supabase||!camp||!session) return;
-    await act(()=>supabase!.from("tasks").insert({camp_id:camp.id,title:taskTitle,subject:taskSubject||null,points:Number(taskPoints)||0,day_number:Number(taskDay)||null,created_by:session.user.id,is_active:true}),"تمت إضافة المهمة.");
+    const { data, error } = await supabase
+  .from("tasks")
+  .insert([
+    {
+      camp_id: campId,          // تأكدي أن اسم العمود في الجدول camp_id
+      user_id: userId,          // معرف المستخدم
+      title: taskTitle,         // عنوان المهمة
+      // أضيفي باقي الأعمدة المطابقة لجدولك الفعلي هنا
+    }
+  ]);
+
+if (error) {
+  console.error("خطأ في الإضافة:", error.message);
+} else {
+  console.log("تمت الإضافة بنجاح:", data);
+}
     setTaskTitle(""); setTaskSubject("");
   }
   async function submitTask(taskId:string) {
