@@ -210,33 +210,33 @@ const { error } = await supabase
   }
   async function saveNote(e:FormEvent) {
     e.preventDefault(); if(!supabase||!session||!selectedStudent) return;
-    await act(()=>supabase!.from("student_private_notes").insert({student_id:selectedStudent,doctor_id:session.user.id,note:privateNote}),"تم حفظ الملاحظة الخاصة.");
+    await act(async()=>supabase!.from("student_private_notes").insert({student_id:selectedStudent,doctor_id:session.user.id,note:privateNote}),"تم حفظ الملاحظة الخاصة.");
     setPrivateNote("");
   }
   async function saveSession() {
     if(!supabase||!camp||!session) return;
     const mins=Number(sessionMinutes)||0;
-    await act(()=>supabase!.from("study_sessions").insert({camp_id:camp.id,student_id:session.user.id,subject:sessionSubject||null,started_at:new Date(Date.now()-mins*60000).toISOString(),ended_at:new Date().toISOString(),focus_minutes:mins,session_note:sessionNote||null}),"تم تسجيل جلسة المذاكرة.");
+    await act(async()=>supabase!.from("study_sessions").insert({camp_id:camp.id,student_id:session.user.id,subject:sessionSubject||null,started_at:new Date(Date.now()-mins*60000).toISOString(),ended_at:new Date().toISOString(),focus_minutes:mins,session_note:sessionNote||null}),"تم تسجيل جلسة المذاكرة.");
     setSessionNote("");
   }
   async function addSchedule(e:FormEvent) {
     e.preventDefault(); if(!supabase||!camp||!session) return;
-    await act(()=>supabase!.from("study_schedules").insert({camp_id:camp.id,title:scheduleTitle,subject:scheduleSubject||null,starts_at:scheduleAt?new Date(scheduleAt).toISOString():null,created_by:session.user.id}),"تمت إضافة الموعد.");
+    await act(async()=>supabase!.from("study_schedules").insert({camp_id:camp.id,title:scheduleTitle,subject:scheduleSubject||null,starts_at:scheduleAt?new Date(scheduleAt).toISOString():null,created_by:session.user.id}),"تمت إضافة الموعد.");
     setScheduleTitle(""); setScheduleSubject(""); setScheduleAt("");
   }
   async function createTest(e:FormEvent) {
     e.preventDefault(); if(!supabase||!camp||!session) return;
-    await act(()=>supabase!.from("tests").insert({camp_id:camp.id,title:testTitle,subject:testSubject||null,total_score:Number(testTotal)||100,test_date:testDate?new Date(testDate).toISOString():null,created_by:session.user.id}),"تم إنشاء الاختبار.");
+    await act(async()=>supabase!.from("tests").insert({camp_id:camp.id,title:testTitle,subject:testSubject||null,total_score:Number(testTotal)||100,test_date:testDate?new Date(testDate).toISOString():null,created_by:session.user.id}),"تم إنشاء الاختبار.");
     setTestTitle(""); setTestSubject(""); setTestDate("");
   }
   async function saveTestResult(e:FormEvent) {
     e.preventDefault(); if(!supabase||!session||!resultTest||!selectedStudent) return;
-    await act(()=>supabase!.from("test_results").upsert({test_id:resultTest,student_id:selectedStudent,score:Number(resultScore),doctor_feedback:resultFeedback||null,recorded_by:session.user.id},{onConflict:"test_id,student_id"}),"تم حفظ نتيجة الاختبار.");
+    await act(async()=>supabase!.from("test_results").upsert({test_id:resultTest,student_id:selectedStudent,score:Number(resultScore),doctor_feedback:resultFeedback||null,recorded_by:session.user.id},{onConflict:"test_id,student_id"}),"تم حفظ نتيجة الاختبار.");
     setResultScore(""); setResultFeedback("");
   }
   async function createReport(e:FormEvent) {
     e.preventDefault(); if(!supabase||!camp||!session||!selectedStudent) return;
-    await act(()=>supabase!.from("student_reports").insert({camp_id:camp.id,student_id:selectedStudent,report_type:reportType,title:reportTitle,summary:reportSummary,created_by:session.user.id,metrics:{}}),"تم حفظ التقرير.");
+    await act(async()=>supabase!.from("student_reports").insert({camp_id:camp.id,student_id:selectedStudent,report_type:reportType,title:reportTitle,summary:reportSummary,created_by:session.user.id,metrics:{}}),"تم حفظ التقرير.");
     setReportTitle(""); setReportSummary("");
   }
 
