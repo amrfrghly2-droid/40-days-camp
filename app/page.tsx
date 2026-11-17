@@ -187,7 +187,7 @@ const { error } = await supabase
     if(!supabase||!session) return;
     await act(()=>supabase!.from("task_submissions").upsert({task_id:taskId,student_id:session.user.id,status:"submitted",student_note:"تم الإنجاز"},{onConflict:"task_id,student_id"}),"تم إرسال المهمة للدكتور للمراجعة.");
   }
-  async function reviewSubmission(id:string,status:"approved"|"rejected") {
+  async function reviewSubmission(id:string,status:"approved"|"rejected") 
     if(!supabase||!session) return;
     await act(()=>supabase!.from("task_submissions").update({status,reviewed_by:session.user.id,reviewed_at:new Date().toISOString()}).eq("id",id),status==="approved"?"تم اعتماد الإنجاز وإضافة نقاطه.":"تم رفض الإنجاز.");
   }
