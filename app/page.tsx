@@ -200,12 +200,12 @@ const { error } = await supabase
   }
   async function publishAnnouncement(e:FormEvent) {
     e.preventDefault(); if(!supabase||!camp||!session) return;
-    await act(async () => supabase!.from("announcements").insert({ ...
+    await act(async () => supabase!.from("announcements").insert({ camp_id: camp.id, title: announceTitle, body: announceBody, is_published: true, published_by: session.user.id }), "تم نشر الإعلان بنجاح.");
     setAnnounceTitle(""); setAnnounceBody("");
   }
   async function addPoints(e:FormEvent) {
     e.preventDefault(); if(!supabase||!camp||!session||!selectedStudent) return;
-    await act(()=>supabase!.from("points_ledger").insert({camp_id:camp.id,student_id:selectedStudent,points:Number(manualPoints),reason:manualReason,source_type:Number(manualPoints)<0?"penalty":"manual",created_by:session.user.id}),"تم تسجيل النقاط.");
+    await act(async()=>supabase!.from("points_ledger").insert({camp_id:camp.id,student_id:selectedStudent,points:Number(manualPoints),reason:manualReason,source_type:Number(manualPoints)<0?"penalty":"manual",created_by:session.user.id}),"تم تسجيل النقاط.");
     setManualReason("");
   }
   async function saveNote(e:FormEvent) {
