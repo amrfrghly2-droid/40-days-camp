@@ -29,6 +29,7 @@ export default function Home() {
   const [members,setMembers] = useState<Row[]>([]);
   const [leaderboard,setLeaderboard] = useState<Row[]>([]);
   const [sessions,setSessions] = useState<Row[]>([]);
+  const [liveSessions,setLiveSessions] = useState<Row[]>([]);
   const [announcements,setAnnouncements] = useState<Row[]>([]);
   const [schedules,setSchedules] = useState<Row[]>([]);
   const [notes,setNotes] = useState<Row[]>([]);
@@ -109,8 +110,20 @@ export default function Home() {
         supabase.from("tests").select("*").eq("camp_id",c.data.id).order("test_date",{ascending:false})
       ]);
       setTasks(t.data||[]); setAnnouncements(a.data||[]); setSchedules(sc.data||[]); setLeaderboard(lb.data||[]); setTests(ts.data||[]);
+      
+      // جلسات الطالب الشخصية
       const ss = await supabase.from("study_sessions").select("*").eq("camp_id",c.data.id).eq("student_id",userId).order("started_at",{ascending:false}).limit(10);
       setSessions(ss.data||[]);
+
+      // جلسات غرفة المذاكرة الحية لكل الطلاب في المعسكر
+      const live = await supabase
+        .from("study_sessions")
+        .select("*, student:profiles!study_sessions_student_id_fkey(full_name)")
+        .eq("camp_id", c.data.id)
+        .order("started_at", { ascending: false })
+        .limit(30);
+      setLiveSessions(live.data || []);
+
       if (p.data?.role === "doctor") {
         const [m,subs] = await Promise.all([
           supabase.from("camp_memberships").select("*, student:profiles!camp_memberships_student_id_fkey(id,full_name)").eq("camp_id",c.data.id).order("joined_at",{ascending:false}),
@@ -277,6 +290,27 @@ export default function Home() {
   const myPoints = useMemo(()=>leaderboard.find(x=>x.student_id===session?.user?.id)?.total_points ?? 0,[leaderboard,session]);
   const fmtTimer = `${String(Math.floor(timerSeconds/60)).padStart(2,"0")}:${String(timerSeconds%60).padStart(2,"0")}`;
 
+  // تجميع الدقائق لكل طالب اليوم في غرفة المذاكرة
+  const todayStats = useMemo(() => {
+    const todayStr = today();
+    const map: Record<string, { name: string; totalMins: number; lastSubject: string; lastTime: string }> = {};
+    liveSessions.forEach(s => {
+      if (s.started_at && s.started_at.startsWith(todayStr)) {
+        const uid = s.student_id;
+        if (!map[uid]) {
+          map[uid] = {
+            name: s.student?.full_name || "طالب بالمعسكر",
+            totalMins: 0,
+            lastSubject: s.subject || "مذاكرة عامة",
+            lastTime: s.started_at
+          };
+        }
+        map[uid].totalMins += (Number(s.focus_minutes) || 0);
+      }
+    });
+    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions]);
+
   return (
     <main className="appShell">
       {!supabase ? (
@@ -328,6 +362,7 @@ export default function Home() {
                 ["tasks","إدارة المهام"],
                 ["reviews","مراجعة الإنجازات"],
                 ["students","الطلاب والنقاط"],
+                ["live_room","غرفة المذاكرة 🔥"],
                 ["schedule","الجداول والجلسات"],
                 ["tests","الاختبارات والتقارير"],
                 ["announcements","الإعلانات"]
@@ -335,6 +370,7 @@ export default function Home() {
                 ["home","لوحتي"],
                 ["tasks","مهامي"],
                 ["study","جلسة مذاكرة"],
+                ["live_room","غرفة المذاكرة 🔥"],
                 ["schedule","جدولي"],
                 ["leaderboard","الترتيب"],
                 ["tests","اختباراتي وتقاريري"],
@@ -396,7 +432,10 @@ export default function Home() {
                         <div className="card">
                           <h3>ابدأ يومك بخطوة</h3>
                           <p className="muted">اختار مهمة، نفذها، وابعت إنجازك للدكتور عشان تعتمد وتكسب نقاطك.</p>
-                          <button className="primary" onClick={()=>setTab("tasks")}>عرض مهامي</button>
+                          <div className="actions">
+                            <button className="primary" onClick={()=>setTab("tasks")}>عرض مهامي</button>
+                            <button className="soft" onClick={()=>setTab("live_room")}>دخول غرفة المذاكرة 🔥</button>
+                          </div>
                         </div>
                         <div className="card">
                           <h3>آخر الإعلانات</h3>
@@ -404,6 +443,62 @@ export default function Home() {
                         </div>
                       </>
                     )}
+                  </>
+                )}
+
+                {tab==="live_room" && (
+                  <>
+                    <section className="card">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                        <div>
+                          <h2>🔥 غرفة المذاكرة الحية</h2>
+                          <p className="muted">شوفي إنجاز زمايلك النهارده ووصلوا لكام ساعة عشان تتشجعي معاهم!</p>
+                        </div>
+                        <div style={{ background: "#f0fdf4", color: "#15803d", padding: "8px 14px", borderRadius: "10px", fontWeight: "bold", border: "1px solid #bbf7d0" }}>
+                          👥 يذاكر اليوم: {todayStats.length} {todayStats.length === 1 ? "طالب" : "طلاب"}
+                        </div>
+                      </div>
+
+                      {todayStats.length === 0 ? (
+                        <Empty>مفيش حد سجل جلسات النهارده لسه.. كوني أول واحدة تبدأ وتفتح التحدي من تبويب (جلسة مذاكرة)!</Empty>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "16px" }}>
+                          {todayStats.map(([uid, info], idx) => {
+                            const hours = (info.totalMins / 60).toFixed(1);
+                            return (
+                              <div className="listrow" key={uid} style={{ alignItems: "center" }}>
+                                <div>
+                                  <b>{idx === 0 ? "👑 " : "⚡ "}{info.name}</b>
+                                  <small>آخر مادة: {info.lastSubject} · آخر نشاط: {dateTime(info.lastTime)}</small>
+                                </div>
+                                <div style={{ textAlign: "left" }}>
+                                  <span className="points">
+                                    ⏳ {info.totalMins} دقيقة ({hours} ساعة)
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+
+                    <section className="card">
+                      <h3>آخر الجلسات المسجلة في المعسكر</h3>
+                      {liveSessions.length === 0 ? (
+                        <Empty>لا توجد جلسات مسجلة بعد.</Empty>
+                      ) : (
+                        liveSessions.slice(0, 15).map(s => (
+                          <div className="listrow" key={s.id}>
+                            <div>
+                              <b>{s.student?.full_name || "طالب"}</b>
+                              <small>{s.subject || "مذاكرة عامة"} {s.session_note ? `— ${s.session_note}` : ""} · {dateTime(s.started_at)}</small>
+                            </div>
+                            <strong>+{s.focus_minutes} دقيقة</strong>
+                          </div>
+                        ))
+                      )}
+                    </section>
                   </>
                 )}
 
