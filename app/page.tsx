@@ -169,7 +169,7 @@ export default function Home() {
   async function createTask(e:FormEvent) {
     e.preventDefault(); if(!supabase||!camp||!session) return;
     
-}const { error } = await supabase
+const { error } = await supabase
       .from("tasks")
       .insert([
         {
@@ -183,7 +183,7 @@ export default function Home() {
     }
     setTaskTitle(""); setTaskSubject("");
   }
-  async function submitTask(taskId:string) {
+  async function submitTask(taskId:string) 
     if(!supabase||!session) return;
     await act(()=>supabase!.from("task_submissions").upsert({task_id:taskId,student_id:session.user.id,status:"submitted",student_note:"تم الإنجاز"},{onConflict:"task_id,student_id"}),"تم إرسال المهمة للدكتور للمراجعة.");
   }
