@@ -5,7 +5,7 @@ import type { FormEvent, ReactNode } from "react";
 import { supabase } from "../lib/supabase";
 
 type Profile = { id: string; full_name: string; role: "student" | "doctor" };
-type Camp = { id: string; name: string; description?: string; starts_on?: string; ends_on?: string; status: string; capacity: number };
+type Camp = { id: string; name: string; description?: string; status: string; capacity: number };
 type Row = Record<string, any>;
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -30,17 +30,11 @@ export default function Home() {
   const [leaderboard, setLeaderboard] = useState<Row[]>([]);
   const [liveSessions, setLiveSessions] = useState<Row[]>([]);
   const [announcements, setAnnouncements] = useState<Row[]>([]);
-  const [schedules, setSchedules] = useState<Row[]>([]);
-  const [tests, setTests] = useState<Row[]>([]);
-  const [testResults, setTestResults] = useState<Row[]>([]);
-  const [reports, setReports] = useState<Row[]>([]);
   
   const [taskTitle, setTaskTitle] = useState("");
   const [taskSubject, setTaskSubject] = useState("");
   const [taskPoints, setTaskPoints] = useState("10");
   const [taskDay, setTaskDay] = useState("1");
-  const [announceTitle, setAnnounceTitle] = useState("");
-  const [announceBody, setAnnounceBody] = useState("");
   const [manualPoints, setManualPoints] = useState("5");
   const [manualReason, setManualReason] = useState("");
   const [selectedStudent, setSelectedStudent] = useState("");
@@ -49,19 +43,17 @@ export default function Home() {
   const [sessionNote, setSessionNote] = useState("");
   const [timerSeconds, setTimerSeconds] = useState(50 * 60);
   const [timerRunning, setTimerRunning] = useState(false);
-
   const [zenMode, setZenMode] = useState(false);
   const [quoteIndex, setQuoteIndex] = useState(0);
-  const [mood, setMood] = useState<"high" | "medium" | "low" | null>(null);
-  
+
   const [ibadah, setIbadah] = useState({
     fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false, azkarSabah: false, azkarMasaa: false, quran: false
   });
 
   const quotes = [
-    "يا بطلة، افتكري إن حلم الطب وأوائل الجمهورية يستاهل كل دقيقة تعب بتتعبيها دلوقتي! 💪✨",
-    "مفيش حاجة اسمها متراكمات مستحيلة، قسميها حتت صغيرة وابدئي بأول درس وهتلاقيها بتخلص لوحدها.",
-    "الوقت اللي بتقضيه على مكتبك دلوقتي هو اللي هيرفع راسك وراس أهلك يوم النتيجة، كملي! 🚀"
+    "يا بطلة، افتكري إن حلم الطب وأوائل الجمهورية يستاهل كل دقيقة تعب! 💪✨",
+    "مفيش حاجة اسمها متراكمات مستحيلة، قسميها حتت صغيرة وابدئي بأول درس.",
+    "الوقت اللي بتقضيه على مكتبك دلوقتي هو اللي هيرفع راسك وراس أهلك يوم النتيجة! 🚀"
   ];
 
   useEffect(() => {
@@ -69,13 +61,10 @@ export default function Home() {
     if (savedIbadah) { try { setIbadah(JSON.parse(savedIbadah)); } catch(e) {} }
   }, []);
 
-  const saveIbadahState = (newState: typeof ibadah) => {
-    setIbadah(newState);
-    localStorage.setItem("qemma_ibadah", JSON.stringify(newState));
-  };
-
   const toggleIbadahKey = (key: keyof typeof ibadah) => {
-    saveIbadahState({ ...ibadah, [key]: !ibadah[key] });
+    const updated = { ...ibadah, [key]: !ibadah[key] };
+    setIbadah(updated);
+    localStorage.setItem("qemma_ibadah", JSON.stringify(updated));
   };
 
   const basePoints = useMemo(() => leaderboard.find(x => x.student_id === session?.user?.id)?.total_points ?? 0, [leaderboard, session]);
@@ -126,27 +115,20 @@ export default function Home() {
       setMembership(m.data);
     }
     if (c.data) {
-      const [t, a, sc, lb, ts] = await Promise.all([
+      const [t, a, lb] = await Promise.all([
         supabase.from("tasks").select("*").eq("camp_id", c.data.id).eq("is_active", true).order("day_number"),
-        supabase.from("announcements").select("*").eq("is_published", true).or(`camp_id.eq.${c.data.id},camp_id.is.null`).order("created_at", { ascending: false }).limit(10),
-        supabase.from("study_schedules").select("*").eq("camp_id", c.data.id).order("starts_at"),
-        supabase.rpc("get_camp_leaderboard", { p_camp_id: c.data.id }),
-        supabase.from("tests").select("*").eq("camp_id", c.data.id).order("test_date", { ascending: false })
+        supabase.from("announcements").select("*").eq("is_published", true).order("created_at", { ascending: false }).limit(10),
+        supabase.rpc("get_camp_leaderboard", { p_camp_id: c.data.id })
       ]);
-      setTasks(t.data || []); setAnnouncements(a.data || []); setSchedules(sc.data || []); setLeaderboard(lb.data || []); setTests(ts.data || []);
+      setTasks(t.data || []); setAnnouncements(a.data || []); setLeaderboard(lb.data || []);
       
-      const live = await supabase
-        .from("study_sessions")
-        .select("*, student:profiles!study_sessions_student_id_fkey(full_name)")
-        .eq("camp_id", c.data.id)
-        .order("started_at", { ascending: false })
-        .limit(50);
+      const live = await supabase.from("study_sessions").select("*, student:profiles!study_sessions_student_id_fkey(full_name)").eq("camp_id", c.data.id).limit(30);
       setLiveSessions(live.data || []);
 
       if (p.data?.role === "doctor") {
         const [m, subs] = await Promise.all([
-          supabase.from("camp_memberships").select("*, student:profiles!camp_memberships_student_id_fkey(id,full_name)").eq("camp_id", c.data.id).order("joined_at", { ascending: false }),
-          supabase.from("task_submissions").select("*, task:tasks!task_submissions_task_id_fkey(title,subject,points), student:profiles!task_submissions_student_id_fkey(full_name)").order("submitted_at", { ascending: false }).limit(150)
+          supabase.from("camp_memberships").select("*, student:profiles!camp_memberships_student_id_fkey(id,full_name)").eq("camp_id", c.data.id),
+          supabase.from("task_submissions").select("*, task:tasks!task_submissions_task_id_fkey(title,subject,points), student:profiles!task_submissions_student_id_fkey(full_name)").limit(100)
         ]);
         setMembers(m.data || []); setSubmissions(subs.data || []);
       } else {
@@ -165,7 +147,7 @@ export default function Home() {
       if (mode === "signup") {
         const { error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: name } } });
         if (error) throw error;
-        setMessage("وصل طلب إنشاء الحساب."); setMode("login");
+        setMessage("تم إرسال طلب الحساب."); setMode("login");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -176,51 +158,45 @@ export default function Home() {
 
   async function logout() { await supabase?.auth.signOut(); setSession(null); setProfile(null); }
   async function refresh() { if (session) await loadAll(session.user.id); }
-  async function act(fn: () => Promise<any>, success: string) {
-    setBusy(true); setMessage("");
-    try { const r = await fn(); if (r?.error) throw r.error; setMessage(success); await refresh(); }
-    catch (e: any) { setMessage(e.message || "تعذر التنفيذ."); }
-    finally { setBusy(false); }
-  }
 
   async function applyToCamp() {
     if (!supabase || !camp || !session) return;
-    await act(async () => supabase!.rpc("request_camp_join", { p_camp_id: camp.id, p_application_note: null }), "تم إرسال طلب الانضمام بنجاح.");
+    await supabase.rpc("request_camp_join", { p_camp_id: camp.id, p_application_note: null });
+    await refresh();
   }
 
   async function createTask(e: FormEvent) {
     e.preventDefault(); 
     if (!supabase || !camp) return;
-    await act(async () => supabase!.from("tasks").insert([{ camp_id: camp.id, title: taskTitle, subject: taskSubject || null, points: Number(taskPoints) || 10, day_number: Number(taskDay) || 1, is_active: true }]), "تمت إضافة المهمة بنجاح.");
+    await supabase.from("tasks").insert([{ camp_id: camp.id, title: taskTitle, subject: taskSubject || null, points: Number(taskPoints) || 10, day_number: Number(taskDay) || 1, is_active: true }]);
     setTaskTitle(""); setTaskSubject("");
+    await refresh();
   }
 
   async function submitTask(taskId: string) {
     if (!supabase || !session) return;
-    await act(async () => supabase!.from("task_submissions").upsert({ task_id: taskId, student_id: session.user.id, status: "submitted", student_note: "جارٍ المراجعة" }), "تم تسليم المهمة بنجاح.");
+    await supabase.from("task_submissions").upsert({ task_id: taskId, student_id: session.user.id, status: "submitted", student_note: "قيد المراجعة" });
+    await refresh();
   }
 
   async function reviewSubmission(id: string, status: "approved" | "rejected") {
     if (!supabase || !session) return;
-    await act(async () => supabase!.from("task_submissions").update({ status, reviewed_by: session.user.id, reviewed_at: new Date().toISOString() }).eq("id", id), "تم تحديث حالة التسليم.");
+    await supabase.from("task_submissions").update({ status, reviewed_by: session.user.id }).eq("id", id);
+    await refresh();
   }
 
   async function reviewMember(id: string, status: "active" | "rejected")  {
     if (!supabase) return;
-    await act(async () => supabase!.from("camp_memberships").update({ status }).eq("id", id), status === "active" ? "تم قبول الطالب." : "تم رفض الطلب.");
-  }
-
-  async function addPointsManual(e: FormEvent) {
-    e.preventDefault(); if (!supabase || !camp || !session || !selectedStudent) return;
-    await act(async () => supabase!.from("points_ledger").insert({ camp_id: camp.id, student_id: selectedStudent, points: Number(manualPoints), reason: manualReason, source_type: Number(manualPoints) < 0 ? "penalty" : "manual", created_by: session.user.id }), "تم تسجيل النقاط.");
-    setManualReason("");
+    await supabase.from("camp_memberships").update({ status }).eq("id", id);
+    await refresh();
   }
 
   async function saveSession() {
     if (!supabase || !camp || !session) return;
     const mins = Number(sessionMinutes) || 0;
-    await act(async () => supabase!.from("study_sessions").insert({ camp_id: camp.id, student_id: session.user.id, subject: sessionSubject || null, started_at: new Date(Date.now() - mins * 60000).toISOString(), ended_at: new Date().toISOString(), focus_minutes: mins, session_note: sessionNote || null }), "تم تسجيل جلسة المذاكرة.");
+    await supabase.from("study_sessions").insert({ camp_id: camp.id, student_id: session.user.id, subject: sessionSubject || null, focus_minutes: mins, session_note: sessionNote || null });
     setSessionNote("");
+    await refresh();
   }
 
   const isDoctor = profile?.role === "doctor";
@@ -230,13 +206,11 @@ export default function Home() {
 
   const todayStats = useMemo(() => {
     const todayStr = today();
-    const map: Record<string, { name: string; totalMins: number; lastSubject: string; lastTime: string }> = {};
+    const map: Record<string, { name: string; totalMins: number; lastSubject: string }> = {};
     liveSessions.forEach(s => {
       if (s.started_at && s.started_at.startsWith(todayStr)) {
         const uid = s.student_id;
-        if (!map[uid]) {
-          map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0, lastSubject: s.subject || "عام", lastTime: s.started_at };
-        }
+        if (!map[uid]) map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0, lastSubject: s.subject || "عام" };
         map[uid].totalMins += (Number(s.focus_minutes) || 0);
       }
     });
@@ -244,28 +218,21 @@ export default function Home() {
   }, [liveSessions]);
 
   const smartAnalytics = useMemo(() => {
-    const activeStudents = members.filter(m => m.status === "active");
-    const totalTasksCount = tasks.length;
-    return activeStudents.map(m => {
+    return members.filter(m => m.status === "active").map(m => {
       const studentId = m.student_id;
       const studentName = m.student?.full_name || "طالب";
-      const studentSubs = submissions.filter(s => s.student_id === studentId);
-      const approvedCount = studentSubs.filter(s => s.status === "approved").length;
+      const approvedCount = submissions.filter(s => s.student_id === studentId && s.status === "approved").length;
       const studentPoints = leaderboard.find(l => l.student_id === studentId)?.total_points || 0;
       const studentTodayMins = liveSessions.filter(s => s.student_id === studentId && s.started_at?.startsWith(today())).reduce((acc, curr) => acc + (Number(curr.focus_minutes) || 0), 0);
-
-      let statusLabel = "نشيط 🔥";
-      if (studentTodayMins === 0 && approvedCount === 0) statusLabel = "يحتاج متابعة ⚠️";
-      else if (approvedCount >= totalTasksCount && totalTasksCount > 0) statusLabel = "متفوق ومبجز ⭐";
-
+      const statusLabel = studentTodayMins === 0 && approvedCount === 0 ? "يحتاج متابعة ⚠️" : "نشيط 🔥";
       return { studentId, studentName, approvedCount, studentPoints, studentTodayMins, statusLabel };
     }).sort((a, b) => b.studentPoints - a.studentPoints);
-  }, [members, submissions, leaderboard, liveSessions, tasks]);
+  }, [members, submissions, leaderboard, liveSessions]);
 
   return (
     <main className={`appShell ${zenMode ? "zen-mode-active" : ""}`} style={zenMode ? { background: "#050811", minHeight: "100vh", display: "flex", justifyContent: "center", alignItems: "center" } : {}}>
       {!supabase ? (
-        <section className="auth card"><h1>المنصة جاهزة</h1></section>
+        <section className="auth card"><h1>ربط المنصة مطلوب</h1></section>
       ) : !session ? (
         <section className="auth card">
           <div className="eyebrow">رحلة 40 يومًا</div>
@@ -315,7 +282,6 @@ export default function Home() {
                 ["requests", "طلبات الانضمام"],
                 ["tasks", "إدارة المهام"],
                 ["reviews", "مراجعة الإنجازات"],
-                ["students", "الطلاب والنقاط"],
                 ["live_room", "غرفة المذاكرة 🔥"],
                 ["announcements", "الإعلانات"]
               ] : [
@@ -393,8 +359,7 @@ export default function Home() {
                 {tab === "smart_analytics" && isDoctor && (
                   <section className="card">
                     <h2>📊 لوحة تقارير الأداء والمتابعة الذكية للطلاب</h2>
-                    <p className="muted" style={{ marginBottom: "20px" }}>ملخص شامل وفوري لحالة كل طالب بالمعسكر.</p>
-                    <div className="stats" style={{ marginBottom: "25px" }}>
+                    <div className="stats" style={{ marginBottom: "25px", marginTop: "15px" }}>
                       <Stat label="الطلاب النشطين" value={smartAnalytics.length} />
                       <Stat label="يحتاجون متابعة" value={smartAnalytics.filter(s => s.statusLabel.includes("متابعة")).length} />
                     </div>
@@ -522,25 +487,6 @@ export default function Home() {
                   </section>
                 )}
 
-                {tab === "students" && isDoctor && (
-                  <section className="card">
-                    <h2>إدارة نقاط الطلاب</h2>
-                    <form className="form" onSubmit={addPointsManual}>
-                      <label>الطالب
-                        <select value={selectedStudent} onChange={e => setSelectedStudent(e.target.value)} required>
-                          <option value="">اختار طالبًا</option>
-                          {members.filter(m => m.status === "active").map(m => <option key={m.student_id} value={m.student_id}>{m.student?.full_name}</option>)}
-                        </select>
-                      </label>
-                      <div className="rowFields">
-                        <label>النقاط<input type="number" value={manualPoints} onChange={e => setManualPoints(e.target.value)} /></label>
-                        <label>السبب<input value={manualReason} onChange={e => setManualReason(e.target.value)} /></label>
-                      </div>
-                      <button className="primary">تنفيذ</button>
-                    </form>
-                  </section>
-                )}
-
                 {tab === "study" && !isDoctor && (
                   <div className="grid2">
                     <section className="card centerCard">
@@ -570,3 +516,34 @@ export default function Home() {
                       <div className="listrow" key={l.student_id}>
                         <div><b>{idx === 0 ? "🥇 " : "⚡ "} {l.student_name}</b></div>
                         <span className="points">{l.total_points} نقطة</span>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {tab === "announcements" && (
+                  <section className="card">
+                    <h2>الإعلانات</h2>
+                    {announcements.map(a => (
+                      <div className="task" key={a.id}><b>{a.title}</b><p>{a.body}</p></div>
+                    ))}
+                  </section>
+                )}
+              </>
+            )}
+          </section>
+        </>
+      )}
+    </main>
+  );
+}
+
+function Stat({ label, value }: { label: string, value: any }) {
+  return (<div className="statCard card"><small>{label}</small><div className="statVal">{value}</div></div>);
+}
+
+function Notice({ children }: { children: ReactNode }) { return <div className="notice">{children}</div>; }
+function Empty({ children }: { children: ReactNode }) { return <div className="empty">{children}</div>; }
+function Brand({ compact }: { compact?: boolean }) {
+  return (<div className="brand"><div className="brandBadge">40</div>{!compact && <div><b>40 Days Camp</b><small>رحلة التفوق</small></div>}</div>);
+}
