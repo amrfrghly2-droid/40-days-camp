@@ -28,7 +28,6 @@ export default function Home() {
   const [submissions, setSubmissions] = useState<Row[]>([]);
   const [members, setMembers] = useState<Row[]>([]);
   const [leaderboard, setLeaderboard] = useState<Row[]>([]);
-  const [sessions, setSessions] = useState<Row[]>([]);
   const [liveSessions, setLiveSessions] = useState<Row[]>([]);
   const [announcements, setAnnouncements] = useState<Row[]>([]);
   const [schedules, setSchedules] = useState<Row[]>([]);
@@ -65,7 +64,6 @@ export default function Home() {
   const [reportSummary, setReportSummary] = useState("");
   const [reportType, setReportType] = useState<"daily" | "weekly" | "final" | "custom">("weekly");
 
-  // إضافات مريم الشخصية (العبادات، شجرة التركيز، المزاج، التحفيز العامي)
   const [zenMode, setZenMode] = useState(false);
   const [quoteIndex, setQuoteIndex] = useState(0);
   const [mood, setMood] = useState<"high" | "medium" | "low" | null>(null);
@@ -170,9 +168,6 @@ export default function Home() {
       ]);
       setTasks(t.data || []); setAnnouncements(a.data || []); setSchedules(sc.data || []); setLeaderboard(lb.data || []); setTests(ts.data || []);
       
-      const ss = await supabase.from("study_sessions").select("*").eq("camp_id", c.data.id).eq("student_id", userId).order("started_at", { ascending: false }).limit(10);
-      setSessions(ss.data || []);
-
       const live = await supabase
         .from("study_sessions")
         .select("*, student:profiles!study_sessions_student_id_fkey(full_name)")
@@ -472,7 +467,7 @@ export default function Home() {
                           <h3 style={{ color: "#f59e0b", margin: 0 }}>💡 جرعة تحفيز لعيونك</h3>
                           <button className="soft small" onClick={() => setQuoteIndex((prev) => (prev + 1) % quotes.length)}>عبارة تانية ↻</button>
                         </div>
-                        <p style={{ fontSize: "1.05rem", fontWeight: "600", lineHeight: "1.6" }}>{quotes[quoteIndex]}</p>
+                        <p style={{ fontSize: "1.05rem", fontWeight: "600", lineHeight: "1.6", color: "#ffffff" }}>{quotes[quoteIndex]}</p>
                       </div>
                     )}
 
@@ -542,8 +537,8 @@ export default function Home() {
                       ].map(item => {
                         const done = (ibadah as any)[item.key];
                         return (
-                          <div key={item.key} onClick={() => toggleIbadahKey(item.key as any)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#0f172a", padding: "12px 16px", borderRadius: "10px", cursor: "pointer", border: done ? "1px solid #10b981" : "1px solid #334155" }}>
-                            <span style={done ? { textDecoration: "line-through", color: "#94a3b8" } : { fontWeight: "bold" }}>{item.label}</span>
+                          <div key={item.key} onClick={() => toggleIbadahKey(item.key as any)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#101b36", padding: "14px 16px", borderRadius: "10px", cursor: "pointer", border: done ? "1px solid #10b981" : "1px solid #334155" }}>
+                            <span style={done ? { textDecoration: "line-through", color: "#94a3b8" } : { fontWeight: "bold", color: "#ffffff" }}>{item.label}</span>
                             <input type="checkbox" checked={done} onChange={() => toggleIbadahKey(item.key as any)} style={{ width: "20px", height: "20px", accentColor: "#10b981", cursor: "pointer" }} />
                           </div>
                         );
@@ -723,9 +718,9 @@ export default function Home() {
                         {!timerRunning ? (
                           <button className="primary" onClick={() => setTimerRunning(true)}>ابدأ التركيز</button>
                         ) : (
-                          <button className="danger" onClick={() => setTimerRunning(false)}>إيقاف مؤقت</button>
+                          <button className="danger" onClick={() => setTimerRunning(false)}>⏸️ إيقاف مؤقت</button>
                         )}
-                        <button className="soft" onClick={() => { setTimerRunning(false); setTimerSeconds(50 * 60); }}>إعادة</button>
+                        <button className="soft" onClick={() => { setTimerRunning(false); setTimerSeconds(50 * 60); }}>🔄 إعادة</button>
                       </div>
                     </section>
                     <section className="card">
