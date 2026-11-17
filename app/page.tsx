@@ -182,7 +182,7 @@ const { error } = await supabase
       console.error("خطأ في الإضافة:", error.message);
     }
     setTaskTitle(""); setTaskSubject("");
-  
+  }
   async function submitTask(taskId:string) 
     if(!supabase||!session) return;
     await act(()=>supabase!.from("task_submissions").upsert({task_id:taskId,student_id:session.user.id,status:"submitted",student_note:"تم الإنجاز"},{onConflict:"task_id,student_id"}),"تم إرسال المهمة للدكتور للمراجعة.");
