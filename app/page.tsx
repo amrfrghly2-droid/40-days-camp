@@ -44,6 +44,17 @@ export default function Home() {
   const [taskSeconds, setTaskSeconds] = useState(0);
   const [quoteIndex, setQuoteIndex] = useState(0);
 
+  // حالات حاسبة التراكمات (خطة الإنقاذ)
+  const [backlogSubject, setBacklogSubject] = useState("");
+  const [backlogLessons, setBacklogLessons] = useState("");
+  const [backlogDays, setBacklogDays] = useState("");
+  const [backlogPlan, setBacklogPlan] = useState<{ subject: string; daily: number; lessons: number; days: number } | null>(null);
+
+  // حالات مؤقت بومودورو (25 دقيقة مذاكرة / 5 دقائق راحة)
+  const [pomoSeconds, setPomoSeconds] = useState(25 * 60);
+  const [pomoRunning, setPomoRunning] = useState(false);
+  const [pomoMode, setPomoMode] = useState<"focus" | "break">("focus");
+
   const [ibadah, setIbadah] = useState({
     fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false, azkarSabah: false, azkarMasaa: false, quran: false
   });
@@ -99,6 +110,29 @@ export default function Home() {
     return () => window.clearInterval(id);
   }, [activeTimerTaskId]);
 
+  // تأثير مؤقت بومودورو
+  useEffect(() => {
+    if (!pomoRunning) return;
+    const id = window.setInterval(() => {
+      setPomoSeconds(prev => {
+        if (prev <= 1) {
+          setPomoRunning(false);
+          if (pomoMode === "focus") {
+            setPomoMode("break");
+            alert("عاش يا بطلة! خلصتِ 25 دقيقة تركيز، خدي 5 دقائق راحة للأذكار والاسترخاء ☕✨");
+            return 5 * 60;
+          } else {
+            setPomoMode("focus");
+            alert("انتهت الاستراحة! يلا نرجع نكمل رحلة القمة 🚀");
+            return 25 * 60;
+          }
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [pomoRunning, pomoMode]);
+
   async function loadAll(userId: string) {
     if (!supabase) return;
     setLoading(true); setMessage("");
@@ -124,7 +158,7 @@ export default function Home() {
       setNotifications(notif.data || []);
       setStudentReports(rep.data || []);
       
-      const live = await supabase.from("study_sessions").select("*, student:profiles!study_sessions_student_id_fkey(full_name)").eq("camp_id", c.data.id).limit(30);
+      const live = await supabase.from("study_sessions").select("*, student:profiles!study_sessions_student_id_fkey(full_name)").eq("camp_id", c.data.id).limit(100);
       setLiveSessions(live.data || []);
 
       if (p.data?.role === "doctor") {
@@ -198,105 +232,9 @@ export default function Home() {
     await refresh();
   }
 
-  async function toggleTaskTimer(taskId: string, currentSpent: number) {
-    if (!supabase || !session) return;
-    if (activeTimerTaskId === taskId) {
-      const addedMins = Math.round(taskSeconds / 60);
-      const newTotal = (currentSpent || 0) + (addedMins > 0 ? addedMins : 1);
-      await supabase.from("tasks").update({ time_spent: newTotal }).eq("id", taskId);
-      
-      const activeTask = tasks.find(t => t.id === taskId);
-      await supabase.from("study_sessions").insert({
-        camp_id: camp?.id,
-        student_id: session.user.id,
-        subject: activeTask?.subject || "مهمة شخصية",
-        focus_minutes: addedMins > 0 ? addedMins : 1,
-        session_note: activeTask?.title || "إنجاز مهمة"
-      });
-
-      setActiveTimerTaskId(null);
-      setTaskSeconds(0);
-      await refresh();
-    } else {
-      setActiveTimerTaskId(taskId);
-      setTaskSeconds(0);
-    }
-  }
-
-  async function submitTask(taskId: string) {
-    if (!supabase || !session) return;
-    await supabase.from("task_submissions").upsert({ task_id: taskId, student_id: session.user.id, status: "submitted", student_note: "أنجزها الطالب" });
-    await refresh();
-  }
-
-  async function reviewSubmission(id: string, status: "approved" | "rejected") {
-    if (!supabase || !session) return;
-    await supabase.from("task_submissions").update({ status, reviewed_by: session.user.id }).eq("id", id);
-    await refresh();
-  }
-
-  async function reviewMember(id: string, status: "active" | "rejected")  {
+  // زر التشجيع السريع من الدكتور للطالب
+  async function sendEncouragementNudge(studentId: string, studentName: string) {
     if (!supabase) return;
-    await supabase.from("camp_memberships").update({ status }).eq("id", id);
-    await refresh();
-  }
-
-  const isDoctor = profile?.role === "doctor";
-  const activeMember = isDoctor || membership?.status === "active";
-  const pending = membership?.status === "pending";
-  const mySub = (id: string) => submissions.find(s => s.task_id === id);
-
-  const todayStats = useMemo(() => {
-    const todayStr = today();
-    const map: Record<string, { name: string; totalMins: number; lastSubject: string }> = {};
-    liveSessions.forEach(s => {
-      if (s.started_at && s.started_at.startsWith(todayStr)) {
-        const uid = s.student_id;
-        if (!map[uid]) map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0, lastSubject: s.subject || "عام" };
-        map[uid].totalMins += (Number(s.focus_minutes) || 0);
-      }
-    });
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions]);
-
-  const smartAnalytics = useMemo(() => {
-    return members.filter(m => m.status === "active").map(m => {
-      const studentId = m.student_id;
-      const studentName = m.student?.full_name || "طالب";
-      const approvedCount = submissions.filter(s => s.student_id === studentId && s.status === "approved").length;
-      const studentPoints = leaderboard.find(l => l.student_id === studentId)?.total_points || 0;
-      const activeSession = liveSessions.find(s => s.student_id === studentId);
-      return { studentId, studentName, approvedCount, studentPoints, activeSession };
-    }).sort((a, b) => b.studentPoints - a.studentPoints);
-  }, [members, submissions, leaderboard, liveSessions]);
-
-  return (
-    <main className="appShell">
-      {!supabase ? (
-        <section className="auth card"><h1>ربط المنصة مطلوب</h1></section>
-      ) : !session ? (
-        <section className="auth card">
-          <div className="eyebrow">رحلة 40 يومًا</div>
-          <h1>كل يوم فرصة<br /><em>لإنجاز جديد.</em></h1>
-          <div className="switch">
-            <button className={mode === "login" ? "chosen" : ""} onClick={() => setMode("login")}>دخول</button>
-            <button className={mode === "signup" ? "chosen" : ""} onClick={() => setMode("signup")}>حساب جديد</button>
-          </div>
-          <form onSubmit={authSubmit} className="form">
-            {mode === "signup" && <label>الاسم<input value={name} onChange={e => setName(e.target.value)} required /></label>}
-            <label>البريد الإلكتروني<input type="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
-            <label>كلمة المرور<input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} /></label>
-            <button className="primary" disabled={busy}>{busy ? "جارٍ..." : "تنفيذ"}</button>
-          </form>
-          {message && <Notice>{message}</Notice>}
-        </section>
-      ) : loading ? (
-        <section className="card"><p>جارٍ التحميل...</p></section>
-      ) : !profile ? (
-        <section className="card"><h2>الحساب غير مكتمل</h2><button onClick={logout}>خروج</button></section>
-      ) : (
-        <>
-          <aside className="sidebar">
-            <Brand compact />
-            <div className="userbox">
-              <div className="avatar">{profile.full_name?.slice
+    await supabase.from("notifications").insert([{
+      user_id: studentId,
+      title: "⚡
