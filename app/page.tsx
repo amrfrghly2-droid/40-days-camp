@@ -32,12 +32,10 @@ export default function Home() {
   const [liveSessions, setLiveSessions] = useState<Row[]>([]);
   const [announcements, setAnnouncements] = useState<Row[]>([]);
 
-  // إضافة مهمة شخصية للطالب
   const [myTaskTitle, setMyTaskTitle] = useState("");
   const [myTaskSubject, setMyTaskSubject] = useState("");
   const [myTaskPoints, setMyTaskPoints] = useState("10");
 
-  // مؤقت لكل مهمة
   const [activeTimerTaskId, setActiveTimerTaskId] = useState<string | null>(null);
   const [taskSeconds, setTaskSeconds] = useState(0);
 
@@ -92,7 +90,6 @@ export default function Home() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // مؤقت المهمة النشطة
   useEffect(() => {
     if (!activeTimerTaskId) return;
     const id = window.setInterval(() => setTaskSeconds(s => s + 1), 1000);
@@ -161,7 +158,6 @@ export default function Home() {
     await refresh();
   }
 
-  // إضافة طالب لمهمته الشخصية
   async function createMyTask(e: FormEvent) {
     e.preventDefault();
     if (!supabase || !camp || !session) return;
@@ -177,14 +173,23 @@ export default function Home() {
     await refresh();
   }
 
-  // تشغيل أو إيقاف المؤقت لمهمة معينة وحفظ وقتها
   async function toggleTaskTimer(taskId: string, currentSpent: number) {
     if (!supabase || !session) return;
     if (activeTimerTaskId === taskId) {
-      // إيقاف المؤقت وحفظ الوقت الإضافي في قاعدة البيانات
       const addedMins = Math.round(taskSeconds / 60);
-      const newTotal = (currentSpent || 0) + (addedMins > 0 ? addedMins : 1); // لو أقل من دقيقة نحسبها دقيقة تحفيزية
+      const newTotal = (currentSpent || 0) + (addedMins > 0 ? addedMins : 1);
       await supabase.from("tasks").update({ time_spent: newTotal }).eq("id", taskId);
+      
+      // تسجيل جلسة في غرفة المذاكرة الحية تلقائياً بناءً على وقت المهمة!
+      const activeTask = tasks.find(t => t.id === taskId);
+      await supabase.from("study_sessions").insert({
+        camp_id: camp?.id,
+        student_id: session.user.id,
+        subject: activeTask?.subject || "مهمة شخصية",
+        focus_minutes: addedMins > 0 ? addedMins : 1,
+        session_note: activeTask?.title || "إنجاز مهمة"
+      });
+
       setActiveTimerTaskId(null);
       setTaskSeconds(0);
       await refresh();
@@ -216,6 +221,19 @@ export default function Home() {
   const activeMember = isDoctor || membership?.status === "active";
   const pending = membership?.status === "pending";
   const mySub = (id: string) => submissions.find(s => s.task_id === id);
+
+  const todayStats = useMemo(() => {
+    const todayStr = today();
+    const map: Record<string, { name: string; totalMins: number; lastSubject: string }> = {};
+    liveSessions.forEach(s => {
+      if (s.started_at && s.started_at.startsWith(todayStr)) {
+        const uid = s.student_id;
+        if (!map[uid]) map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0, lastSubject: s.subject || "عام" };
+        map[uid].totalMins += (Number(s.focus_minutes) || 0);
+      }
+    });
+    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions]);
 
   const smartAnalytics = useMemo(() => {
     return members.filter(m => m.status === "active").map(m => {
@@ -272,11 +290,13 @@ export default function Home() {
                 ["smart_analytics", "📊 تحليلات الأداء الذكية"],
                 ["requests", "طلبات الانضمام"],
                 ["reviews", "مراجعة إنجازات الطلاب"],
+                ["live_room", "غرفة المذاكرة 🔥"],
                 ["announcements", "الإعلانات"]
               ] : [
                 ["home", "لوحتي الشخصية"],
                 ["ibadah", "جدول العبادات 🕌"],
-                ["tasks", "مهامي الشخصية ومؤقاتها ⏱️"],
+                ["tasks", "مهامي ومؤقاتها ⏱️"],
+                ["live_room", "غرفة المذاكرة 🔥"],
                 ["leaderboard", "الترتيب"],
                 ["announcements", "الإعلانات"]
               ]).map(([id, label]) => <button key={id} className={tab === id ? "navActive" : ""} onClick={() => setTab(id)}>{label}</button>)}
@@ -366,6 +386,29 @@ export default function Home() {
                   </section>
                 )}
 
+                {/* غرفة المذاكرة الحية */}
+                {tab === "live_room" && (
+                  <section className="card">
+                    <h2>🔥 غرفة المذاكرة الحية</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>شوفي إنجاز زمايلك النهارده والدقائق اللي قضوها على مهامهم عشان تتشجعي معاهم!</p>
+                    {todayStats.length === 0 ? (
+                      <Empty>مفيش حد سجل جلسات النهارده لسه.. ابدأي شغلي المؤقت على مهمتك وكوني أول واحدة تظهر هنا!</Empty>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        {todayStats.map(([uid, info], idx) => (
+                          <div className="listrow" key={uid} style={{ alignItems: "center" }}>
+                            <div>
+                              <b>{idx === 0 ? "👑 " : "⚡ "}{info.name}</b>
+                              <small>آخر نشاط: {info.lastSubject}</small>
+                            </div>
+                            <span className="points">⏳ {info.totalMins} دقيقة</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
                 {/* مهام الطالب الشخصية مع المؤقت */}
                 {tab === "tasks" && !isDoctor && (
                   <>
@@ -379,7 +422,7 @@ export default function Home() {
                     </section>
 
                     <section className="card">
-                      <h2>📋 مهامي الشخصية ومتابعة وقود المذاكرة (Timer)</h2>
+                      <h2>📋 مهامي الشخصية ومؤقت المذاكرة (Timer)</h2>
                       {tasks.filter(t => t.student_id === session.user.id || !t.student_id).length === 0 ? (
                         <Empty>لم تضيف أي مهام بعد. ابدأ بإضافة مهامك اليومية فوق!</Empty>
                       ) : (
@@ -399,7 +442,7 @@ export default function Home() {
                               <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" }}>
                                 {isRunning ? (
                                   <button className="danger small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
-                                    ⏹️ إيقاف المؤقت وحفظ الوقت ({Math.floor(taskSeconds / 60)}د {taskSeconds % 60}ث)
+                                    ⏹️ إيقاف وحفظ الوقت ({Math.floor(taskSeconds / 60)}د {taskSeconds % 60}ث)
                                   </button>
                                 ) : (
                                   <button className="soft small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
