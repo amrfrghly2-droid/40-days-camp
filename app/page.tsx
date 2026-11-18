@@ -1041,6 +1041,7 @@ function Brand() {
         <small style={{ color: "#38bdf8", fontSize: "0.78rem", fontWeight: "600" }}>طريق القمة وأوائل الجمهورية</small>
       </div>
     </div>
+    // تحديث فوري سريع لمتابعة العمل
   );
 }
 
