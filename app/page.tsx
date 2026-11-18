@@ -632,4 +632,73 @@ export default function Home() {
                     <p className="muted" style={{ marginBottom: "15px" }}>عندك دروس متراكمة ومحتارة تخلصيها إزاي؟ اكتبي اسم المادة وعدد الدروس والأيام المتاحة، والنظام هيقسمها لك فوراً من غير توتر!</p>
                     <form className="form" onSubmit={calculateBacklog} style={{ background: "#faf9f5", padding: "16px", borderRadius: "12px", marginBottom: "18px" }}>
                       <label>اسم المادة<input value={backlogSubject} onChange={e => setBacklogSubject(e.target.value)} required placeholder="مثال: الفيزياء / الكيمياء العضوية" /></label>
-                      <label>عدد الدروس أو المحاضرات المتراكمة<input type="number" min="1" value={backlogLessons} onChange={e => setBacklogLessons(e.target.value)} required placeholder="مثال
+                      <label>عدد الدروس أو المحاضرات المتراكمة<input type="number" min="1" value={backlogLessons} onChange={e => setBacklogLessons(e.target.value)} required placeholder="مثال: 12" /></label>
+                      <label>عدد الأيام اللي عايزة تخلصيهم فيها<input type="number" min="1" value={backlogDays} onChange={e => setBacklogDays(e.target.value)} required placeholder="مثال: 6" /></label>
+                      <button className="primary" style={{ marginTop: "8px" }}>احسبي خطة الإنقاذ ✨</button>
+                    </form>
+
+                    {backlogPlan && (
+                      <div style={{ background: "#ecfdf5", border: "1px solid #10b981", padding: "18px", borderRadius: "14px" }}>
+                        <h3 style={{ color: "#065f46", margin: "0 0 8px 0" }}>🎯 خطتك المقترحة لإنهاء {backlogPlan.subject}:</h3>
+                        <p style={{ margin: 0, fontSize: "0.95rem", color: "#047857", lineHeight: "1.8" }}>
+                          عشان تخلصي <b>{backlogPlan.lessons} دروس</b> في خلال <b>{backlogPlan.days} أيام</b>، كل اللي مطلوب منك تذاكري <b>{backlogPlan.daily} {backlogPlan.daily === 1 ? "درس واحد" : "دروس"} يومياً</b> فقط! ابدئي دلوقتي وضعيهم في جدول مهامك اليومية 💪🔥
+                        </p>
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "tasks" && !isDoctor && (
+                  <section className="card">
+                    <h2>📋 جدول المهام ومؤقت المذاكرة (Timer)</h2>
+                    <form className="form inlineForm" onSubmit={createMyTask} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
+                      <h3>➕ أضف مهمة جديدة</h3>
+                      <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: مذاكرة 3 فصول فيزياء وباب جولوجيا" /></label>
+                      <label>المادة<input value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} placeholder="فيزياء / أحياء / شريعة" /></label>
+                      <button className="primary" style={{ marginTop: "10px" }}>إضافة المهمة لقائمتي</button>
+                    </form>
+
+                    {tasks.filter(t => t.student_id === session.user.id || !t.student_id).length === 0 ? (
+                      <Empty>لم تضيف أي مهام بعد.</Empty>
+                    ) : (
+                      tasks.filter(t => t.student_id === session.user.id || !t.student_id).map(t => {
+                        const sub = mySub(t.id);
+                        const isRunning = activeTimerTaskId === t.id;
+                        return (
+                          <div className="task" key={t.id} style={{ background: isRunning ? "#f0fdf4" : "transparent", padding: "12px", borderRadius: "8px" }}>
+                            <div className="taskTop">
+                              <div>
+                                <b>{t.title}</b>
+                                <small>{t.subject || "عام"} · الوقت المسجل: <b>{t.time_spent || 0} دقيقة</b></small>
+                              </div>
+                              <span className="points">{t.points} نقطة</span>
+                            </div>
+                            <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" }}>
+                              {isRunning ? (
+                                <button className="danger small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
+                                  ⏹️ إيقاف وحفظ الوقت ({Math.floor(taskSeconds / 60)}د {taskSeconds % 60}ث)
+                                </button>
+                              ) : (
+                                <button className="soft small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
+                                  ▶️ تشغيل المؤقت للمهمة
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </section>
+                )}
+
+                {tab === "submission" && !isDoctor && (
+                  <section className="card">
+                    <h2>⬆️ إثبات الإنجاز وإرساله للدكتور</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>اختر المهمة التي أتممتها واضغط على إرسال للدكتور لمراجعتها واعتماد نقاطك:</p>
+                    {tasks.filter(t => t.student_id === session.user.id || !t.student_id).map(t => {
+                      const sub = mySub(t.id);
+                      return (
+                        <div className="task" key={t.id}>
+                          <div className="taskTop">
+                            <div><b>{t.title}</b><small>{t.subject}</small></div>
+                            <span
