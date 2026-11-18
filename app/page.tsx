@@ -423,7 +423,7 @@ export default function Home() {
       ) : (
         <>
           <aside className="sidebar">
-            <Brand compact />
+            <Brand />
             <div className="userbox">
               <div className="avatar">{profile.full_name?.slice(0, 1) || "م"}</div>
               <div><b>{profile.full_name}</b><small>{isDoctor ? "إدارة المنصة" : "طالبة مجتهدة"}</small></div>
@@ -438,7 +438,7 @@ export default function Home() {
             <nav>
               {(isDoctor ? [
                 ["home", "الرئيسية"],
-                ["smart_analytics", "لوحة بيانات وحالة الطلاب"],
+                ["smart_analytics", "لوحة بيانات وحالة الطلاب وإحصائيات الإنجاز"],
                 ["doctor_inbox", "صندوق رسائل الطالبات"],
                 ["requests", "طلبات الانضمام"],
                 ["reviews", "مراجعة إنجازات الطلاب"],
@@ -450,6 +450,7 @@ export default function Home() {
                 ["home", "الرئيسية"],
                 ["tasks", "جدول المهام"],
                 ["submission", "إثبات الإنجاز"],
+                ["analytics_dashboard", "لوحة إحصائياتي ورسوم الإنجاز البيانية 📊"],
                 ["backlog_plan", "خطة إنقاذ التراكمات"],
                 ["ibadah", "جدول العبادات"],
                 ["live_room", "غرفة المذاكرة وساعة التركيز"],
@@ -467,9 +468,9 @@ export default function Home() {
           </aside>
 
           <section className="content">
-            <header className="pageHead">
+            <header className="pageHead" style={{ borderBottom: "2px solid #e2e8f0", paddingBottom: "15px", marginBottom: "20px" }}>
               <div>
-                <div className="eyebrow">منصة متابعة دكتور عمر جمال</div>
+                <div className="eyebrow" style={{ color: "#2563eb", fontWeight: "bold" }}>منصة متابعة دكتور عمر جمال</div>
                 <h1>{isDoctor ? "لوحة متابعة وإدارة المنصة الاحترافية" : "مساحتك للدراسة والتشجيع اليومي"}</h1>
                 <p className="muted">{camp?.name || "المنصة"} · {today()}</p>
               </div>
@@ -524,9 +525,30 @@ export default function Home() {
 
                 {tab === "smart_analytics" && isDoctor && (
                   <section className="card">
-                    <h2>لوحة بيانات وتقارير أداء الطلاب الإلكترونية</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>لوحة تحكم خيالية ومحدثة تعرض تقارير أداء الطالبات، مستواهن، وحالتهن النشطة:</p>
+                    <h2>لوحة بيانات وإحصائيات أداء الطالبات والرسوم البيانية</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>مؤشرات بيانية دقيقة وإحصائيات تفصيلية لإنجازات جميع الطالبات في المنصة:</p>
                     
+                    <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", padding: "18px", borderRadius: "12px", marginBottom: "25px" }}>
+                      <h3 style={{ color: "#1e3a8a", marginTop: 0 }}>مخطط إحصائيات نقاط وتفاعل الطالبات (بياني)</h3>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "12px" }}>
+                        {smartAnalytics.map(st => {
+                          const maxPoints = Math.max(...smartAnalytics.map(x => x.studentPoints), 100);
+                          const barWidth = Math.min(Math.round((st.studentPoints / maxPoints) * 100), 100);
+                          return (
+                            <div key={st.studentId} style={{ background: "#fff", padding: "10px 14px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px", fontSize: "0.9rem" }}>
+                                <b>{st.studentName}</b>
+                                <span style={{ color: "#059669", fontWeight: "bold" }}>{st.studentPoints} نقطة ({st.approvedCount} مهام معتمدة)</span>
+                              </div>
+                              <div style={{ width: "100%", background: "#e2e8f0", height: "10px", borderRadius: "5px", overflow: "hidden" }}>
+                                <div style={{ width: `${barWidth}%`, background: "#3b82f6", height: "100%", borderRadius: "5px", transition: "width 0.5s ease" }}></div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     {inspectingStudentId ? (
                       <div style={{ background: "#f8fafc", border: "2px solid #3b82f6", padding: "20px", borderRadius: "14px", marginBottom: "20px" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "15px" }}>
@@ -555,12 +577,6 @@ export default function Home() {
                       </div>
                     ) : null}
 
-                    <div className="stats" style={{ marginBottom: "25px" }}>
-                      <Stat label="إجمالي الطلاب النشطين" value={smartAnalytics.length} />
-                      <Stat label="إجمالي المهام المسجلة" value={tasks.length} />
-                      <Stat label="إجمالي الإنجازات المعتمدة" value={submissions.filter(s => s.status === "approved").length} />
-                    </div>
-
                     <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                       {smartAnalytics.map((st, idx) => (
                         <div key={st.studentId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", border: "1px solid #e2e8f0", padding: "14px 18px", borderRadius: "12px", flexWrap: "wrap", gap: "10px" }}>
@@ -585,6 +601,56 @@ export default function Home() {
                           </div>
                         </div>
                       ))}
+                    </div>
+                  </section>
+                )}
+
+                {tab === "analytics_dashboard" && !isDoctor && (
+                  <section className="card">
+                    <h2>لوحة إحصائياتي ورسوم الإنجاز البيانية 📊</h2>
+                    <p className="muted" style={{ marginBottom: "20px" }}>تابعي رسومك الإحصائية البيانية لإنجازاتك اليومية ومستوى تقدمك نحو القمة:</p>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "15px", marginBottom: "25px" }}>
+                      <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", padding: "16px", borderRadius: "12px", textAlign: "center" }}>
+                        <div style={{ fontSize: "0.85rem", color: "#64748b" }}>مجموع النقاط الكلي</div>
+                        <div style={{ fontSize: "2rem", fontWeight: "bold", color: "#2563eb", margin: "8px 0" }}>{totalPoints}</div>
+                        <div style={{ fontSize: "0.8rem", color: "#10b981", fontWeight: "bold" }}>{levelInfo.title}</div>
+                      </div>
+                      <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", padding: "16px", borderRadius: "12px", textAlign: "center" }}>
+                        <div style={{ fontSize: "0.85rem", color: "#64748b" }}>المهام المعتمدة</div>
+                        <div style={{ fontSize: "2rem", fontWeight: "bold", color: "#059669", margin: "8px 0" }}>{submissions.filter(s => s.status === "approved").length}</div>
+                        <div style={{ fontSize: "0.8rem", color: "#64748b" }}>من إجمالي مهامك</div>
+                      </div>
+                      <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", padding: "16px", borderRadius: "12px", textAlign: "center" }}>
+                        <div style={{ fontSize: "0.85rem", color: "#64748b" }}>عبادات وأذكار مؤكدة</div>
+                        <div style={{ fontSize: "2rem", fontWeight: "bold", color: "#d9b66c", margin: "8px 0" }}>+{ibadahBonus}</div>
+                        <div style={{ fontSize: "0.8rem", color: "#64748b" }}>نقطة بركة الوقت</div>
+                      </div>
+                    </div>
+
+                    <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "20px", borderRadius: "14px" }}>
+                      <h3 style={{ color: "#1e3a8a", marginTop: 0, marginBottom: "15px" }}>مخطط نسبة الإنجاز والمهام الخاصة بك:</h3>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px", fontSize: "0.9rem" }}>
+                            <b>المهام المنجزة والمعتمدة</b>
+                            <span>{submissions.filter(s => s.status === "approved").length} مهمة</span>
+                          </div>
+                          <div style={{ width: "100%", background: "#e2e8f0", height: "12px", borderRadius: "6px", overflow: "hidden" }}>
+                            <div style={{ width: `${Math.min((submissions.filter(s => s.status === "approved").length / 10) * 100, 100)}%`, background: "#10b981", height: "100%", borderRadius: "6px" }}></div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px", fontSize: "0.9rem" }}>
+                            <b>الالتزام بالعبادات والأذكار</b>
+                            <span>{Object.values(ibadah).filter(Boolean).length} من 8</span>
+                          </div>
+                          <div style={{ width: "100%", background: "#e2e8f0", height: "12px", borderRadius: "6px", overflow: "hidden" }}>
+                            <div style={{ width: `${(Object.values(ibadah).filter(Boolean).length / 8) * 100}%`, background: "#3b82f6", height: "100%", borderRadius: "6px" }}></div>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </section>
                 )}
@@ -966,8 +1032,16 @@ function sectionCard(title: string, statsList: [string, any][]) {
 
 function Notice({ children }: { children: ReactNode }) { return <div className="notice">{children}</div>; }
 function Empty({ children }: { children: ReactNode }) { return <div className="empty">{children}</div>; }
-function Brand({ compact }: { compact?: boolean }) {
-  return (<div className="brand"><div className="brandBadge">د</div>{!compact && <div><b>منصة متابعة دكتور عمر جمال</b><small>رحلة التفوق</small></div>}</div>);
+function Brand() {
+  return (
+    <div className="brand" style={{ display: "flex", alignItems: "center", gap: "10px", padding: "12px 15px", background: "rgba(255,255,255,0.05)", borderRadius: "10px", marginBottom: "15px" }}>
+      <div className="brandBadge" style={{ background: "#2563eb", color: "#fff", width: "36px", height: "36px", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "8px", fontWeight: "bold", fontSize: "1.2rem" }}>د</div>
+      <div>
+        <b style={{ display: "block", color: "#ffffff", fontSize: "0.9rem", lineHeight: "1.2" }}>منصة متابعة دكتور عمر جمال</b>
+        <small style={{ color: "#94a3b8", fontSize: "0.75rem" }}>رحلة التفوق والطب</small>
+      </div>
+    </div>
+  );
 }
 
-// تحديث فوري لتجاوز الحد اليومي وبدء البناء
+// تحديث فوري لظهور الشعار ولوحات الإحصائيات والرسوم البيانية
