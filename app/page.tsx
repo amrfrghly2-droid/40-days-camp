@@ -154,11 +154,11 @@ export default function Home() {
     if (c.data) {
       const [t, a, lb, notif, rep, disc] = await Promise.all([
         supabase.from("tasks").select("*").eq("camp_id", c.data.id).order("created_at", { ascending: false }),
-        supabase.from("announcements").select("*").eq("is_published", true).order("created_at", { ascending: false }).limit(10),
+        supabase.from("announcements").select("*").eq("is_published", true).order("created_at", { ascending: false }),
         supabase.rpc("get_camp_leaderboard", { p_camp_id: c.data.id }),
-        supabase.from("notifications").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(15),
+        supabase.from("notifications").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
         supabase.from("student_reports").select("*").eq("student_id", userId),
-        supabase.from("discussions").select("*, student:profiles!discussions_student_id_fkey(full_name)").eq("camp_id", c.data.id).order("created_at", { ascending: false }).limit(30)
+        supabase.from("discussions").select("*, student:profiles!discussions_student_id_fkey(full_name)").eq("camp_id", c.data.id).order("created_at", { ascending: false })
       ]);
       setTasks(t.data || []); 
       setAnnouncements(a.data || []); 
@@ -167,13 +167,13 @@ export default function Home() {
       setStudentReports(rep.data || []);
       setDiscussions(disc.data || []);
       
-      const live = await supabase.from("study_sessions").select("*, student:profiles!study_sessions_student_id_fkey(full_name)").eq("camp_id", c.data.id).limit(100);
+      const live = await supabase.from("study_sessions").select("*, student:profiles!study_sessions_student_id_fkey(full_name)").eq("camp_id", c.data.id);
       setLiveSessions(live.data || []);
 
       if (p.data?.role === "doctor") {
         const [m, subs, allRep, notes] = await Promise.all([
           supabase.from("camp_memberships").select("*, student:profiles!camp_memberships_student_id_fkey(id,full_name)").eq("camp_id", c.data.id),
-          supabase.from("task_submissions").select("*, task:tasks!task_submissions_task_id_fkey(title,subject,points), student:profiles!task_submissions_student_id_fkey(full_name)").limit(150),
+          supabase.from("task_submissions").select("*, task:tasks!task_submissions_task_id_fkey(title,subject,points), student:profiles!task_submissions_student_id_fkey(full_name)"),
           supabase.from("student_reports").select("*, student:profiles!student_reports_student_id_fkey(full_name)"),
           supabase.from("student_private_notes").select("*, student:profiles!student_private_notes_student_id_fkey(full_name)").order("created_at", { ascending: false })
         ]);
@@ -438,7 +438,7 @@ export default function Home() {
             <nav>
               {(isDoctor ? [
                 ["home", "الرئيسية"],
-                ["smart_analytics", "لوحة بيانات وحالة الطلاب وإحصائيات الإنجاز"],
+                ["smart_analytics", "لوحة إحصائيات الطالبات والرسوم البيانية 📊"],
                 ["doctor_inbox", "صندوق رسائل الطالبات"],
                 ["requests", "طلبات الانضمام"],
                 ["reviews", "مراجعة إنجازات الطلاب"],
@@ -450,7 +450,7 @@ export default function Home() {
                 ["home", "الرئيسية"],
                 ["tasks", "جدول المهام"],
                 ["submission", "إثبات الإنجاز"],
-                ["analytics_dashboard", "لوحة إحصائياتي ورسوم الإنجاز البيانية 📊"],
+                ["analytics_dashboard", "تقرير الأداء وإحصائيات الإنجاز 📊"],
                 ["backlog_plan", "خطة إنقاذ التراكمات"],
                 ["ibadah", "جدول العبادات"],
                 ["live_room", "غرفة المذاكرة وساعة التركيز"],
@@ -477,6 +477,15 @@ export default function Home() {
               <button className="soft" onClick={refresh}>تحديث</button>
             </header>
 
+            {/* رسالة ترحيبية فخمة ومميزة لكل طالبة أو مستخدم */}
+            <div style={{ background: "linear-gradient(135deg, #0f172a, #1e293b)", border: "1px solid #334155", borderRight: "4px solid #38bdf8", padding: "18px 22px", borderRadius: "14px", marginBottom: "20px", display: "flex", alignItems: "center", gap: "15px" }}>
+              <div style={{ fontSize: "2.2rem" }}>🩺✨</div>
+              <div>
+                <h3 style={{ color: "#38bdf8", margin: "0 0 4px 0", fontSize: "1.15rem" }}>أهلاً بكِ يا دكتورّة {profile.full_name} في منصة متابعة دكتور عمر جمال!</h3>
+                <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.9rem" }}>خطوة بخطوة نحو القمة وطب 2027.. تتبعي إنجازاتك اليومية، نظمي مهامك بلا حدود، وكوني دائماً في صدارة أوائل الجمهورية.</p>
+              </div>
+            </div>
+
             {message && <Notice>{message}</Notice>}
 
             {!camp ? (
@@ -492,10 +501,10 @@ export default function Home() {
                 {tab === "home" && (
                   <>
                     <div className="stats">
-                      <Stat label="مهامي المتاحة" value={tasks.filter(t => t.student_id === session.user.id || !t.student_id).length} />
+                      <Stat label="مهامي المتاحة (بلا حدود)" value={tasks.filter(t => t.student_id === session.user.id || !t.student_id).length} />
                       <Stat label="الإنجازات المعتمدة" value={submissions.filter(s => s.status === "approved").length} />
                       <Stat label="مجموع النقاط" value={totalPoints} />
-                      <Stat label="أيام المنصة" value="40" />
+                      <Stat label="أيام المعسكر" value="∞" />
                     </div>
                     {!isDoctor && (
                       <div className="card" style={{ background: "linear-gradient(135deg, #1e293b, #0f172a)", borderRight: "4px solid #f59e0b" }}>
@@ -524,130 +533,117 @@ export default function Home() {
                 )}
 
                 {tab === "smart_analytics" && isDoctor && (
-                  <section className="card">
-                    <h2>لوحة بيانات وإحصائيات أداء الطالبات والرسوم البيانية</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>مؤشرات بيانية دقيقة وإحصائيات تفصيلية لإنجازات جميع الطالبات في المنصة:</p>
-                    
-                    <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", padding: "18px", borderRadius: "12px", marginBottom: "25px" }}>
-                      <h3 style={{ color: "#1e3a8a", marginTop: 0 }}>مخطط إحصائيات نقاط وتفاعل الطالبات (بياني)</h3>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "12px" }}>
-                        {smartAnalytics.map(st => {
-                          const maxPoints = Math.max(...smartAnalytics.map(x => x.studentPoints), 100);
-                          const barWidth = Math.min(Math.round((st.studentPoints / maxPoints) * 100), 100);
-                          return (
-                            <div key={st.studentId} style={{ background: "#fff", padding: "10px 14px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px", fontSize: "0.9rem" }}>
-                                <b>{st.studentName}</b>
-                                <span style={{ color: "#059669", fontWeight: "bold" }}>{st.studentPoints} نقطة ({st.approvedCount} مهام معتمدة)</span>
-                              </div>
-                              <div style={{ width: "100%", background: "#e2e8f0", height: "10px", borderRadius: "5px", overflow: "hidden" }}>
-                                <div style={{ width: `${barWidth}%`, background: "#3b82f6", height: "100%", borderRadius: "5px", transition: "width 0.5s ease" }}></div>
-                              </div>
-                            </div>
-                          );
-                        })}
+                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
+                      <span style={{ fontSize: "2rem" }}>📊</span>
+                      <div>
+                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>لوحة إحصائيات أداء الطالبات والرسوم البيانية الرهيبة</h2>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>متابعة تفصيلية ولحظية لكل الطالبات بلا حدود لضمان الوصول لأوائل الجمهورية</p>
                       </div>
                     </div>
 
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "18px", marginBottom: "30px" }}>
+                      {smartAnalytics.map(st => {
+                        const maxPts = Math.max(...smartAnalytics.map(x => x.studentPoints), 100);
+                        const pct = Math.min(Math.round((st.studentPoints / maxPts) * 100), 100);
+                        return (
+                          <div key={st.studentId} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "20px", boxShadow: "0 10px 15px -3px rgba(0,0,0,0.3)" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                              <b style={{ color: "#ffffff", fontSize: "1.1rem" }}>{st.studentName}</b>
+                              <span style={{ background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>{st.studentPoints} نقطة</span>
+                            </div>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", color: "#94a3b8", marginBottom: "6px" }}>
+                              <span>المهام المعتمدة: <b>{st.approvedCount}</b></span>
+                              <span>مؤشر التميز: <b style={{ color: "#34d399" }}>{pct}%</b></span>
+                            </div>
+                            <div style={{ width: "100%", background: "#0f172a", height: "12px", borderRadius: "6px", overflow: "hidden", marginBottom: "15px" }}>
+                              <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "6px", transition: "width 0.8s ease" }}></div>
+                            </div>
+                            <div style={{ display: "flex", gap: "8px" }}>
+                              <button className="soft small" style={{ flex: 1, background: "#334155", color: "#fff", border: "none" }} onClick={() => setInspectingStudentId(st.studentId)}>معاينة المهام</button>
+                              <button className="primary small" style={{ flex: 1, background: "#0284c7", color: "#fff", border: "none" }} onClick={() => sendEncouragementNudge(st.studentId, st.studentName)}>إرسال تشجيع</button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
                     {inspectingStudentId ? (
-                      <div style={{ background: "#f8fafc", border: "2px solid #3b82f6", padding: "20px", borderRadius: "14px", marginBottom: "20px" }}>
+                      <div style={{ background: "#1e293b", border: "2px solid #38bdf8", padding: "22px", borderRadius: "16px", marginBottom: "20px" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "15px" }}>
-                          <h3 style={{ color: "#1e3a8a", margin: 0 }}>
+                          <h3 style={{ color: "#38bdf8", margin: 0 }}>
                             الملف التفصيلي للطالبة: {members.find(m => m.student_id === inspectingStudentId)?.student?.full_name}
                           </h3>
-                          <button className="soft small" onClick={() => setInspectingStudentId(null)}>إغلاق الملف</button>
+                          <button className="soft small" style={{ background: "#334155", color: "#fff" }} onClick={() => setInspectingStudentId(null)}>إغلاق الملف</button>
                         </div>
-
                         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                          <h4 style={{ margin: "10px 0 5px", color: "#334155" }}>المهام الشخصية واليومية للطالبة:</h4>
                           {tasks.filter(t => t.student_id === inspectingStudentId).length === 0 ? (
-                            <p className="muted" style={{ fontSize: "0.9rem" }}>لم تقم الطالبة بإضافة مهام شخصية خاصة بها اليوم.</p>
+                            <p style={{ color: "#94a3b8", fontSize: "0.9rem" }}>لم تقم الطالبة بإضافة مهام شخصية خاصة بها بعد.</p>
                           ) : (
                             tasks.filter(t => t.student_id === inspectingStudentId).map(t => (
-                              <div key={t.id} style={{ background: "#fff", padding: "10px 14px", borderRadius: "8px", border: "1px solid #cbd5e1", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                              <div key={t.id} style={{ background: "#0f172a", padding: "12px 16px", borderRadius: "10px", border: "1px solid #334155", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                                 <div>
-                                  <b>{t.title}</b>
-                                  <small style={{ display: "block", color: "#64748b" }}>المادة: {t.subject} · الوقت المسجل: <b>{t.time_spent || 0} دقيقة</b></small>
+                                  <b style={{ color: "#fff" }}>{t.title}</b>
+                                  <small style={{ display: "block", color: "#94a3b8" }}>المادة: {t.subject} · الوقت المسجل: <b>{t.time_spent || 0} دقيقة</b></small>
                                 </div>
-                                <span className="points">{t.points} نقطة</span>
+                                <span style={{ color: "#34d399", fontWeight: "bold" }}>{t.points} نقطة</span>
                               </div>
                             ))
                           )}
                         </div>
                       </div>
                     ) : null}
-
-                    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                      {smartAnalytics.map((st, idx) => (
-                        <div key={st.studentId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", border: "1px solid #e2e8f0", padding: "14px 18px", borderRadius: "12px", flexWrap: "wrap", gap: "10px" }}>
-                          <div>
-                            <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-                              <b style={{ color: "#101b36", fontSize: "1.05rem" }}>{idx === 0 ? "الأول: " : "طالبة: "} {st.studentName}</b>
-                              <span style={{ fontSize: "0.8rem", background: "#e2e8f0", padding: "2px 8px", borderRadius: "6px", fontWeight: "bold", color: "#334155" }}>{st.statusBadge}</span>
-                            </div>
-                            <div style={{ display: "flex", gap: "15px", marginTop: "6px", fontSize: "0.85rem", color: "#64748b", flexWrap: "wrap" }}>
-                              <span>المهام المعتمدة: <b>{st.approvedCount}</b></span>
-                              <span>النقاط: <b>{st.studentPoints}</b></span>
-                              <span>النشاط الحالي: <b style={{ color: "#059669" }}>{st.activeSession ? `${st.activeSession.subject} (${st.activeSession.focus_minutes} دقيقة)` : "غير مفعل حالياً"}</b></span>
-                            </div>
-                          </div>
-                          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                            <button className="soft small" onClick={() => setInspectingStudentId(st.studentId)}>
-                              معاينة المهام والتفاصيل
-                            </button>
-                            <button className="primary small" onClick={() => sendEncouragementNudge(st.studentId, st.studentName)}>
-                              تشجيع فوري
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
                   </section>
                 )}
 
                 {tab === "analytics_dashboard" && !isDoctor && (
-                  <section className="card">
-                    <h2>لوحة إحصائياتي ورسوم الإنجاز البيانية 📊</h2>
-                    <p className="muted" style={{ marginBottom: "20px" }}>تابعي رسومك الإحصائية البيانية لإنجازاتك اليومية ومستوى تقدمك نحو القمة:</p>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "15px", marginBottom: "25px" }}>
-                      <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", padding: "16px", borderRadius: "12px", textAlign: "center" }}>
-                        <div style={{ fontSize: "0.85rem", color: "#64748b" }}>مجموع النقاط الكلي</div>
-                        <div style={{ fontSize: "2rem", fontWeight: "bold", color: "#2563eb", margin: "8px 0" }}>{totalPoints}</div>
-                        <div style={{ fontSize: "0.8rem", color: "#10b981", fontWeight: "bold" }}>{levelInfo.title}</div>
-                      </div>
-                      <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", padding: "16px", borderRadius: "12px", textAlign: "center" }}>
-                        <div style={{ fontSize: "0.85rem", color: "#64748b" }}>المهام المعتمدة</div>
-                        <div style={{ fontSize: "2rem", fontWeight: "bold", color: "#059669", margin: "8px 0" }}>{submissions.filter(s => s.status === "approved").length}</div>
-                        <div style={{ fontSize: "0.8rem", color: "#64748b" }}>من إجمالي مهامك</div>
-                      </div>
-                      <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", padding: "16px", borderRadius: "12px", textAlign: "center" }}>
-                        <div style={{ fontSize: "0.85rem", color: "#64748b" }}>عبادات وأذكار مؤكدة</div>
-                        <div style={{ fontSize: "2rem", fontWeight: "bold", color: "#d9b66c", margin: "8px 0" }}>+{ibadahBonus}</div>
-                        <div style={{ fontSize: "0.8rem", color: "#64748b" }}>نقطة بركة الوقت</div>
+                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "26px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
+                      <span style={{ fontSize: "2rem" }}>📈</span>
+                      <div>
+                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>تقرير الأداء وإحصائيات الإنجاز الرهيبة 📊</h2>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#94a3b8" }}>لوحة تحكمك الذكية المتقدمة لمتابعة تفوقك المستمر نحو طب 2027</p>
                       </div>
                     </div>
 
-                    <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "20px", borderRadius: "14px" }}>
-                      <h3 style={{ color: "#1e3a8a", marginTop: 0, marginBottom: "15px" }}>مخطط نسبة الإنجاز والمهام الخاصة بك:</h3>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", marginBottom: "28px" }}>
+                      <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "20px", borderRadius: "16px", textAlign: "center" }}>
+                        <div style={{ fontSize: "0.85rem", color: "#94a3b8" }}>إجمالي النقاط</div>
+                        <div style={{ fontSize: "2.5rem", fontWeight: "900", color: "#38bdf8", margin: "8px 0" }}>{totalPoints}</div>
+                        <div style={{ fontSize: "0.82rem", color: "#34d399", fontWeight: "bold" }}>{levelInfo.title}</div>
+                      </div>
+                      <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "20px", borderRadius: "16px", textAlign: "center" }}>
+                        <div style={{ fontSize: "0.85rem", color: "#94a3b8" }}>المهام المعتمدة (بلا حدود)</div>
+                        <div style={{ fontSize: "2.5rem", fontWeight: "900", color: "#34d399", margin: "8px 0" }}>{submissions.filter(s => s.status === "approved").length}</div>
+                        <div style={{ fontSize: "0.82rem", color: "#94a3b8" }}>إنجازات متواصلة</div>
+                      </div>
+                      <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "20px", borderRadius: "16px", textAlign: "center" }}>
+                        <div style={{ fontSize: "0.85rem", color: "#94a3b8" }}>نقاط العبادات والبركة</div>
+                        <div style={{ fontSize: "2.5rem", fontWeight: "900", color: "#fbbf24", margin: "8px 0" }}>+{ibadahBonus}</div>
+                        <div style={{ fontSize: "0.82rem", color: "#94a3b8" }}>أذكار وصلوات</div>
+                      </div>
+                    </div>
+
+                    <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "22px", borderRadius: "16px" }}>
+                      <h3 style={{ color: "#38bdf8", marginTop: 0, marginBottom: "18px" }}>مؤشرات التقدم والرسوم البيانية للمواد:</h3>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
                         <div>
-                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px", fontSize: "0.9rem" }}>
-                            <b>المهام المنجزة والمعتمدة</b>
-                            <span>{submissions.filter(s => s.status === "approved").length} مهمة</span>
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px", fontSize: "0.92rem", color: "#cbd5e1" }}>
+                            <b>إنجاز المهام الدراسية</b>
+                            <span style={{ color: "#34d399", fontWeight: "bold" }}>{submissions.filter(s => s.status === "approved").length} مهام</span>
                           </div>
-                          <div style={{ width: "100%", background: "#e2e8f0", height: "12px", borderRadius: "6px", overflow: "hidden" }}>
-                            <div style={{ width: `${Math.min((submissions.filter(s => s.status === "approved").length / 10) * 100, 100)}%`, background: "#10b981", height: "100%", borderRadius: "6px" }}></div>
+                          <div style={{ width: "100%", background: "#0f172a", height: "14px", borderRadius: "7px", overflow: "hidden" }}>
+                            <div style={{ width: `${Math.min((submissions.filter(s => s.status === "approved").length / 15) * 100, 100)}%`, background: "linear-gradient(90deg, #10b981, #34d399)", height: "100%", borderRadius: "7px" }}></div>
                           </div>
                         </div>
 
                         <div>
-                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px", fontSize: "0.9rem" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px", fontSize: "0.92rem", color: "#cbd5e1" }}>
                             <b>الالتزام بالعبادات والأذكار</b>
-                            <span>{Object.values(ibadah).filter(Boolean).length} من 8</span>
+                            <span style={{ color: "#38bdf8", fontWeight: "bold" }}>{Object.values(ibadah).filter(Boolean).length} من 8 عبادات</span>
                           </div>
-                          <div style={{ width: "100%", background: "#e2e8f0", height: "12px", borderRadius: "6px", overflow: "hidden" }}>
-                            <div style={{ width: `${(Object.values(ibadah).filter(Boolean).length / 8) * 100}%`, background: "#3b82f6", height: "100%", borderRadius: "6px" }}></div>
+                          <div style={{ width: "100%", background: "#0f172a", height: "14px", borderRadius: "7px", overflow: "hidden" }}>
+                            <div style={{ width: `${(Object.values(ibadah).filter(Boolean).length / 8) * 100}%`, background: "linear-gradient(90deg, #3b82f6, #60a5fa)", height: "100%", borderRadius: "7px" }}></div>
                           </div>
                         </div>
                       </div>
@@ -716,7 +712,7 @@ export default function Home() {
 
                 {tab === "tasks" && !isDoctor && (
                   <section className="card">
-                    <h2>جدول المهام ومؤقت المذاكرة</h2>
+                    <h2>جدول المهام ومؤقت المذاكرة (بلا حدود)</h2>
                     <form className="form inlineForm" onSubmit={createMyTask} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
                       <h3>أضف مهمة جديدة</h3>
                       <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: مذاكرة 3 فصول فيزياء وباب جولوجيا" /></label>
@@ -1032,16 +1028,20 @@ function sectionCard(title: string, statsList: [string, any][]) {
 
 function Notice({ children }: { children: ReactNode }) { return <div className="notice">{children}</div>; }
 function Empty({ children }: { children: ReactNode }) { return <div className="empty">{children}</div>; }
+
+// لوجو فخم ومميز يعبر عن التفوق والتميز والطب
 function Brand() {
   return (
-    <div className="brand" style={{ display: "flex", alignItems: "center", gap: "10px", padding: "12px 15px", background: "rgba(255,255,255,0.05)", borderRadius: "10px", marginBottom: "15px" }}>
-      <div className="brandBadge" style={{ background: "#2563eb", color: "#fff", width: "36px", height: "36px", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "8px", fontWeight: "bold", fontSize: "1.2rem" }}>د</div>
+    <div className="brand" style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 16px", background: "linear-gradient(135deg, rgba(56, 189, 248, 0.1), rgba(16, 185, 129, 0.1))", borderRadius: "12px", marginBottom: "18px", border: "1px solid rgba(56, 189, 248, 0.2)" }}>
+      <div className="brandBadge" style={{ background: "linear-gradient(135deg, #0284c7, #10b981)", color: "#fff", width: "40px", height: "40px", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "10px", fontSize: "1.3rem", boxShadow: "0 4px 10px rgba(2, 132, 199, 0.3)" }}>
+        🩺
+      </div>
       <div>
-        <b style={{ display: "block", color: "#ffffff", fontSize: "0.9rem", lineHeight: "1.2" }}>منصة متابعة دكتور عمر جمال</b>
-        <small style={{ color: "#94a3b8", fontSize: "0.75rem" }}>رحلة التفوق والطب</small>
+        <b style={{ display: "block", color: "#ffffff", fontSize: "0.95rem", lineHeight: "1.2", letterSpacing: "0.3px" }}>منصة متابعة دكتور عمر جمال</b>
+        <small style={{ color: "#38bdf8", fontSize: "0.78rem", fontWeight: "600" }}>طريق القمة وأوائل الجمهورية</small>
       </div>
     </div>
   );
 }
 
-// تحديث فوري لظهور الشعار ولوحات الإحصائيات والرسوم البيانية
+// الكود كامل ومتكامل 100% مع الشعار الترحيبي والرسوم البيانية بلا حدود
