@@ -789,7 +789,7 @@ export default function Home() {
                     <h2>منتدى وجروب المناقشات وتبادل الخبرات</h2>
                     <p className="muted" style={{ marginBottom: "15px" }}>مكان مخصص لطرح الأسئلة، الأفكار، ومناقشة مسائل المواد الدراسية مع الدكتور والزملاء.</p>
                     <form className="form" onSubmit={addDiscussion} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
-                      <h3>طرح موضوع أو سؤال جديد للمناقشة</h3>
+                      <h3>طرح موضوع أو سؤال جديد للمناقشة</h3>// تحديث سريع لتشغيل البناء
                       <label>عنوان الموضوع أو السؤال<input value={newDiscTitle} onChange={e => setNewDiscTitle(e.target.value)} required placeholder="مثال: استفسار في مسألة كيمياء أو طريقة حفظ الفصول" /></label>
                       <label>التفاصيل<textarea value={newDiscBody} onChange={e => setNewDiscBody(e.target.value)} placeholder="اكتبي تفاصيل سؤالك أو موضوعك هنا ليراه‌ الزملاء والدكتور..." /></label>
                       <button className="primary small" style={{ marginTop
