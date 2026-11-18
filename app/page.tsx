@@ -32,6 +32,7 @@ export default function Home() {
   const [announcements, setAnnouncements] = useState<Row[]>([]);
   const [notifications, setNotifications] = useState<Row[]>([]);
   const [studentReports, setStudentReports] = useState<Row[]>([]);
+  const [discussions, setDiscussions] = useState<Row[]>([]);
 
   const [myTaskTitle, setMyTaskTitle] = useState("");
   const [myTaskSubject, setMyTaskSubject] = useState("");
@@ -39,6 +40,9 @@ export default function Home() {
 
   const [doctorMsgTitle, setDoctorMsgTitle] = useState("");
   const [doctorMsgBody, setDoctorMsgBody] = useState("");
+
+  const [newDiscTitle, setNewDiscTitle] = useState("");
+  const [newDiscBody, setNewDiscBody] = useState("");
 
   const [activeTimerTaskId, setActiveTimerTaskId] = useState<string | null>(null);
   const [taskSeconds, setTaskSeconds] = useState(0);
@@ -142,18 +146,20 @@ export default function Home() {
       setMembership(m.data);
     }
     if (c.data) {
-      const [t, a, lb, notif, rep] = await Promise.all([
+      const [t, a, lb, notif, rep, disc] = await Promise.all([
         supabase.from("tasks").select("*").eq("camp_id", c.data.id).or(`student_id.eq.${userId},student_id.is.null`).order("created_at", { ascending: false }),
         supabase.from("announcements").select("*").eq("is_published", true).order("created_at", { ascending: false }).limit(10),
         supabase.rpc("get_camp_leaderboard", { p_camp_id: c.data.id }),
         supabase.from("notifications").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(15),
-        supabase.from("student_reports").select("*").eq("student_id", userId)
+        supabase.from("student_reports").select("*").eq("student_id", userId),
+        supabase.from("discussions").select("*, student:profiles!discussions_student_id_fkey(full_name)").eq("camp_id", c.data.id).order("created_at", { ascending: false }).limit(30)
       ]);
       setTasks(t.data || []); 
       setAnnouncements(a.data || []); 
       setLeaderboard(lb.data || []);
       setNotifications(notif.data || []);
       setStudentReports(rep.data || []);
+      setDiscussions(disc.data || []);
       
       const live = await supabase.from("study_sessions").select("*, student:profiles!study_sessions_student_id_fkey(full_name)").eq("camp_id", c.data.id).limit(100);
       setLiveSessions(live.data || []);
@@ -226,6 +232,19 @@ export default function Home() {
     }]);
     setDoctorMsgTitle(""); setDoctorMsgBody("");
     alert("تم إرسال رسالتك للدكتور بنجاح!");
+    await refresh();
+  }
+
+  async function addDiscussion(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase || !camp || !session || !newDiscTitle.trim()) return;
+    await supabase.from("discussions").insert([{
+      camp_id: camp.id,
+      student_id: session.user.id,
+      title: newDiscTitle,
+      body: newDiscBody
+    }]);
+    setNewDiscTitle(""); setNewDiscBody("");
     await refresh();
   }
 
@@ -384,7 +403,8 @@ export default function Home() {
                 ["smart_analytics", "📊 تقارير ومتابعة الطلاب الحية"],
                 ["requests", "طلبات الانضمام"],
                 ["reviews", "مراجعة إنجازات الطلاب"],
-                ["live_room", "جلسات المذاكرة الحية 🔥"],
+                ["live_room", "غرفة المذاكرة الحية 🔥"],
+                ["discussions", "منتدى المناقشات 💬"],
                 ["competitions", "لوحة الشرف وأبطال الأسبوع 🏆"],
                 ["announcements", "الإعلانات"]
               ] : [
@@ -393,7 +413,8 @@ export default function Home() {
                 ["submission", "إثبات الإنجاز ⬆️"],
                 ["backlog_plan", "خطة إنقاذ التراكمات 🛟"],
                 ["ibadah", "جدول العبادات 🕌"],
-                ["live_room", "مجتمع المعسكر وبومودورو 🔥"],
+                ["live_room", "غرفة المذاكرة وبومودورو 🔥"],
+                ["discussions", "منتدى المناقشات 💬"],
                 ["reports", "تقارير الأداء 📈"],
                 ["doctor_chat", "تواصل مع الدكتور 💬"],
                 ["competitions", "المنافسات وأبطال الأسبوع 🏆"],
@@ -605,7 +626,7 @@ export default function Home() {
                     )}
 
                     <section className="card">
-                      <h2>🔥 مجتمع المعسكر وجلسات المذاكرة الحية</h2>
+                      <h2>🔥 غرفة المذاكرة الحية وجلسات التركيز الجماعي</h2>
                       <p className="muted" style={{ marginBottom: "15px" }}>شوفي إنجاز زمايلك النهارده والدقائق اللي قضوها على مهامهم عشان تتشجعي وتكملي معاهم بكل حماس!</p>
                       {todayStats.length === 0 ? (
                         <Empty>مفيش حد سجل جلسات مذاكرة النهارده لسه.. ابدأي شغلي المؤقت على مهمتك وكوني أول واحدة تظهر هنا!</Empty>
@@ -626,6 +647,36 @@ export default function Home() {
                   </>
                 )}
 
+                {/* منتدى المناقشات / جروب المناقشة */}
+                {tab === "discussions" && (
+                  <section className="card">
+                    <h2>💬 منتدى وجروب المناقشات وتبادل الخبرات</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>مكان مخصص لطرح الأسئلة، الأفكار، ومناقشة مسائل المواد الدراسية مع الدكتور والزملاء.</p>
+                    <form className="form" onSubmit={addDiscussion} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
+                      <h3>➕ طرح موضوع أو سؤال جديد للمناقشة</h3>
+                      <label>عنوان الموضوع أو السؤال<input value={newDiscTitle} onChange={e => setNewDiscTitle(e.target.value)} required placeholder="مثال: استفسار في مسألة كيمياء أو طريقة حفظ الفصول" /></label>
+                      <label>التفاصيل<textarea value={newDiscBody} onChange={e => setNewDiscBody(e.target.value)} placeholder="اكتبي تفاصيل سؤالك أو موضوعك هنا ليراه‌ الزملاء والدكتور..." /></label>
+                      <button className="primary small" style={{ marginTop: "5px" }}>نشر في جروب المناقشة</button>
+                    </form>
+
+                    {discussions.length === 0 ? (
+                      <Empty>لا توجد مناقشات نشطة حالياً. ابدئي بطرح أول سؤال أو فكرة!</Empty>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        {discussions.map(d => (
+                          <div key={d.id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "14px", borderRadius: "12px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px" }}>
+                              <b style={{ color: "#101b36" }}>{d.title}</b>
+                              <small style={{ color: "#64748b" }}>{d.student?.full_name || "مشارِك"}</small>
+                            </div>
+                            <p style={{ margin: "5px 0 0", fontSize: "0.9rem", color: "#334155" }}>{d.body}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
                 {tab === "reports" && !isDoctor && (
                   <section className="card">
                     <h2>📈 تقارير الأداء وإنجازاتك</h2>
@@ -642,6 +693,7 @@ export default function Home() {
                 {tab === "doctor_chat" && !isDoctor && (
                   <section className="card">
                     <h2>💬 تواصل مع الدكتور / اسأل الدكتور</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>أسئلتك واستفساراتك هنا خاصة وترسل بشكل مباشر إلى الدكتور ليطلع عليها ويرد عليك.</p>
                     <form className="form" onSubmit={sendDoctorMessage} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
                       <h3>إرسال رسالة أو استفسار خاص للدكتور</h3>
                       <label>عنوان الرسالة أو السؤال<input value={doctorMsgTitle} onChange={e => setDoctorMsgTitle(e.target.value)} required placeholder="مثال: استفسار بخصوص جدول المذاكرة اليوم" /></label>
