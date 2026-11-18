@@ -732,3 +732,46 @@ export default function Home() {
                       </div>
                     ))}
                   </section>
+                )}
+
+                {tab === "reviews" && isDoctor && (
+                  <section className="card">
+                    <h2>مراجعة إنجازات الطلاب</h2>
+                    {submissions.filter(s => s.status === "submitted").length === 0 ? <Empty>لا توجد إنجازات تنتظر المراجعة.</Empty> : submissions.filter(s => s.status === "submitted").map(s => (
+                      <div className="listrow" key={s.id}>
+                        <div><b>{s.student?.full_name} — {s.task?.title}</b></div>
+                        <div className="actions">
+                          <button className="primary small" onClick={() => reviewSubmission(s.id, "approved")}>اعتماد</button>
+                          <button className="danger small" onClick={() => reviewSubmission(s.id, "rejected")}>رفض</button>
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {tab === "announcements" && (
+                  <section className="card">
+                    <h2>الإعلانات والتوجيهات الرسمية</h2>
+                    {announcements.map(a => (
+                      <div className="task" key={a.id}><b>{a.title}</b><p>{a.body}</p></div>
+                    ))}
+                  </section>
+                )}
+              </>
+            )}
+          </section>
+        </>
+      )}
+    </main>
+  );
+}
+
+function Stat({ label, value }: { label: string, value: any }) {
+  return (<div className="statCard card"><small>{label}</small><div className="statVal">{value}</div></div>);
+}
+
+function Notice({ children }: { children: ReactNode }) { return <div className="notice">{children}</div>; }
+function Empty({ children }: { children: ReactNode }) { return <div className="empty">{children}</div>; }
+function Brand({ compact }: { compact?: boolean }) {
+  return (<div className="brand"><div className="brandBadge">40</div>{!compact && <div><b>40 Days Camp</b><small>رحلة التفوق</small></div>}</div>);
+}
