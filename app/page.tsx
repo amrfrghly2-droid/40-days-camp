@@ -525,7 +525,7 @@ export default function Home() {
                 {tab === "smart_analytics" && isDoctor && (
                   <section className="card">
                     <h2>لوحة بيانات وتقارير أداء الطلاب الإلكترونية</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>لوحة تحكم خيالية ومحدثة تعرض تقارير أداء الطالبات، مستواهن، وحالتهن النشطة[cite: 5, 6]:</p>
+                    <p className="muted" style={{ marginBottom: "15px" }}>لوحة تحكم خيالية ومحدثة تعرض تقارير أداء الطالبات، مستواهن، وحالتهن النشطة:</p>
                     
                     {inspectingStudentId ? (
                       <div style={{ background: "#f8fafc", border: "2px solid #3b82f6", padding: "20px", borderRadius: "14px", marginBottom: "20px" }}>
@@ -842,7 +842,7 @@ export default function Home() {
                 {tab === "competitions" && (
                   <div className="grid2">
                     <section className="card">
-                      <h2>لوحة الشرف العامة (إجمالي النقاط)[cite: 4]</h2>
+                      <h2>لوحة الشرف العامة (إجمالي النقاط)</h2>
                       {leaderboard.length === 0 ? <Empty>لا توجد نقاط مسجلة بعد.</Empty> : leaderboard.map((l, idx) => (
                         <div className="listrow" key={l.student_id}>
                           <div><b>{idx === 0 ? "الأول: " : "متنافس: "} {l.student_name}</b></div>
@@ -852,5 +852,38 @@ export default function Home() {
                     </section>
 
                     <section className="card">
-                      <h2>أبطال الأسبوع (أعلى ساعات تركيز)[cite: 4]</h2>
-                      {weeklyStats.length ===
+                      <h2>أبطال الأسبوع (أعلى ساعات تركيز)</h2>
+                      {weeklyStats.length === 0 ? <Empty>ابدئي جلساتك هذا الأسبوع لتتصدرِ القائمة!</Empty> : weeklyStats.map(([uid, info], idx) => (
+                        <div className="listrow" key={uid}>
+                          <div><b>{idx === 0 ? "البطل: " : "متميز: "} {info.name}</b></div>
+                          <span className="points">{info.totalMins} دقيقة</span>
+                        </div>
+                      ))}
+                    </section>
+                  </div>
+                )}
+
+                {tab === "notifications" && !isDoctor && (
+                  <section className="card">
+                    <h2>الإشعارات ورسائل التشجيع وردود الدكتور</h2>
+                    {notifications.length === 0 ? <Empty>لا توجد إشعارات جديدة.</Empty> : notifications.map(n => (
+                      <div key={n.id} className="task"><b>{n.title || "تنبيه"}</b><p>{n.body}</p></div>
+                    ))}
+                  </section>
+                )}
+
+                {tab === "profile" && !isDoctor && (
+                  <section className="card">
+                    <h2>ملفي الشخصي</h2>
+                    <p><b>الاسم:</b> {profile.full_name}</p>
+                    <p><b>المستوى الحالي:</b> {levelInfo.title}</p>
+                    <p><b>إجمالي النقاط:</b> {totalPoints} نقطة</p>
+                  </section>
+                )}
+
+                {tab === "ibadah" && !isDoctor && (
+                  <section className="card">
+                    <h2>جدول العبادات اليومي والأذكار (+10 نقاط لكل عبادة)</h2>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {[
+                        { key: "fajr", label: "صلاة الفجر في وقت
