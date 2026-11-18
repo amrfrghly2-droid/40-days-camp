@@ -171,3 +171,4 @@
                           {pomoRunning ? "إيقاف مؤقت" : "بدء الجلسة"}
                         </button>
                         <button className="soft small" style={{ color: "#fff", borderColor: "#475569" }} onClick={() => { setPomoRunning(false); setPomoSeconds(pomoMode ===
+// منصة متابعة دكتور عمر جمال
