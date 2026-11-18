@@ -44,13 +44,11 @@ export default function Home() {
   const [taskSeconds, setTaskSeconds] = useState(0);
   const [quoteIndex, setQuoteIndex] = useState(0);
 
-  // حالات حاسبة التراكمات (خطة الإنقاذ)
   const [backlogSubject, setBacklogSubject] = useState("");
   const [backlogLessons, setBacklogLessons] = useState("");
   const [backlogDays, setBacklogDays] = useState("");
   const [backlogPlan, setBacklogPlan] = useState<{ subject: string; daily: number; lessons: number; days: number } | null>(null);
 
-  // حالات مؤقت بومودورو (25 دقيقة مذاكرة / 5 دقائق راحة)
   const [pomoSeconds, setPomoSeconds] = useState(25 * 60);
   const [pomoRunning, setPomoRunning] = useState(false);
   const [pomoMode, setPomoMode] = useState<"focus" | "break">("focus");
@@ -732,29 +730,5 @@ export default function Home() {
                           <button className="danger small" onClick={() => reviewMember(m.id, "rejected")}>رفض</button>
                         </div>
                       </div>
-                    ))}
-                  </section>
-                )}
-
-                {tab === "reviews" && isDoctor && (
-                  <section className="card">
-                    <h2>مراجعة إنجازات الطلاب</h2>
-                    {submissions.filter(s => s.status === "submitted").length === 0 ? <Empty>لا توجد إنجازات تنتظر المراجعة.</Empty> : submissions.filter(s => s.status === "submitted").map(s => (
-                      <div className="listrow" key={s.id}>
-                        <div><b>{s.student?.full_name} — {s.task?.title}</b></div>
-                        <div className="actions">
-                          <button className="primary small" onClick={() => reviewSubmission(s.id, "approved")}>اعتماد</button>
-                          <button className="danger small" onClick={() => reviewSubmission(s.id, "rejected")}>رفض</button>
-                        </div>
-                      </div>
-                    ))}
-                  </section>
-                )}
-
-                {tab === "announcements" && (
-                  <section className="card">
-                    <h2>الإعلانات والتوجيهات الرسمية</h2>
-                    {announcements.map(a => (
-                      <div className="task" key={a.id}><b>{a.title}</b><p>{a.body}</p></div>
                     ))}
                   </section>
