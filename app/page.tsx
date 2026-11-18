@@ -31,15 +31,18 @@ export default function Home() {
   const [leaderboard, setLeaderboard] = useState<Row[]>([]);
   const [liveSessions, setLiveSessions] = useState<Row[]>([]);
   const [announcements, setAnnouncements] = useState<Row[]>([]);
+  const [discussions, setDiscussions] = useState<Row[]>([]);
 
   const [myTaskTitle, setMyTaskTitle] = useState("");
   const [myTaskSubject, setMyTaskSubject] = useState("");
   const [myTaskPoints, setMyTaskPoints] = useState("10");
 
+  const [newDiscTitle, setNewDiscTitle] = useState("");
+  const [newDiscBody, setNewDiscBody] = useState("");
+
   const [activeTimerTaskId, setActiveTimerTaskId] = useState<string | null>(null);
   const [taskSeconds, setTaskSeconds] = useState(0);
 
-  const [zenMode, setZenMode] = useState(false);
   const [quoteIndex, setQuoteIndex] = useState(0);
 
   const [ibadah, setIbadah] = useState({
@@ -49,7 +52,8 @@ export default function Home() {
   const quotes = [
     "يا بطلة، افتكري إن حلم الطب وأوائل الجمهورية يستاهل كل دقيقة تعب! 💪✨",
     "مفيش حاجة اسمها متراكمات مستحيلة، قسميها حتت صغيرة وابدئي بأول درس.",
-    "الوقت اللي بتقضيه على مكتبك دلوقتي هو اللي هيرفع راسك وراس أهلك يوم النتيجة! 🚀"
+    "الوقت اللي بتقضيه على مكتبك دلوقتي هو اللي هيرفع راسك وراس أهلك يوم النتيجة! 🚀",
+    "القمة مش استراحة، القمة استمرار في السعي لحد آخر لحظة. 🌟"
   ];
 
   useEffect(() => {
@@ -108,12 +112,16 @@ export default function Home() {
       setMembership(m.data);
     }
     if (c.data) {
-      const [t, a, lb] = await Promise.all([
+      const [t, a, lb, disc] = await Promise.all([
         supabase.from("tasks").select("*").eq("camp_id", c.data.id).or(`student_id.eq.${userId},student_id.is.null`).order("created_at", { ascending: false }),
         supabase.from("announcements").select("*").eq("is_published", true).order("created_at", { ascending: false }).limit(10),
-        supabase.rpc("get_camp_leaderboard", { p_camp_id: c.data.id })
+        supabase.rpc("get_camp_leaderboard", { p_camp_id: c.data.id }),
+        supabase.from("discussions").select("*, student:profiles!discussions_student_id_fkey(full_name)").eq("camp_id", c.data.id).order("created_at", { ascending: false }).limit(30)
       ]);
-      setTasks(t.data || []); setAnnouncements(a.data || []); setLeaderboard(lb.data || []);
+      setTasks(t.data || []); 
+      setAnnouncements(a.data || []); 
+      setLeaderboard(lb.data || []);
+      setDiscussions(disc.data || []);
       
       const live = await supabase.from("study_sessions").select("*, student:profiles!study_sessions_student_id_fkey(full_name)").eq("camp_id", c.data.id).limit(30);
       setLiveSessions(live.data || []);
@@ -140,12 +148,12 @@ export default function Home() {
       if (mode === "signup") {
         const { error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: name } } });
         if (error) throw error;
-        setMessage("تم إرسال طلب الحساب."); setMode("login");
+        setMessage("تم إرسال طلب الحساب بنجاح."); setMode("login");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
       }
-    } catch (e: any) { setMessage(e.message || "حدث خطأ."); }
+    } catch (e: any) { setMessage(e.message || "حدث خطأ أثناء المصادقة."); }
     finally { setBusy(false); }
   }
 
@@ -173,6 +181,19 @@ export default function Home() {
     await refresh();
   }
 
+  async function addDiscussion(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase || !camp || !session || !newDiscTitle.trim()) return;
+    await supabase.from("discussions").insert([{
+      camp_id: camp.id,
+      student_id: session.user.id,
+      title: newDiscTitle,
+      body: newDiscBody
+    }]);
+    setNewDiscTitle(""); setNewDiscBody("");
+    await refresh();
+  }
+
   async function toggleTaskTimer(taskId: string, currentSpent: number) {
     if (!supabase || !session) return;
     if (activeTimerTaskId === taskId) {
@@ -180,7 +201,6 @@ export default function Home() {
       const newTotal = (currentSpent || 0) + (addedMins > 0 ? addedMins : 1);
       await supabase.from("tasks").update({ time_spent: newTotal }).eq("id", taskId);
       
-      // تسجيل جلسة في غرفة المذاكرة الحية تلقائياً بناءً على وقت المهمة!
       const activeTask = tasks.find(t => t.id === taskId);
       await supabase.from("study_sessions").insert({
         camp_id: camp?.id,
@@ -259,7 +279,7 @@ export default function Home() {
           </div>
           <form onSubmit={authSubmit} className="form">
             {mode === "signup" && <label>الاسم<input value={name} onChange={e => setName(e.target.value)} required /></label>}
-            <label>البريد<input type="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
+            <label>البريد الإلكتروني<input type="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
             <label>كلمة المرور<input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} /></label>
             <button className="primary" disabled={busy}>{busy ? "جارٍ..." : "تنفيذ"}</button>
           </form>
@@ -275,13 +295,13 @@ export default function Home() {
             <Brand compact />
             <div className="userbox">
               <div className="avatar">{profile.full_name?.slice(0, 1) || "م"}</div>
-              <div><b>{profile.full_name}</b><small>{isDoctor ? "إدارة" : "طالب"}</small></div>
+              <div><b>{profile.full_name}</b><small>{isDoctor ? "إدارة المعسكر" : "طالبة مجتهدة"}</small></div>
             </div>
             {!isDoctor && (
               <div style={{ background: "rgba(16, 185, 129, 0.1)", border: "1px solid #10b981", borderRadius: "12px", padding: "12px", margin: "10px 0", textAlign: "center" }}>
                 <div style={{ fontSize: "2rem" }}>{levelInfo.stage}</div>
                 <div style={{ fontSize: "0.8rem", fontWeight: "bold", color: "#10b981" }}>{levelInfo.title}</div>
-                <div style={{ fontSize: "0.75rem", color: "#94a3b8" }}>⭐ النقاط: {totalPoints}</div>
+                <div style={{ fontSize: "0.75rem", color: "#94a3b8" }}>⭐ مجموع النقاط: {totalPoints}</div>
               </div>
             )}
             <nav>
@@ -290,14 +310,16 @@ export default function Home() {
                 ["smart_analytics", "📊 تحليلات الأداء الذكية"],
                 ["requests", "طلبات الانضمام"],
                 ["reviews", "مراجعة إنجازات الطلاب"],
-                ["live_room", "غرفة المذاكرة 🔥"],
+                ["live_room", "غرفة المذاكرة الحية 🔥"],
+                ["discussions", "منتدى المناقشات 💬"],
                 ["announcements", "الإعلانات"]
               ] : [
                 ["home", "لوحتي الشخصية"],
                 ["ibadah", "جدول العبادات 🕌"],
                 ["tasks", "مهامي ومؤقاتها ⏱️"],
-                ["live_room", "غرفة المذاكرة 🔥"],
-                ["leaderboard", "الترتيب"],
+                ["live_room", "غرفة المذاكرة الحية 🔥"],
+                ["discussions", "منتدى المناقشات 💬"],
+                ["leaderboard", "لوحة الشرف 🏆"],
                 ["announcements", "الإعلانات"]
               ]).map(([id, label]) => <button key={id} className={tab === id ? "navActive" : ""} onClick={() => setTab(id)}>{label}</button>)}
             </nav>
@@ -310,7 +332,7 @@ export default function Home() {
             <header className="pageHead">
               <div>
                 <div className="eyebrow">40 DAYS CAMP</div>
-                <h1>{isDoctor ? "لوحة إدارة المعسكر الذكية" : "مساحتك للدراسة والإنجاز الذاتي"}</h1>
+                <h1>{isDoctor ? "لوحة إدارة المعسكر الذكية" : "مساحتك للدراسة والتشجيع اليومي"}</h1>
                 <p className="muted">{camp?.name || "المعسكر"} · {today()}</p>
               </div>
               <button className="soft" onClick={refresh}>تحديث ↻</button>
@@ -323,24 +345,24 @@ export default function Home() {
             ) : !isDoctor && !activeMember ? (
               <section className="card pendingCard">
                 <div className="bigIcon">⌛</div>
-                <h2>{pending ? "طلبك قيد المراجعة" : "أهلاً بك في المعسكر"}</h2>
-                {!pending && <button className="primary" onClick={applyToCamp}>إرسال طلب الانضمام</button>}
+                <h2>{pending ? "طلبك قيد المراجعة من الإدارة" : "أهلاً بك في معسكر الأربعين يومًا"}</h2>
+                {!pending && <button className="primary" onClick={applyToCamp}>إرسال طلب الانضمام للمعسكر</button>}
               </section>
             ) : (
               <>
                 {tab === "home" && (
                   <>
                     <div className="stats">
-                      <Stat label="مهامي" value={tasks.filter(t => t.student_id === session.user.id || !t.student_id).length} />
+                      <Stat label="مهامي المتاحة" value={tasks.filter(t => t.student_id === session.user.id || !t.student_id).length} />
                       <Stat label="الإنجازات المعتمدة" value={submissions.filter(s => s.status === "approved").length} />
-                      <Stat label="النقاط" value={totalPoints} />
-                      <Stat label="الأيام" value="40" />
+                      <Stat label="مجموع النقاط" value={totalPoints} />
+                      <Stat label="أيام المعسكر" value="40" />
                     </div>
                     {!isDoctor && (
                       <div className="card" style={{ background: "linear-gradient(135deg, #1e293b, #0f172a)", borderRight: "4px solid #f59e0b" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                          <h3 style={{ color: "#f59e0b", margin: 0 }}>💡 تحفيز</h3>
-                          <button className="soft small" onClick={() => setQuoteIndex((prev) => (prev + 1) % quotes.length)}>التالي ↻</button>
+                          <h3 style={{ color: "#f59e0b", margin: 0 }}>💡 حائط التحفيز والرسائل الصباحية</h3>
+                          <button className="soft small" onClick={() => setQuoteIndex((prev) => (prev + 1) % quotes.length)}>رسالة أخرى ↻</button>
                         </div>
                         <p style={{ fontSize: "1.05rem", fontWeight: "600", color: "#ffffff" }}>{quotes[quoteIndex]}</p>
                       </div>
@@ -348,13 +370,13 @@ export default function Home() {
                     {isDoctor && (
                       <div className="grid2">
                         <section className="card">
-                          <h3>طلبات الانضمام</h3>
+                          <h3>طلبات الانضمام المعلقة</h3>
                           <b className="number">{members.filter(m => m.status === "pending").length}</b>
                           <button className="textBtn" onClick={() => setTab("requests")}>مراجعة الطلبات ←</button>
                         </section>
                         <section className="card">
                           <h3>تحليلات أداء الطلاب</h3>
-                          <p className="muted">متابعة إنجازات ومهام ووقت مذاكرة الطلاب.</p>
+                          <p className="muted">متابعة إنجازات ومهام ووقت مذاكرة الطلاب أول بأول.</p>
                           <button className="primary small" style={{ marginTop: "10px" }} onClick={() => setTab("smart_analytics")}>فتح التحليلات 📊</button>
                         </section>
                       </div>
@@ -389,10 +411,10 @@ export default function Home() {
                 {/* غرفة المذاكرة الحية */}
                 {tab === "live_room" && (
                   <section className="card">
-                    <h2>🔥 غرفة المذاكرة الحية</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>شوفي إنجاز زمايلك النهارده والدقائق اللي قضوها على مهامهم عشان تتشجعي معاهم!</p>
+                    <h2>🔥 غرفة المذاكرة الحية والتفاعل الجماعي</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>شوفي إنجاز زمايلك النهارده والدقائق اللي قضوها على مهامهم عشان تتشجعي وتكملي معاهم بكل حماس!</p>
                     {todayStats.length === 0 ? (
-                      <Empty>مفيش حد سجل جلسات النهارده لسه.. ابدأي شغلي المؤقت على مهمتك وكوني أول واحدة تظهر هنا!</Empty>
+                      <Empty>مفيش حد سجل جلسات مذاكرة النهارده لسه.. ابدأي شغلي المؤقت على مهمتك وكوني أول واحدة تظهر هنا!</Empty>
                     ) : (
                       <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                         {todayStats.map(([uid, info], idx) => (
@@ -401,7 +423,37 @@ export default function Home() {
                               <b>{idx === 0 ? "👑 " : "⚡ "}{info.name}</b>
                               <small>آخر نشاط: {info.lastSubject}</small>
                             </div>
-                            <span className="points">⏳ {info.totalMins} دقيقة</span>
+                            <span className="points">⏳ {info.totalMins} دقيقة تركيز</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* منتدى المناقشات */}
+                {tab === "discussions" && (
+                  <section className="card">
+                    <h2>💬 منتدى المناقشات وتبادل الخبرات</h2>
+                    {!isDoctor && (
+                      <form className="form" onSubmit={addDiscussion} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
+                        <h3>إضافة موضوع جديد للمناقشة</h3>
+                        <label>عنوان الموضوع<input value={newDiscTitle} onChange={e => setNewDiscTitle(e.target.value)} required placeholder="مثال: استفسار في مادة الفيزياء أو طريقة تنظيم الوقت" /></label>
+                        <label>التفاصيل<textarea value={newDiscBody} onChange={e => setNewDiscBody(e.target.value)} placeholder="اكتبي تفاصيل استفسارك أو فكرتك هنا..." /></label>
+                        <button className="primary small" style={{ marginTop: "5px" }}>نشر الموضوع</button>
+                      </form>
+                    )}
+                    {discussions.length === 0 ? (
+                      <Empty>لا توجد مناقشات نشطة حالياً. ابدئي بطرح أول موضوع!</Empty>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        {discussions.map(d => (
+                          <div key={d.id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "14px", borderRadius: "12px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px" }}>
+                              <b style={{ color: "#101b36" }}>{d.title}</b>
+                              <small style={{ color: "#64748b" }}>{d.student?.full_name || "مشارِك"}</small>
+                            </div>
+                            <p style={{ margin: "5px 0 0", fontSize: "0.9rem", color: "#334155" }}>{d.body}</p>
                           </div>
                         ))}
                       </div>
@@ -415,8 +467,8 @@ export default function Home() {
                     <section className="card">
                       <h2>➕ أضف مهمتك اليومية بنفسك</h2>
                       <form className="form inlineForm" onSubmit={createMyTask}>
-                        <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: مذاكرة 3 فصول فيزياء" /></label>
-                        <label>المادة<input value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} placeholder="فيزياء / كيمياء" /></label>
+                        <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: مذاكرة 3 فصول فيزياء وباب جولوجيا" /></label>
+                        <label>المادة<input value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} placeholder="فيزياء / أحياء / شريعة" /></label>
                         <button className="primary" style={{ marginTop: "10px" }}>إضافة المهمة لقائمتي</button>
                       </form>
                     </section>
@@ -492,8 +544,8 @@ export default function Home() {
 
                 {tab === "requests" && isDoctor && (
                   <section className="card">
-                    <h2>طلبات الانضمام</h2>
-                    {members.filter(m => m.status === "pending").length === 0 ? <Empty>لا توجد طلبات.</Empty> : members.filter(m => m.status === "pending").map(m => (
+                    <h2>طلبات الانضمام للمعسكر</h2>
+                    {members.filter(m => m.status === "pending").length === 0 ? <Empty>لا توجد طلبات معلقة حالياً.</Empty> : members.filter(m => m.status === "pending").map(m => (
                       <div className="listrow" key={m.id}>
                         <div><b>{m.student?.full_name}</b></div>
                         <div className="actions">
@@ -522,7 +574,7 @@ export default function Home() {
 
                 {tab === "leaderboard" && (
                   <section className="card">
-                    <h2>لوحة الشرف</h2>
+                    <h2>🏆 لوحة الشرف وأبطال المعسكر</h2>
                     {leaderboard.map((l, idx) => (
                       <div className="listrow" key={l.student_id}>
                         <div><b>{idx === 0 ? "🥇 " : "⚡ "} {l.student_name}</b></div>
@@ -534,7 +586,7 @@ export default function Home() {
 
                 {tab === "announcements" && (
                   <section className="card">
-                    <h2>الإعلانات والتوجيهات</h2>
+                    <h2>الإعلانات والتوجيهات الرسمية</h2>
                     {announcements.map(a => (
                       <div className="task" key={a.id}><b>{a.title}</b><p>{a.body}</p></div>
                     ))}
