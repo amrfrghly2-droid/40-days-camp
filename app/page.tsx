@@ -23,7 +23,7 @@ export default function Home() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [mode, setMode] = useState<"login" | "signup">("login");
-  
+
   const [tasks, setTasks] = useState<Row[]>([]);
   const [submissions, setSubmissions] = useState<Row[]>([]);
   const [members, setMembers] = useState<Row[]>([]);
@@ -78,7 +78,9 @@ export default function Home() {
 
   useEffect(() => {
     const savedIbadah = localStorage.getItem("qemma_ibadah");
-    if (savedIbadah) { try { setIbadah(JSON.parse(savedIbadah)); } catch(e) {} }
+    if (savedIbadah) {
+      try { setIbadah(JSON.parse(savedIbadah)); } catch (_e) {}
+    }
   }, []);
 
   const toggleIbadahKey = (key: keyof typeof ibadah) => {
@@ -162,13 +164,13 @@ export default function Home() {
         supabase.from("student_reports").select("*").eq("student_id", userId),
         supabase.from("discussions").select("*, student:profiles!discussions_student_id_fkey(full_name)").eq("camp_id", c.data.id).order("created_at", { ascending: false })
       ]);
-      setTasks(t.data || []); 
-      setAnnouncements(a.data || []); 
+      setTasks(t.data || []);
+      setAnnouncements(a.data || []);
       setLeaderboard(lb.data || []);
       setNotifications(notif.data || []);
       setStudentReports(rep.data || []);
       setDiscussions(disc.data || []);
-      
+
       const live = await supabase.from("study_sessions").select("*, student:profiles!study_sessions_student_id_fkey(full_name)").eq("camp_id", c.data.id);
       setLiveSessions(live.data || []);
 
@@ -179,7 +181,7 @@ export default function Home() {
           supabase.from("student_reports").select("*, student:profiles!student_reports_student_id_fkey(full_name)"),
           supabase.from("student_private_notes").select("*, student:profiles!student_private_notes_student_id_fkey(full_name)").order("created_at", { ascending: false })
         ]);
-        setMembers(m.data || []); 
+        setMembers(m.data || []);
         setSubmissions(subs.data || []);
         setStudentReports(allRep.data || []);
         setStudentNotes(notes.data || []);
@@ -204,7 +206,7 @@ export default function Home() {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
       }
-    } catch (e: any) { setMessage(e.message || "حدث خطأ أثناء المصادقة."); }
+    } catch (err: any) { setMessage(err.message || "حدث خطأ أثناء المصادقة."); }
     finally { setBusy(false); }
   }
 
@@ -301,7 +303,7 @@ export default function Home() {
       const addedMins = Math.round(taskSeconds / 60);
       const newTotal = (currentSpent || 0) + (addedMins > 0 ? addedMins : 1);
       await supabase.from("tasks").update({ time_spent: newTotal }).eq("id", taskId);
-      
+
       const activeTask = tasks.find(t => t.id === taskId);
       await supabase.from("study_sessions").insert({
         camp_id: camp?.id,
@@ -332,7 +334,7 @@ export default function Home() {
     await refresh();
   }
 
-  async function reviewMember(id: string, status: "active" | "rejected")  {
+  async function reviewMember(id: string, status: "active" | "rejected") {
     if (!supabase) return;
     await supabase.from("camp_memberships").update({ status }).eq("id", id);
     await refresh();
@@ -389,7 +391,7 @@ export default function Home() {
       const approvedCount = submissions.filter(s => s.student_id === studentId && s.status === "approved").length;
       const studentPoints = leaderboard.find(l => l.student_id === studentId)?.total_points || 0;
       const activeSession = liveSessions.find(s => s.student_id === studentId);
-      
+
       let statusBadge = "ممتازة ومنتظمة";
       if (approvedCount < 2) statusBadge = "تحتاج للمتابعة والتشجيع";
       if (studentPoints > 100) statusBadge = "متفوقة ونشطة جداً";
@@ -398,11 +400,10 @@ export default function Home() {
     }).sort((a, b) => b.studentPoints - a.studentPoints);
   }, [members, submissions, leaderboard, liveSessions]);
 
-  // حساب إنجاز المواد الدراسية للطالبة الحالية
   const subjectProgress = useMemo(() => {
     const myTasks = tasks.filter(t => t.student_id === session?.user?.id || !t.student_id);
     const map: Record<string, { total: number; completed: number; totalMins: number }> = {};
-    
+
     availableSubjects.forEach(sub => {
       map[sub] = { total: 0, completed: 0, totalMins: 0 };
     });
@@ -507,7 +508,6 @@ export default function Home() {
               <button className="soft" onClick={refresh}>تحديث</button>
             </header>
 
-            {/* رسالة ترحيبية فخمة ومميزة لكل طالبة أو مستخدم */}
             <div style={{ background: "linear-gradient(135deg, #0f172a, #1e293b)", border: "1px solid #334155", borderRight: "4px solid #38bdf8", padding: "18px 22px", borderRadius: "14px", marginBottom: "20px", display: "flex", alignItems: "center", gap: "15px" }}>
               <div style={{ fontSize: "2.2rem" }}>🩺✨</div>
               <div>
@@ -548,4 +548,115 @@ export default function Home() {
                     {isDoctor && (
                       <div className="grid2">
                         <section className="card">
-                          <h3>طلبات الانضمام المع
+                          <h3>طلبات الانضمام المعلقة</h3>
+                          <b className="number">{members.filter(m => m.status === "pending").length}</b>
+                          <button className="textBtn" onClick={() => setTab("requests")}>مراجعة الطلبات</button>
+                        </section>
+                        <section className="card">
+                          <h3>صندوق أسئلة الطالبات</h3>
+                          <b className="number">{studentNotes.length}</b>
+                          <button className="textBtn" onClick={() => setTab("doctor_inbox")}>مراجعة الردود والرسائل</button>
+                        </section>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {tab === "subject_progress" && !isDoctor && (
+                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
+                      <span style={{ fontSize: "2rem" }}>📚</span>
+                      <div>
+                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>لوحة إنجاز المواد الدراسية (حساب التقدم والنسب)</h2>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>حددي مهامك لكل مادة، شغلي المؤقت، وتابعي نسبة إنجازك بدقة نحو القمة</p>
+                      </div>
+                    </div>
+
+                    <form className="form" onSubmit={createMyTask} style={{ background: "#1e293b", border: "1px solid #334155", padding: "16px", borderRadius: "14px", marginBottom: "24px" }}>
+                      <h3 style={{ color: "#38bdf8", marginTop: 0, marginBottom: "12px", fontSize: "1.05rem" }}>إضافة مهمة جديدة لمادة دراسية</h3>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+                        <label style={{ color: "#cbd5e1" }}>اختر المادة
+                          <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}>
+                            {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                          </select>
+                        </label>
+                        <label style={{ color: "#cbd5e1" }}>عنوان المهمة أو الفصل
+                          <input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: الباب الأول جولوجيا / الكيمياء العضوية" style={{ marginTop: "4px" }} />
+                        </label>
+                      </div>
+                      <button className="primary" style={{ marginTop: "12px", background: "#0284c7" }}>إضافة المهمة لجدول المادة</button>
+                    </form>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
+                      {subjectProgress.map(item => (
+                        <div key={item.subject} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "18px", boxShadow: "0 4px 6px rgba(0,0,0,0.2)" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                            <b style={{ color: "#fff", fontSize: "1.1rem" }}>{item.subject}</b>
+                            <span style={{ background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", padding: "3px 10px", borderRadius: "20px", fontSize: "0.85rem", fontWeight: "bold" }}>{item.percent}% مكتمل</span>
+                          </div>
+                          <div style={{ fontSize: "0.82rem", color: "#94a3b8", marginBottom: "6px" }}>
+                            <span>المهام المنجزة: <b>{item.completed} من {item.total}</b></span>
+                            <span style={{ float: "left" }}>وقت التركيز: <b>{item.totalMins} دقيقة</b></span>
+                          </div>
+                          <div style={{ width: "100%", background: "#0f172a", height: "10px", borderRadius: "5px", overflow: "hidden", marginBottom: "12px" }}>
+                            <div style={{ width: `${item.percent}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "5px", transition: "width 0.6s ease" }}></div>
+                          </div>
+                          <button className="soft small" style={{ width: "100%", background: "#334155", color: "#fff", border: "none" }} onClick={() => setTab("tasks")}>
+                            إدارة مهام {item.subject}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {tab === "smart_analytics" && isDoctor && (
+                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
+                      <span style={{ fontSize: "2rem" }}>📊</span>
+                      <div>
+                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>لوحة إحصائيات أداء الطالبات والرسوم البيانية الرهيبة</h2>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>متابعة تفصيلية ولحظية لكل الطالبات بلا حدود لضمان الوصول لأوائل الجمهورية</p>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "18px", marginBottom: "30px" }}>
+                      {smartAnalytics.map(st => {
+                        const maxPts = Math.max(...smartAnalytics.map(x => x.studentPoints), 100);
+                        const pct = Math.min(Math.round((st.studentPoints / maxPts) * 100), 100);
+                        return (
+                          <div key={st.studentId} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "20px", boxShadow: "0 10px 15px -3px rgba(0,0,0,0.3)" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                              <b style={{ color: "#ffffff", fontSize: "1.1rem" }}>{st.studentName}</b>
+                              <span style={{ background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>{st.studentPoints} نقطة</span>
+                            </div>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", color: "#94a3b8", marginBottom: "6px" }}>
+                              <span>المهام المعتمدة: <b>{st.approvedCount}</b></span>
+                              <span>مؤشر التميز: <b style={{ color: "#34d399" }}>{pct}%</b></span>
+                            </div>
+                            <div style={{ width: "100%", background: "#0f172a", height: "12px", borderRadius: "6px", overflow: "hidden", marginBottom: "15px" }}>
+                              <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "6px", transition: "width 0.8s ease" }}></div>
+                            </div>
+                            <div style={{ display: "flex", gap: "8px" }}>
+                              <button className="soft small" style={{ flex: 1, background: "#334155", color: "#fff", border: "none" }} onClick={() => setInspectingStudentId(st.studentId)}>معاينة المهام</button>
+                              <button className="primary small" style={{ flex: 1, background: "#0284c7", color: "#fff", border: "none" }} onClick={() => sendEncouragementNudge(st.studentId, st.studentName)}>إرسال تشجيع</button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {inspectingStudentId ? (
+                      <div style={{ background: "#1e293b", border: "2px solid #38bdf8", padding: "22px", borderRadius: "16px", marginBottom: "20px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "15px" }}>
+                          <h3 style={{ color: "#38bdf8", margin: 0 }}>
+                            الملف التفصيلي للطالبة: {members.find(m => m.student_id === inspectingStudentId)?.student?.full_name}
+                          </h3>
+                          <button className="soft small" style={{ background: "#334155", color: "#fff" }} onClick={() => setInspectingStudentId(null)}>إغلاق الملف</button>
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {tasks.filter(t => t.student_id === inspectingStudentId).length === 0 ? (
+                            <p style={{ color: "#94a3b8", fontSize: "0.9rem" }}>لم تقم الطالبة بإضافة مهام شخصية خاصة بها بعد.</p>
+                          ) : (
+                            tasks.filter(t => t.student_id === inspectingStudentId).map(t => (
+                              <div key={t.id} style={{ background: "#0f172a", padding: "12px 16px", borderRadius: "10px", border
