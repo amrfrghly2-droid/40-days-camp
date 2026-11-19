@@ -1,6 +1,71 @@
 import { NextResponse } from "next/server";
 
-const GROQ_MODEL = "llama-3.3-70b-versatile";
+const GROQ_MODELS = [
+  "llama-3.1-8b-instant",
+  "llama-3.3-70b-versatile",
+  "mixtral-8x7b-32768",
+];
+
+async function callGroqModel(
+  model: string,
+  apiKey: string,
+  systemContent: string,
+  userContent: string
+): Promise<{ text?: string; error?: string; modelNotFound?: boolean }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const response = await fetch(
+      "https://api.groq.com/openai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          temperature: 0.45,
+          max_tokens: 1800,
+          messages: [
+            { role: "system", content: systemContent },
+            { role: "user", content: userContent },
+          ],
+        }),
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      const errMsg =
+        data?.error?.message ||
+        `تعذر الاتصال بـ Groq API (رمز الحالة: ${response.status})`;
+      const isMissingModel =
+        response.status === 404 ||
+        /does not exist|do not have access|model_not_found/i.test(errMsg);
+      return { error: errMsg, modelNotFound: isMissingModel };
+    }
+
+    const rawText = data?.choices?.[0]?.message?.content?.trim() || "";
+    const cleanText = rawText.replace(/\*\*/g, "");
+    if (!cleanText) {
+      return { error: "لم يرجع نموذج Groq أي محتوى نصي." };
+    }
+    return { text: cleanText };
+  } catch (err: any) {
+    return {
+      error:
+        err?.name === "AbortError"
+          ? "انتهت مهلة الاتصال بـ Groq API، حاول مرة أخرى."
+          : err?.message || "حدث خطأ غير متوقع في الخادم.",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export async function POST(req: Request) {
   try {
@@ -77,73 +142,37 @@ ${baseRules}
 - ملاحظات إضافية: ${notes}
 `;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
+    const systemContent =
+      "أنت مساعد أكاديمي وتحليلي ذكي ومباشر لمنصة متابعة دكتور عمر جمال، متخصص في إعداد جداول المذاكرة وتقارير المتابعة الدقيقة والعملية باللغة العربية.";
 
-    try {
-      const response = await fetch(
-        "https://api.groq.com/openai/v1/chat/completions",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${apiKey}`,
-          },
-          signal: controller.signal,
-          body: JSON.stringify({
-            model: GROQ_MODEL,
-            temperature: 0.45,
-            max_tokens: 1800,
-            messages: [
-              {
-                role: "system",
-                content:
-                  "أنت مساعد أكاديمي وتحليلي ذكي ومباشر لمنصة متابعة دكتور عمر جمال، متخصص في إعداد جداول المذاكرة وتقارير المتابعة الدقيقة والعملية باللغة العربية.",
-              },
-              {
-                role: "user",
-                content: promptText,
-              },
-            ],
-          }),
-        }
+    let lastError = "تعذر الحصول على رد من نماذج Groq.";
+    for (const model of GROQ_MODELS) {
+      const result = await callGroqModel(
+        model,
+        apiKey,
+        systemContent,
+        promptText
       );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        return NextResponse.json(
-          {
-            error:
-              data?.error?.message ||
-              `تعذر الاتصال بـ Groq API (رمز الحالة: ${response.status})`,
-          },
-          { status: response.status }
-        );
+      if (result.text) {
+        return NextResponse.json({
+          text: result.text,
+          reply: result.text,
+          modelUsed: model,
+        });
       }
-
-      const rawText = data?.choices?.[0]?.message?.content?.trim() || "";
-      const cleanText = rawText.replace(/\*\*/g, "");
-
-      if (!cleanText) {
-        return NextResponse.json(
-          { error: "لم يرجع نموذج Groq أي محتوى نصي." },
-          { status: 502 }
-        );
+      if (result.error) {
+        lastError = result.error;
       }
-
-      return NextResponse.json({
-        text: cleanText,
-        reply: cleanText,
-      });
-    } finally {
-      clearTimeout(timer);
+      if (!result.modelNotFound) {
+        break;
+      }
     }
+
+    return NextResponse.json({ error: lastError }, { status: 500 });
   } catch (err: any) {
-    const message =
-      err?.name === "AbortError"
-        ? "انتهت مهلة الاتصال بـ Groq API، حاول مرة أخرى."
-        : err?.message || "حدث خطأ غير متوقع في الخادم.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: err?.message || "حدث خطأ غير متوقع في الخادم." },
+      { status: 500 }
+    );
   }
 }
