@@ -1,6 +1,71 @@
 import { NextResponse } from "next/server";
 
-const GROQ_MODEL = "llama-3.3-70b-versatile";
+const GROQ_MODELS = [
+  "llama-3.1-8b-instant",
+  "llama-3.3-70b-versatile",
+  "mixtral-8x7b-32768",
+];
+
+async function callGroqModel(
+  model: string,
+  apiKey: string,
+  systemInstruction: string,
+  userMessage: string
+): Promise<{ text?: string; error?: string; modelNotFound?: boolean }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const response = await fetch(
+      "https://api.groq.com/openai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          temperature: 0.45,
+          max_tokens: 1800,
+          messages: [
+            { role: "system", content: systemInstruction },
+            { role: "user", content: userMessage },
+          ],
+        }),
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      const errMsg =
+        data?.error?.message ||
+        `تعذر الاتصال بـ Groq API (رمز الحالة: ${response.status})`;
+      const isMissingModel =
+        response.status === 404 ||
+        /does not exist|do not have access|model_not_found/i.test(errMsg);
+      return { error: errMsg, modelNotFound: isMissingModel };
+    }
+
+    const rawText = data?.choices?.[0]?.message?.content?.trim() || "";
+    const cleanText = rawText.replace(/\*\*/g, "");
+    if (!cleanText) {
+      return { error: "لم يرجع نموذج Groq أي محتوى نصي." };
+    }
+    return { text: cleanText };
+  } catch (err: any) {
+    return {
+      error:
+        err?.name === "AbortError"
+          ? "انتهت مهلة الاتصال بـ Groq API، حاول مرة أخرى."
+          : err?.message || "حدث خطأ غير متوقع في الخادم.",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export async function POST(req: Request) {
   try {
@@ -41,86 +106,54 @@ export async function POST(req: Request) {
 ${prompt}
 `;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-
-    try {
-      const response = await fetch(
-        "https://api.groq.com/openai/v1/chat/completions",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${apiKey}`,
-          },
-          signal: controller.signal,
-          body: JSON.stringify({
-            model: GROQ_MODEL,
-            temperature: 0.45,
-            max_tokens: 1800,
-            messages: [
-              { role: "system", content: systemInstruction },
-              { role: "user", content: userMessage },
-            ],
-          }),
-        }
+    let lastError = "تعذر الحصول على رد من نماذج Groq.";
+    for (const model of GROQ_MODELS) {
+      const result = await callGroqModel(
+        model,
+        apiKey,
+        systemInstruction,
+        userMessage
       );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        return NextResponse.json(
-          {
-            error:
-              data?.error?.message ||
-              `تعذر الاتصال بـ Groq API (رمز الحالة: ${response.status})`,
-          },
-          { status: response.status }
-        );
-      }
-
-      const rawText = data?.choices?.[0]?.message?.content?.trim() || "";
-      const cleanReply = rawText.replace(/\*\*/g, "");
-
-      if (!cleanReply) {
-        return NextResponse.json(
-          { error: "لم يرجع نموذج Groq أي محتوى نصي." },
-          { status: 502 }
-        );
-      }
-
-      const suggestedTasks: { subject: string; title: string }[] = [];
-      if (activeMode === "organize") {
-        for (const line of cleanReply.split("\n")) {
-          const trimmed = line.trim();
-          if (trimmed.startsWith("- ")) {
-            const clean = trimmed.slice(2).trim();
-            const colonIdx = clean.indexOf(":");
-            if (colonIdx > 0 && colonIdx < 25) {
-              suggestedTasks.push({
-                subject: clean.slice(0, colonIdx).trim(),
-                title: clean.slice(colonIdx + 1).trim(),
-              });
-            } else if (clean.length > 2 && clean.length < 100) {
-              suggestedTasks.push({ subject: "عام", title: clean });
+      if (result.text) {
+        const suggestedTasks: { subject: string; title: string }[] = [];
+        if (activeMode === "organize") {
+          for (const line of result.text.split("\n")) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith("- ")) {
+              const clean = trimmed.slice(2).trim();
+              const colonIdx = clean.indexOf(":");
+              if (colonIdx > 0 && colonIdx < 25) {
+                suggestedTasks.push({
+                  subject: clean.slice(0, colonIdx).trim(),
+                  title: clean.slice(colonIdx + 1).trim(),
+                });
+              } else if (clean.length > 2 && clean.length < 100) {
+                suggestedTasks.push({ subject: "عام", title: clean });
+              }
             }
           }
         }
-      }
 
-      return NextResponse.json({
-        reply: cleanReply,
-        text: cleanReply,
-        suggestedTasks,
-      });
-    } finally {
-      clearTimeout(timer);
+        return NextResponse.json({
+          reply: result.text,
+          text: result.text,
+          suggestedTasks,
+          modelUsed: model,
+        });
+      }
+      if (result.error) {
+        lastError = result.error;
+      }
+      if (!result.modelNotFound) {
+        break;
+      }
     }
+
+    return NextResponse.json({ error: lastError }, { status: 500 });
   } catch (err: any) {
-    const message =
-      err?.name === "AbortError"
-        ? "انتهت مهلة الاتصال بـ Groq API، حاول مرة أخرى."
-        : err?.message || "حدث خطأ غير متوقع في الخادم.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: err?.message || "حدث خطأ غير متوقع في الخادم." },
+      { status: 500 }
+    );
   }
 }
