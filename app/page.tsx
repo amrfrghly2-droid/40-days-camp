@@ -886,4 +886,248 @@ export default function Home() {
                           <button className="primary" style={{ background: "#d9b66c", color: "#101b36" }} onClick={() => setPomoRunning(!pomoRunning)}>
                             {pomoRunning ? "إيقاف مؤقت" : "ابدأ الساعة"}
                           </button>
-                          <button className="soft" onClick={() => { setPomoRunning(false); setPomoMode("focus"); setPomoSeconds(60 *
+                          <button className="soft" onClick={() => { setPomoRunning(false); setPomoMode("focus"); setPomoSeconds(60 * 60); }}>
+                            إعادة ضبط (ساعة)
+                          </button>
+                          <button className="soft" onClick={() => { setPomoRunning(false); setPomoMode("break"); setPomoSeconds(10 * 60); }}>
+                            استراحة (10د)
+                          </button>
+                        </div>
+                      </section>
+                    )}
+
+                    <section className="card" style={{ border: "2px solid #10b981" }}>
+                      <h2>من يذاكرون الآن في هذه اللحظة (الحالة النشطة)</h2>
+                      <p className="muted" style={{ marginBottom: "15px" }}>هنا يظهر الطلاب الذين يشغلون مؤقت المذاكرة حالياً:</p>
+                      {currentlyStudying.length === 0 ? (
+                        <Empty>لا توجد جلسات مذاكرة نشطة حالياً. شغل مؤقت إحدى مهامك لتدخل قائمة النشطين الآن!</Empty>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {currentlyStudying.map((st, i) => (
+                            <div key={i} style={{ background: "#f0fdf4", border: "1px solid #10b981", padding: "12px 16px", borderRadius: "10px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                              <div>
+                                <b style={{ color: "#065f46" }}>{st.name} (يذاكر الآن)</b>
+                                <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: "3px" }}>المادة: <b>{st.subject}</b> — المهمة: {st.taskTitle}</div>
+                              </div>
+                              <span style={{ background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
+                                مركز منذ {st.elapsedMins} دقيقة
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+
+                    <section className="card">
+                      <h2>سجل إنجازات وجلسات اليوم</h2>
+                      <p className="muted" style={{ marginBottom: "15px" }}>إجمالي دقائق التركيز والدراسة التي أنجزها أبطال المنصة اليوم:</p>
+                      {todayStats.length === 0 ? (
+                        <Empty>مفيش حد سجل جلسات مذاكرة النهارده لسه.</Empty>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {todayStats.map(([uid, info], idx) => (
+                            <div className="listrow" key={uid} style={{ alignItems: "center" }}>
+                              <div>
+                                <b>{idx === 0 ? "الأول: " : "نشط: "} {info.name}</b>
+                                <small>آخر نشاط: {info.lastSubject}</small>
+                              </div>
+                              <span className="points">{info.totalMins} دقيقة تركيز</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </>
+                )}
+
+                {tab === "discussions" && (
+                  <section className="card">
+                    <h2>منتدى وجروب المناقشات وتبادل الخبرات</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>مكان مخصص لطرح الأسئلة، الأفكار، ومناقشة مسائل المواد الدراسية مع الدكتور والزملاء.</p>
+                    <form className="form" onSubmit={addDiscussion} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
+                      <h3>طرح موضوع أو سؤال جديد للمناقشة</h3>
+                      <label>عنوان الموضوع أو السؤال<input value={newDiscTitle} onChange={e => setNewDiscTitle(e.target.value)} required placeholder="مثال: استفسار في مسألة كيمياء أو شرح فقه" /></label>
+                      <label>التفاصيل<textarea value={newDiscBody} onChange={e => setNewDiscBody(e.target.value)} placeholder="اكتب تفاصيل سؤالك أو موضوعك هنا ليراه الزملاء والدكتور..." /></label>
+                      <button className="primary small" style={{ marginTop: "5px" }}>نشر في جروب المناقشة</button>
+                    </form>
+
+                    {discussions.length === 0 ? (
+                      <Empty>لا توجد مناقشات نشطة حالياً. ابدأ بطرح أول سؤال أو فكرة!</Empty>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        {discussions.map(d => (
+                          <div key={d.id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "14px", borderRadius: "12px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px" }}>
+                              <b style={{ color: "#101b36" }}>{d.title}</b>
+                              <small style={{ color: "#64748b" }}>{d.student?.full_name || "مشارِك"}</small>
+                            </div>
+                            <p style={{ margin: "5px 0 0", fontSize: "0.9rem", color: "#334155" }}>{d.body}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "reports" && !isDoctor && (
+                  <section className="card">
+                    <h2>تقارير الأداء وإنجازاتك</h2>
+                    {studentReports.length === 0 ? (
+                      <Empty>لا توجد تقارير مسجلة بعد. تواصل مع الدكتور للمزيد من التوجيهات.</Empty>
+                    ) : (
+                      studentReports.map((r, i) => (
+                        <div key={i} className="task"><b>{r.report_title || "تقرير أداء"}</b><p>{r.report_body}</p></div>
+                      ))
+                    )}
+                  </section>
+                )}
+
+                {tab === "doctor_chat" && !isDoctor && (
+                  <section className="card">
+                    <h2>تواصل مع الدكتور / اسأل الدكتور</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>أسئلتك واستفساراتك هنا خاصة وترسل بشكل مباشر إلى الدكتور ليطلع عليها ويرد عليك.</p>
+                    <form className="form" onSubmit={sendDoctorMessage} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
+                      <h3>إرسال رسالة أو استفسار خاص للدكتور</h3>
+                      <label>عنوان الرسالة أو السؤال<input value={doctorMsgTitle} onChange={e => setDoctorMsgTitle(e.target.value)} required placeholder="مثال: استفسار بخصوص جدول المذاكرة اليوم" /></label>
+                      <label>تفاصيل الرسالة<textarea value={doctorMsgBody} onChange={e => setDoctorMsgBody(e.target.value)} placeholder="اكتب سؤالك أو استفسارك هنا وسيطلع عليه الدكتور..." /></label>
+                      <button className="primary small" style={{ marginTop: "5px" }}>إرسال للدكتور</button>
+                    </form>
+                  </section>
+                )}
+
+                {tab === "competitions" && (
+                  <div className="grid2">
+                    <section className="card">
+                      <h2>لوحة الشرف العامة (إجمالي النقاط)</h2>
+                      {leaderboard.length === 0 ? <Empty>لا توجد نقاط مسجلة بعد.</Empty> : leaderboard.map((l, idx) => (
+                        <div className="listrow" key={l.student_id}>
+                          <div><b>{idx === 0 ? "الأول: " : "متنافس: "} {l.student_name}</b></div>
+                          <span className="points">{l.total_points} نقطة</span>
+                        </div>
+                      ))}
+                    </section>
+
+                    {sectionCard("أبطال الأسبوع (أعلى ساعات تركيز)", weeklyStats)}
+                  </div>
+                )}
+
+                {tab === "notifications" && !isDoctor && (
+                  <section className="card">
+                    <h2>الإشعارات ورسائل التشجيع وردود الدكتور</h2>
+                    {notifications.length === 0 ? <Empty>لا توجد إشعارات جديدة.</Empty> : notifications.map(n => (
+                      <div key={n.id} className="task"><b>{n.title || "تنبيه"}</b><p>{n.body}</p></div>
+                    ))}
+                  </section>
+                )}
+
+                {tab === "profile" && !isDoctor && (
+                  <section className="card">
+                    <h2>ملفي الشخصي</h2>
+                    <p><b>الاسم:</b> {profile.full_name}</p>
+                    <p><b>المستوى الحالي:</b> {levelInfo.title}</p>
+                    <p><b>إجمالي النقاط:</b> {totalPoints} نقطة</p>
+                  </section>
+                )}
+
+                {tab === "ibadah" && !isDoctor && (
+                  <section className="card">
+                    <h2>جدول العبادات اليومي والأذكار (+10 نقاط لكل عبادة)</h2>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {[
+                        { key: "fajr", label: "صلاة الفجر في وقتها" },
+                        { key: "dhuhr", label: "صلاة الظهر" },
+                        { key: "asr", label: "صلاة العصر" },
+                        { key: "maghrib", label: "صلاة المغرب" },
+                        { key: "isha", label: "صلاة العشاء" },
+                        { key: "azkarSabah", label: "أذكار الصباح" },
+                        { key: "azkarMasaa", label: "أذكار المساء" },
+                        { key: "quran", label: "ورد القرآن اليومي" }
+                      ].map(item => {
+                        const done = (ibadah as any)[item.key];
+                        return (
+                          <div key={item.key} onClick={() => toggleIbadahKey(item.key as any)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#101b36", padding: "14px 16px", borderRadius: "10px", cursor: "pointer", border: done ? "1px solid #10b981" : "1px solid #334155" }}>
+                            <span style={done ? { textDecoration: "line-through", color: "#94a3b8" } : { fontWeight: "bold", color: "#ffffff" }}>{item.label}</span>
+                            <input type="checkbox" checked={done} onChange={() => toggleIbadahKey(item.key as any)} style={{ width: "20px", height: "20px", accentColor: "#10b981", cursor: "pointer" }} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {tab === "requests" && isDoctor && (
+                  <section className="card">
+                    <h2>طلبات الانضمام للمنصة</h2>
+                    {members.filter(m => m.status === "pending").length === 0 ? <Empty>لا توجد طلبات معلقة حالياً.</Empty> : members.filter(m => m.status === "pending").map(m => (
+                      <div className="listrow" key={m.id}>
+                        <div><b>{m.student?.full_name}</b></div>
+                        <div className="actions">
+                          <button className="primary small" onClick={() => reviewMember(m.id, "active")}>قبول</button>
+                          <button className="danger small" onClick={() => reviewMember(m.id, "rejected")}>رفض</button>
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {tab === "reviews" && isDoctor && (
+                  <section className="card">
+                    <h2>مراجعة إنجازات الطلاب</h2>
+                    {submissions.filter(s => s.status === "submitted").length === 0 ? <Empty>لا توجد إنجازات تنتظر المراجعة.</Empty> : submissions.filter(s => s.status === "submitted").map(s => (
+                      <div className="listrow" key={s.id}>
+                        <div><b>{s.student?.full_name} — {s.task?.title}</b></div>
+                        <div className="actions">
+                          <button className="primary small" onClick={() => reviewSubmission(s.id, "approved")}>اعتماد</button>
+                          <button className="danger small" onClick={() => reviewSubmission(s.id, "rejected")}>رفض</button>
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {tab === "announcements" && (
+                  <section className="card">
+                    <h2>الإعلانات والتوجيهات الرسمية</h2>
+                    {announcements.map(a => (
+                      <div className="task" key={a.id}><b>{a.title}</b><p>{a.body}</p></div>
+                    ))}
+                  </section>
+                )}
+              </>
+            )}
+          </section>
+        </>
+      )}
+    </main>
+  );
+}
+
+function Stat({ label, value }: { label: string, value: any }) {
+  return (<div className="statCard card"><small>{label}</small><div className="statVal">{value}</div></div>);
+}
+
+function sectionCard(title: string, statsList: [string, any][]) {
+  return (
+    <section className="card">
+      <h2>{title}</h2>
+      {statsList.length === 0 ? <Empty>ابدأ جلساتك هذا الأسبوع لتتصدر القائمة!</Empty> : statsList.map(([uid, info], idx) => (
+        <div className="listrow" key={uid}>
+          <div><b>{idx === 0 ? "البطل: " : "متميز: "} {info.name}</b></div>
+          <span className="points">{info.totalMins} دقيقة</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Notice({ children }: { children: ReactNode }) { return <div className="notice">{children}</div>; }
+function Empty({ children }: { children: ReactNode }) { return <div className="empty">{children}</div>; }
+
+function Brand() {
+  return (
+    <div style={{ padding: "12px 14px", marginBottom: "14px", borderBottom: "1px solid rgba(148, 163, 184, 0.2)" }}>
+      <b style={{ display: "block", color: "#ffffff", fontSize: "0.95rem" }}>منصة متابعة دكتور عمر جمال</b>
+      <small style={{ color: "#94a3b8", fontSize: "0.78rem" }}>متابعة المهام والإنجازات</small>
+    </div>
+  );
+}
