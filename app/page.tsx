@@ -129,9 +129,47 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    const savedTimer = localStorage.getItem("qemma_active_task_timer");
+    if (!savedTimer) return;
+    try {
+      const parsed = JSON.parse(savedTimer) as { taskId: string; startedAt: number };
+      if (parsed?.taskId && parsed?.startedAt) {
+        setActiveTimerTaskId(parsed.taskId);
+        const elapsedSec = Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000));
+        setTaskSeconds(elapsedSec);
+      }
+    } catch (_e) {}
+  }, []);
+
+  useEffect(() => {
     if (!activeTimerTaskId) return;
-    const id = window.setInterval(() => setTaskSeconds(s => s + 1), 1000);
-    return () => window.clearInterval(id);
+    const savedTimer = localStorage.getItem("qemma_active_task_timer");
+    let startedAt = Date.now() - taskSeconds * 1000;
+    if (savedTimer) {
+      try {
+        const parsed = JSON.parse(savedTimer);
+        if (parsed?.taskId === activeTimerTaskId && parsed?.startedAt) {
+          startedAt = parsed.startedAt;
+        }
+      } catch (_e) {}
+    }
+
+    const syncElapsed = () => {
+      const elapsedSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      setTaskSeconds(elapsedSec);
+    };
+
+    syncElapsed();
+    const id = window.setInterval(syncElapsed, 1000);
+    const onFocus = () => syncElapsed();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
   }, [activeTimerTaskId]);
 
   useEffect(() => {
@@ -312,8 +350,21 @@ export default function Home() {
   async function toggleTaskTimer(taskId: string, currentSpent: number) {
     if (!supabase || !session) return;
     if (activeTimerTaskId === taskId) {
-      const addedMins = Math.round(taskSeconds / 60);
-      const newTotal = (currentSpent || 0) + (addedMins > 0 ? addedMins : 1);
+      const savedTimer = localStorage.getItem("qemma_active_task_timer");
+      let finalSeconds = taskSeconds;
+      if (savedTimer) {
+        try {
+          const parsed = JSON.parse(savedTimer);
+          if (parsed?.taskId === taskId && parsed?.startedAt) {
+            finalSeconds = Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000));
+          }
+        } catch (_e) {}
+      }
+
+      const addedMins = Math.round(finalSeconds / 60);
+      const minsToAdd = addedMins > 0 ? addedMins : 1;
+      const newTotal = (currentSpent || 0) + minsToAdd;
+
       await supabase.from("tasks").update({ time_spent: newTotal }).eq("id", taskId);
 
       const activeTask = tasks.find(t => t.id === taskId);
@@ -321,14 +372,17 @@ export default function Home() {
         camp_id: camp?.id,
         student_id: session.user.id,
         subject: activeTask?.subject || "مهمة شخصية",
-        focus_minutes: addedMins > 0 ? addedMins : 1,
+        focus_minutes: minsToAdd,
         session_note: activeTask?.title || "إنجاز مهمة"
       });
 
+      localStorage.removeItem("qemma_active_task_timer");
       setActiveTimerTaskId(null);
       setTaskSeconds(0);
       await refresh();
     } else {
+      const startedAt = Date.now();
+      localStorage.setItem("qemma_active_task_timer", JSON.stringify({ taskId, startedAt }));
       setActiveTimerTaskId(taskId);
       setTaskSeconds(0);
     }
@@ -690,7 +744,7 @@ export default function Home() {
                     <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
                       <span style={{ fontSize: "2rem" }}>📈</span>
                       <div>
-                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>تقرير الأداء وإحصائيات الإنجاز 📊</h2>
+                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>تقرير الأداء وإحصائيات الإنجاز الرهيبة 📊</h2>
                         <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#94a3b8" }}>لوحة تحكمك الذكية المتقدمة لمتابعة تفوقك المستمر نحو طب 2027</p>
                       </div>
                     </div>
