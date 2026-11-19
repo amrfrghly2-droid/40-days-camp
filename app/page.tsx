@@ -34,6 +34,7 @@ export default function Home() {
   const [studentReports, setStudentReports] = useState<Row[]>([]);
   const [discussions, setDiscussions] = useState<Row[]>([]);
   const [studentNotes, setStudentNotes] = useState<Row[]>([]);
+  const [scheduleRequests, setScheduleRequests] = useState<Row[]>([]);
 
   const [inspectingStudentId, setInspectingStudentId] = useState<string | null>(null);
 
@@ -66,6 +67,32 @@ export default function Home() {
   const [ibadah, setIbadah] = useState({
     fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false, azkarSabah: false, azkarMasaa: false, quran: false
   });
+
+  // حالات قسم الـ AI للطالب وطلب الجدول الأسبوعي
+  const [studentAiMode, setStudentAiMode] = useState<"explain" | "organize">("explain");
+  const [studentAiPrompt, setStudentAiPrompt] = useState("");
+  const [studentAiReply, setStudentAiReply] = useState("");
+  const [studentAiTasks, setStudentAiTasks] = useState<{ subject: string; title: string }[]>([]);
+  const [studentAiLoading, setStudentAiLoading] = useState(false);
+
+  const [reqSubjects, setReqSubjects] = useState("");
+  const [reqHours, setReqHours] = useState("");
+  const [reqBacklogs, setReqBacklogs] = useState("");
+  const [reqNotes, setReqNotes] = useState("");
+  const [reqSending, setReqSending] = useState(false);
+
+  // حالات لوحة الـ AI للدكتور
+  const [docAiAction, setDocAiAction] = useState<"weekly_schedule" | "daily_report">("daily_report");
+  const [docTargetStudentId, setDocTargetStudentId] = useState("");
+  const [docSelectedRequestId, setDocSelectedRequestId] = useState("");
+  const [docSubjects, setDocSubjects] = useState("");
+  const [docHours, setDocHours] = useState("");
+  const [docBacklogs, setDocBacklogs] = useState("");
+  const [docNotes, setDocNotes] = useState("");
+  const [docGeneratedText, setDocGeneratedText] = useState("");
+  const [docReportTitle, setDocReportTitle] = useState("");
+  const [docAiLoading, setDocAiLoading] = useState(false);
+  const [docSendingReport, setDocSendingReport] = useState(false);
 
   const quotes = [
     "يا بطل، افتكر إن حلم الطب وأوائل الجمهورية يستاهل كل دقيقة تعب!",
@@ -225,19 +252,25 @@ export default function Home() {
       setLiveSessions(live.data || []);
 
       if (p.data?.role === "doctor") {
-        const [m, subs, allRep, notes] = await Promise.all([
+        const [m, subs, allRep, notes, reqs] = await Promise.all([
           supabase.from("camp_memberships").select("*, student:profiles!camp_memberships_student_id_fkey(id,full_name)").eq("camp_id", c.data.id),
           supabase.from("task_submissions").select("*, task:tasks!task_submissions_task_id_fkey(title,subject,points), student:profiles!task_submissions_student_id_fkey(full_name)"),
           supabase.from("student_reports").select("*, student:profiles!student_reports_student_id_fkey(full_name)"),
-          supabase.from("student_private_notes").select("*, student:profiles!student_private_notes_student_id_fkey(full_name)").order("created_at", { ascending: false })
+          supabase.from("student_private_notes").select("*, student:profiles!student_private_notes_student_id_fkey(full_name)").order("created_at", { ascending: false }),
+          supabase.from("weekly_schedule_requests").select("*, student:profiles!weekly_schedule_requests_student_id_fkey(full_name)").order("created_at", { ascending: false })
         ]);
         setMembers(m.data || []);
         setSubmissions(subs.data || []);
         setStudentReports(allRep.data || []);
         setStudentNotes(notes.data || []);
+        setScheduleRequests(reqs.data || []);
       } else {
-        const mine = await supabase.from("task_submissions").select("*").eq("student_id", userId);
+        const [mine, myReqs] = await Promise.all([
+          supabase.from("task_submissions").select("*").eq("student_id", userId),
+          supabase.from("weekly_schedule_requests").select("*").eq("student_id", userId).order("created_at", { ascending: false })
+        ]);
         setSubmissions(mine.data || []);
+        setScheduleRequests(myReqs.data || []);
       }
     }
     setLoading(false);
@@ -282,6 +315,173 @@ export default function Home() {
     }]);
     setMyTaskTitle("");
     await refresh();
+  }
+
+  async function addSuggestedTaskToBoard(item: { subject: string; title: string }) {
+    if (!supabase || !camp || !session) return;
+    const matchedSubject = availableSubjects.includes(item.subject) ? item.subject : "الفيزياء";
+    await supabase.from("tasks").insert([{
+      camp_id: camp.id,
+      student_id: session.user.id,
+      title: item.title,
+      subject: matchedSubject,
+      points: 10,
+      is_active: true
+    }]);
+    alert(`تمت إضافة المهمة "${item.title}" إلى جدول مهامك!`);
+    await refresh();
+  }
+
+  async function handleStudentAiSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!studentAiPrompt.trim()) return;
+    setStudentAiLoading(true);
+    setStudentAiReply("");
+    setStudentAiTasks([]);
+    try {
+      const res = await fetch("/api/student-ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: studentAiPrompt,
+          mode: studentAiMode,
+          studentName: profile?.full_name || "طالب"
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "تعذر الحصول على رد المساعد الذكي.");
+      setStudentAiReply(data.reply || "");
+      setStudentAiTasks(Array.isArray(data.suggestedTasks) ? data.suggestedTasks : []);
+    } catch (err: any) {
+      setStudentAiReply(`تنبيه: ${err.message || "حدث خطأ أثناء التواصل مع المساعد الذكي."}`);
+    } finally {
+      setStudentAiLoading(false);
+    }
+  }
+
+  async function submitWeeklyScheduleRequest(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase || !camp || !session) return;
+    setReqSending(true);
+    try {
+      await supabase.from("weekly_schedule_requests").insert([{
+        camp_id: camp.id,
+        student_id: session.user.id,
+        subjects: reqSubjects,
+        available_hours: reqHours,
+        backlogs: reqBacklogs || null,
+        schedule_notes: reqNotes || null,
+        status: "pending"
+      }]);
+      setReqSubjects("");
+      setReqHours("");
+      setReqBacklogs("");
+      setReqNotes("");
+      alert("تم إرسال بياناتك لطلب الجدول الأسبوعي للدكتور بنجاح!");
+      await refresh();
+    } finally {
+      setReqSending(false);
+    }
+  }
+
+  function handleSelectScheduleRequest(reqId: string) {
+    setDocSelectedRequestId(reqId);
+    const found = scheduleRequests.find(r => r.id === reqId);
+    if (found) {
+      setDocTargetStudentId(found.student_id);
+      setDocSubjects(found.subjects || "");
+      setDocHours(found.available_hours || "");
+      setDocBacklogs(found.backlogs || "");
+      setDocNotes(found.schedule_notes || "");
+    }
+  }
+
+  function autofillStudentDayData(studentId: string) {
+    setDocTargetStudentId(studentId);
+    const studentTasks = tasks.filter(t => t.student_id === studentId);
+    const todayStr = today();
+    const todaySessions = liveSessions.filter(s => s.student_id === studentId && s.started_at?.startsWith(todayStr));
+    const minsToday = todaySessions.reduce((acc, s) => acc + (Number(s.focus_minutes) || 0), 0);
+    const taskTitles = studentTasks.slice(0, 8).map(t => `${t.title} (${t.subject || "عام"})`).join(" - ");
+
+    setDocSubjects(taskTitles || "مهام اليوم الدراسية");
+    setDocHours(`${minsToday} دقيقة مسجلة اليوم`);
+    setDocNotes(studentTasks.length > 0 ? `عدد المهام المسجلة: ${studentTasks.length}` : "متابعة يومية");
+    setDocReportTitle(`تقرير يومي | ${todayStr}`);
+  }
+
+  async function handleDoctorAiGenerate(e: FormEvent) {
+    e.preventDefault();
+    setDocAiLoading(true);
+    setDocGeneratedText("");
+    const targetMember = members.find(m => m.student_id === docTargetStudentId);
+    const targetName = targetMember?.student?.full_name || "طالب";
+    const todayStr = today();
+    const minsToday = liveSessions
+      .filter(s => s.student_id === docTargetStudentId && s.started_at?.startsWith(todayStr))
+      .reduce((acc, s) => acc + (Number(s.focus_minutes) || 0), 0);
+
+    try {
+      const res = await fetch("/api/doctor-ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: docAiAction,
+          studentName: targetName,
+          dateStr: todayStr,
+          subjects: docSubjects,
+          availableHours: docHours,
+          backlogs: docBacklogs,
+          scheduleNotes: docNotes,
+          totalMinutesToday: minsToday
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "تعذر توليد النص من الذكاء الاصطناعي.");
+      setDocGeneratedText(data.text || "");
+      if (!docReportTitle) {
+        setDocReportTitle(
+          docAiAction === "weekly_schedule"
+            ? `جدول أسبوعي منظم | ${targetName}`
+            : `تقرير يومي | ${todayStr}`
+        );
+      }
+    } catch (err: any) {
+      setDocGeneratedText(`تنبيه: ${err.message || "حدث خطأ أثناء التوليد."}`);
+    } finally {
+      setDocAiLoading(false);
+    }
+  }
+
+  async function sendGeneratedToStudent() {
+    if (!supabase || !docTargetStudentId || !docGeneratedText.trim()) return;
+    setDocSendingReport(true);
+    try {
+      const titleToSave = docReportTitle.trim() || (docAiAction === "weekly_schedule" ? "جدولك الأسبوعي المعتمد" : `تقرير يومي · ${today()}`);
+      await supabase.from("student_reports").insert([{
+        student_id: docTargetStudentId,
+        report_title: titleToSave,
+        report_body: docGeneratedText.trim()
+      }]);
+
+      await supabase.from("notifications").insert([{
+        user_id: docTargetStudentId,
+        title: docAiAction === "weekly_schedule" ? "تم اعتماد جدولك الأسبوعي الجديد!" : "وصلتك تقرير يومي جديد من الدكتور!",
+        body: `راجع قسم تقارير الأداء للاطلاع على: ${titleToSave}`
+      }]);
+
+      if (docAiAction === "weekly_schedule" && docSelectedRequestId) {
+        await supabase.from("weekly_schedule_requests").update({
+          status: "completed",
+          generated_plan: docGeneratedText.trim()
+        }).eq("id", docSelectedRequestId);
+      }
+
+      alert("تم إرسال التقرير/الجدول للطالب بنجاح وإشعاره فوراً!");
+      await refresh();
+    } finally {
+      setDocSendingReport(false);
+    }
   }
 
   async function sendDoctorMessage(e: FormEvent) {
@@ -534,6 +734,7 @@ export default function Home() {
             <nav>
               {(isDoctor ? [
                 ["home", "الرئيسية"],
+                ["doctor_ai", "لوحة الـ AI (جداول وتقارير)"],
                 ["smart_analytics", "لوحة إحصائيات الطلاب والرسوم البيانية 📊"],
                 ["doctor_inbox", "صندوق رسائل الطلاب"],
                 ["requests", "طلبات الانضمام"],
@@ -544,6 +745,8 @@ export default function Home() {
                 ["announcements", "الإعلانات"]
               ] : [
                 ["home", "الرئيسية"],
+                ["student_ai", "مساعد المذاكرة الذكي (AI)"],
+                ["weekly_req", "طلب جدول أسبوعي من الدكتور"],
                 ["tasks", "جدول المهام"],
                 ["subject_progress", "لوحة إنجاز المواد الدراسية 📚"],
                 ["submission", "إثبات الإنجاز"],
@@ -576,7 +779,7 @@ export default function Home() {
 
             <div style={{ background: "linear-gradient(135deg, #0f172a, #1e293b)", border: "1px solid #334155", borderRight: "4px solid #38bdf8", padding: "18px 22px", borderRadius: "14px", marginBottom: "20px", display: "flex", alignItems: "center", gap: "15px" }}>
               <div>
-                <h3 style={{ color: "#38bdf8", margin: "0 0 4px 0", fontSize: "1.15rem" }}>أهلاً بك يا دكتور {profile.full_name} في منصة متابعة دكتور عمر جمال!</h3>
+                <h3 style={{ color: "#38bdf8", margin: "0 0 4px 0", fontSize: "1.15rem" }}>أهلاً بك يا {profile.full_name} في منصة متابعة دكتور عمر جمال!</h3>
                 <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.9rem" }}>خطوة بخطوة نحو القمة وطب 2027.. تابع إنجازاتك اليومية، نظم مهامك بلا حدود، وكن دائماً في صدارة أوائل الجمهورية.</p>
               </div>
             </div>
@@ -736,6 +939,273 @@ export default function Home() {
                         </div>
                       </div>
                     ) : null}
+                  </section>
+                )}
+
+                {tab === "student_ai" && !isDoctor && (
+                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>مساعد المذاكرة الذكي (AI)</h2>
+                    <p style={{ color: "#94a3b8", fontSize: "0.9rem", marginBottom: "16px" }}>
+                      اكتب رسالتك كاملة دفعة واحدة بكل تفاصيلها (سؤالك أو النقطة الواقفة معاك، أو مهامك وتراكماتك ووقتك المتاح لتنظيمها)، وسيصلك شرح وافٍ أو خطة منظمة.
+                    </p>
+
+                    <div style={{ display: "flex", gap: "10px", marginBottom: "14px", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className={studentAiMode === "explain" ? "primary small" : "soft small"}
+                        onClick={() => setStudentAiMode("explain")}
+                      >
+                        شرح سؤال أو نقطة واقفة
+                      </button>
+                      <button
+                        type="button"
+                        className={studentAiMode === "organize" ? "primary small" : "soft small"}
+                        onClick={() => setStudentAiMode("organize")}
+                      >
+                        تنظيم يوم ومهام وتراكمات
+                      </button>
+                    </div>
+
+                    <form onSubmit={handleStudentAiSubmit} className="form">
+                      <label style={{ color: "#cbd5e1" }}>
+                        رسالتك الكاملة
+                        <textarea
+                          rows={6}
+                          value={studentAiPrompt}
+                          onChange={e => setStudentAiPrompt(e.target.value)}
+                          required
+                          placeholder="اكتب هنا كل التفاصيل مرة واحدة: إيه اللي واقف معاك أو إيه المواد والتراكمات والوقت المتاح النهارده..."
+                          style={{ marginTop: "6px", background: "#1e293b", color: "#fff", border: "1px solid #334155", borderRadius: "10px", padding: "12px", width: "100%" }}
+                        />
+                      </label>
+                      <button className="primary" disabled={studentAiLoading} style={{ marginTop: "10px" }}>
+                        {studentAiLoading ? "جارٍ إعداد الرد الوافي..." : "إرسال وتحليل"}
+                      </button>
+                    </form>
+
+                    {studentAiReply && (
+                      <div style={{ marginTop: "20px", background: "#1e293b", border: "1px solid #334155", borderRadius: "14px", padding: "18px" }}>
+                        <h3 style={{ color: "#34d399", marginTop: 0, marginBottom: "10px" }}>الرد والتوجيه:</h3>
+                        <div style={{ whiteSpace: "pre-wrap", lineHeight: "1.85", color: "#f1f5f9", fontSize: "0.95rem" }}>
+                          {studentAiReply}
+                        </div>
+
+                        {studentAiTasks.length > 0 && (
+                          <div style={{ marginTop: "18px", paddingTop: "14px", borderTop: "1px solid #334155" }}>
+                            <b style={{ color: "#38bdf8", display: "block", marginBottom: "10px" }}>مهام مقترحة يمكنك إضافتها لجدولك:</b>
+                            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                              {studentAiTasks.map((stTask, idx) => (
+                                <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#0f172a", padding: "10px 14px", borderRadius: "10px", gap: "10px", flexWrap: "wrap" }}>
+                                  <span style={{ fontSize: "0.9rem", color: "#e2e8f0" }}>
+                                    <b>[{stTask.subject}]</b> {stTask.title}
+                                  </span>
+                                  <button type="button" className="primary small" onClick={() => addSuggestedTaskToBoard(stTask)}>
+                                    إضافة للمهام
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "weekly_req" && !isDoctor && (
+                  <section className="card">
+                    <h2>طلب جدول أسبوعي من الدكتور</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>
+                      أرسل بياناتك للدكتور ليصمم لك جدولاً أسبوعياً منظماً بناءً على موادك ووقتك وتراكماتك.
+                    </p>
+                    <form onSubmit={submitWeeklyScheduleRequest} className="form" style={{ background: "#faf9f5", padding: "16px", borderRadius: "12px", marginBottom: "20px" }}>
+                      <label>
+                        المواد المطلوبة (أساسية وشرعية)
+                        <input value={reqSubjects} onChange={e => setReqSubjects(e.target.value)} required placeholder="مثال: فيزياء، كيمياء، استاتيكا، فقه، حديث" />
+                      </label>
+                      <label>
+                        الوقت المتاح يومياً أو أسبوعياً
+                        <input value={reqHours} onChange={e => setReqHours(e.target.value)} required placeholder="مثال: 8 ساعات يومياً ما عدا الجمعة 5 ساعات" />
+                      </label>
+                      <label>
+                        الدروس أو المحاضرات المتراكمة
+                        <textarea value={reqBacklogs} onChange={e => setReqBacklogs(e.target.value)} placeholder="مثال: محاضرة استاتيكا متراكمة + درسان فيزياء" />
+                      </label>
+                      <label>
+                        مواعيد دروس/محاضرات أو ملاحظات أخرى
+                        <textarea value={reqNotes} onChange={e => setReqNotes(e.target.value)} placeholder="مثال: درس فيزياء سنتر الثلاثاء عصراً" />
+                      </label>
+                      <button className="primary" disabled={reqSending} style={{ marginTop: "8px" }}>
+                        {reqSending ? "جارٍ الإرسال..." : "إرسال الطلب للدكتور"}
+                      </button>
+                    </form>
+
+                    <h3>طلباتي السابقة</h3>
+                    {scheduleRequests.length === 0 ? (
+                      <Empty>لم ترسل طلب جدول أسبوعي بعد.</Empty>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        {scheduleRequests.map(r => (
+                          <div key={r.id} className="task">
+                            <div className="taskTop">
+                              <div>
+                                <b>المواد: {r.subjects}</b>
+                                <small>الوقت المتاح: {r.available_hours}</small>
+                              </div>
+                              <span className={"status " + (r.status === "completed" ? "approved" : "submitted")}>
+                                {r.status === "completed" ? "تم إعداد الجدول" : "قيد المراجعة"}
+                              </span>
+                            </div>
+                            {r.generated_plan && (
+                              <div style={{ marginTop: "10px", whiteSpace: "pre-wrap", background: "#f8fafc", padding: "12px", borderRadius: "8px", fontSize: "0.9rem" }}>
+                                {r.generated_plan}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "doctor_ai" && isDoctor && (
+                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>لوحة الذكاء الاصطناعي للدكتور (جداول أسبوعية وتقارير يومية)</h2>
+                    <p style={{ color: "#94a3b8", fontSize: "0.9rem", marginBottom: "18px" }}>
+                      اختر طالباً أو طلب جدول أسبوعي، ولّد جدولاً أسبوعياً منظماً أو تقريراً يومياً متكاملاً بالبيانات الفعلية، ثم راجعه وأرسله للطالب مباشرة.
+                    </p>
+
+                    <div style={{ display: "flex", gap: "10px", marginBottom: "16px", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className={docAiAction === "daily_report" ? "primary small" : "soft small"}
+                        onClick={() => setDocAiAction("daily_report")}
+                      >
+                        تجهيز تقرير يومي
+                      </button>
+                      <button
+                        type="button"
+                        className={docAiAction === "weekly_schedule" ? "primary small" : "soft small"}
+                        onClick={() => setDocAiAction("weekly_schedule")}
+                      >
+                        توليد جدول أسبوعي
+                      </button>
+                    </div>
+
+                    <form onSubmit={handleDoctorAiGenerate} className="form" style={{ background: "#1e293b", padding: "18px", borderRadius: "14px", border: "1px solid #334155" }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
+                        <label style={{ color: "#cbd5e1" }}>
+                          اختر الطالب
+                          <select
+                            value={docTargetStudentId}
+                            onChange={e => autofillStudentDayData(e.target.value)}
+                            required
+                            style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}
+                          >
+                            <option value="">-- اختر طالباً --</option>
+                            {members.filter(m => m.status === "active").map(m => (
+                              <option key={m.student_id} value={m.student_id}>{m.student?.full_name || m.student_id}</option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label style={{ color: "#cbd5e1" }}>
+                          اختيار من طلبات الجداول الأسبوعية (اختياري)
+                          <select
+                            value={docSelectedRequestId}
+                            onChange={e => handleSelectScheduleRequest(e.target.value)}
+                            style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}
+                          >
+                            <option value="">-- بدون طلب محدد --</option>
+                            {scheduleRequests.map(r => (
+                              <option key={r.id} value={r.id}>
+                                {r.student?.full_name || "طالب"} — {r.subjects?.slice(0, 30)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      <label style={{ color: "#cbd5e1", marginTop: "10px" }}>
+                        المواد / المهام المطلوبة
+                        <input
+                          value={docSubjects}
+                          onChange={e => setDocSubjects(e.target.value)}
+                          required
+                          placeholder="مثال: محاضرة استاتيكا متراكمة، فيزياء الباب الأول، محاضرة شرعي"
+                          style={{ marginTop: "4px" }}
+                        />
+                      </label>
+
+                      <label style={{ color: "#cbd5e1" }}>
+                        الوقت المتاح أو المسجل
+                        <input
+                          value={docHours}
+                          onChange={e => setDocHours(e.target.value)}
+                          placeholder="مثال: 8 ساعات متاحة / 180 دقيقة مسجلة اليوم"
+                          style={{ marginTop: "4px" }}
+                        />
+                      </label>
+
+                      <label style={{ color: "#cbd5e1" }}>
+                        التراكمات أو النقاط الحرجة
+                        <textarea
+                          rows={2}
+                          value={docBacklogs}
+                          onChange={e => setDocBacklogs(e.target.value)}
+                          placeholder="اكتب التراكمات أو الملاحظات المهمة..."
+                          style={{ marginTop: "4px", background: "#0f172a", color: "#fff", border: "1px solid #334155", borderRadius: "8px", padding: "10px", width: "100%" }}
+                        />
+                      </label>
+
+                      <label style={{ color: "#cbd5e1" }}>
+                        ملاحظات إضافية
+                        <textarea
+                          rows={2}
+                          value={docNotes}
+                          onChange={e => setDocNotes(e.target.value)}
+                          placeholder="مواعيد دروس أو ملاحظات حول أداء اليوم..."
+                          style={{ marginTop: "4px", background: "#0f172a", color: "#fff", border: "1px solid #334155", borderRadius: "8px", padding: "10px", width: "100%" }}
+                        />
+                      </label>
+
+                      <button className="primary" disabled={docAiLoading} style={{ marginTop: "12px", background: "#0284c7" }}>
+                        {docAiLoading ? "جارٍ التوليد بالذكاء الاصطناعي..." : docAiAction === "weekly_schedule" ? "توليد الجدول الأسبوعي" : "توليد التقرير اليومي"}
+                      </button>
+                    </form>
+
+                    {docGeneratedText && (
+                      <div style={{ marginTop: "22px", background: "#1e293b", padding: "18px", borderRadius: "14px", border: "1px solid #38bdf8" }}>
+                        <label style={{ color: "#38bdf8", fontWeight: "bold", display: "block", marginBottom: "6px" }}>
+                          عنوان التقرير أو الجدول قبل الإرسال:
+                        </label>
+                        <input
+                          value={docReportTitle}
+                          onChange={e => setDocReportTitle(e.target.value)}
+                          style={{ marginBottom: "12px", width: "100%" }}
+                        />
+
+                        <label style={{ color: "#cbd5e1", fontWeight: "bold", display: "block", marginBottom: "6px" }}>
+                          مراجعة وتعديل النص النهائي:
+                        </label>
+                        <textarea
+                          rows={14}
+                          value={docGeneratedText}
+                          onChange={e => setDocGeneratedText(e.target.value)}
+                          style={{ width: "100%", background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "10px", padding: "12px", lineHeight: "1.8" }}
+                        />
+
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={docSendingReport || !docTargetStudentId}
+                          onClick={sendGeneratedToStudent}
+                          style={{ marginTop: "12px", background: "#10b981", color: "#fff" }}
+                        >
+                          {docSendingReport ? "جارٍ الإرسال..." : "إرسال للطالب على الموقع"}
+                        </button>
+                      </div>
+                    )}
                   </section>
                 )}
 
@@ -1030,7 +1500,10 @@ export default function Home() {
                       <Empty>لا توجد تقارير مسجلة بعد. تواصل مع الدكتور للمزيد من التوجيهات.</Empty>
                     ) : (
                       studentReports.map((r, i) => (
-                        <div key={i} className="task"><b>{r.report_title || "تقرير أداء"}</b><p>{r.report_body}</p></div>
+                        <div key={i} className="task">
+                          <b>{r.report_title || "تقرير أداء"}</b>
+                          <p style={{ whiteSpace: "pre-wrap", lineHeight: "1.8" }}>{r.report_body}</p>
+                        </div>
                       ))
                     )}
                   </section>
