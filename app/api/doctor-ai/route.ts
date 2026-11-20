@@ -1,6 +1,56 @@
 import { NextResponse } from "next/server";
 
-const GROQ_MODELS = ["llama-3.3-70b-versatile"];
+const FALLBACK_MODELS = [
+  "llama-3.3-70b-versatile",
+  "llama-3.1-8b-instant",
+  "gemma2-9b-it",
+];
+
+async function getAvailableGroqModels(apiKey: string): Promise<string[]> {
+  const candidates: string[] = [];
+
+  if (process.env.GROQ_MODEL && process.env.GROQ_MODEL.trim()) {
+    candidates.push(process.env.GROQ_MODEL.trim());
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/models", {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: controller.signal,
+    });
+
+    if (res.ok) {
+      const json = await res.json();
+      const list = Array.isArray(json?.data) ? json.data : [];
+      for (const item of list) {
+        const id = typeof item?.id === "string" ? item.id.trim() : "";
+        if (!id) continue;
+        if (/whisper|tts|audio|guard|safety|embedding|vision/i.test(id)) continue;
+        if (!candidates.includes(id)) {
+          candidates.push(id);
+        }
+      }
+    }
+  } catch (_err) {
+    // في حال تعذر جلب القائمة، نكمل بالبدائل الافتراضية
+  } finally {
+    clearTimeout(timer);
+  }
+
+  for (const fb of FALLBACK_MODELS) {
+    if (!candidates.includes(fb)) {
+      candidates.push(fb);
+    }
+  }
+
+  return candidates;
+}
 
 async function callGroqModel(
   model: string,
@@ -144,8 +194,10 @@ ${baseRules}
     const systemContent =
       "أنت مساعد أكاديمي وتحليلي ذكي ومباشر لمنصة متابعة دكتور عمر جمال، متخصص في إعداد جداول المذاكرة وتقارير المتابعة الدقيقة والعملية باللغة العربية.";
 
+    const modelsToTry = await getAvailableGroqModels(apiKey);
     let lastError = "تعذر الحصول على رد من نماذج Groq.";
-    for (const model of GROQ_MODELS) {
+
+    for (const model of modelsToTry) {
       const result = await callGroqModel(
         model,
         apiKey,
