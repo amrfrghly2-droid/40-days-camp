@@ -31,7 +31,6 @@ async function getAvailableGroqModels(apiKey: string): Promise<string[]> {
       for (const item of list) {
         const id = typeof item?.id === "string" ? item.id.trim() : "";
         if (!id) continue;
-        // استبعاد الموديلات الصوتية أو غير النصية إن وُجدت
         if (/whisper|tts|audio|guard|safety|embedding|vision/i.test(id)) continue;
         if (!candidates.includes(id)) {
           candidates.push(id);
@@ -60,7 +59,7 @@ async function callGroqModel(
   userMessage: string
 ): Promise<{ text?: string; error?: string; modelNotFound?: boolean }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), 20000);
 
   try {
     const response = await fetch(
@@ -74,8 +73,8 @@ async function callGroqModel(
         signal: controller.signal,
         body: JSON.stringify({
           model,
-          temperature: 0.45,
-          max_tokens: 1800,
+          temperature: 0.3,
+          max_tokens: 2500,
           messages: [
             { role: "system", content: systemInstruction },
             { role: "user", content: userMessage },
@@ -100,7 +99,10 @@ async function callGroqModel(
     }
 
     const rawText = data?.choices?.[0]?.message?.content?.trim() || "";
-    const cleanText = rawText.replace(/\*\*/g, "");
+    const cleanText = rawText
+      .replace(/\*\*/g, "")
+      .replace(/^#+\s*/gm, "")
+      .trim();
     if (!cleanText) {
       return { error: "لم يرجع نموذج Groq أي محتوى نصي." };
     }
@@ -140,13 +142,13 @@ export async function POST(req: Request) {
     const name = studentName || "طالب";
 
     const systemInstruction = `
-أنت مساعد مذاكرة وتوجيه أكاديمي ذكي وسريع لطلاب الثانوية العامة (شعبة علمي علوم/رياضة والأزهر) في "منصة متابعة دكتور عمر جمال".
+أنت مساعد مذاكرة وتوجيه أكاديمي ذكي ودقيق لطلاب الثانوية العامة (شعبة علمي علوم/رياضة والأزهر) في "منصة متابعة دكتور عمر جمال".
 قواعد صارمة جداً:
 1. خاطب الطالب دائماً بصيغة المذكر بوضوح واحترام وتشجيع (يا بطل، ركّز، ابدأ، افهم، راجع، خطط).
-2. تعامل مع رسالة الطالب كاملة دفعة واحدة بإجابة واضحة وشاملة ومباشرة دون مقدمات مطولة أو حشو.
-3. إذا كان الطلب تنظيم يوم أو مهام أو تراكمات: قسّم الوقت لفترات تركيز وراحة وحدد الأولويات، وفي النهاية أضف قسماً بعنوان "مهام مقترحة:" وكل مهمة في سطر يبدأ بـ "- " (المادة: العنوان).
-4. إذا كان الطلب شرحاً أو إجابة سؤال: اشرح خطوة بخطوة، اربط القوانين أو المفاهيم، نبه على الأخطاء الشائعة، واختم بسؤال قصير يختبر استيعابه.
-5. لا تستخدم رموز النجوم ** كحروف ظاهرة في النص النهائي، ولا تستخدم أي قوالب ثابتة مكررة.
+2. التزم التزاماً تاماً ودقيقاً بكل المواد، والأعداد، والتراكمات، والمدة الزمنية، والساعات اليومية التي ذكرها الطالب في رسالته. ممنوع اختراع مواد أو محاضرات أو مواعيد خارج كلام الطالب إلا إذا طلب هو إضافة مراجعة أو راحة.
+3. ممنوع استخدام رموز النجوم ** أو علامات الشباك # أو جداول Markdown ذات الرموز | و ---. اكتب العناوين والخطط بنصوص عربية واضحة ومرتبة في أسطر منفصلة.
+4. إذا كان الطلب تنظيم يوم أو أسبوع أو مهام أو تراكمات: وزّع كل العناصر المذكورة بدقة على الأيام والفترات الزمنية المحددة مع فترات راحة مناسبة، وفي النهاية أضف قسماً بعنوان "مهام مقترحة:" وكل مهمة في سطر يبدأ بـ "- " (المادة: العنوان).
+5. إذا كان الطلب شرحاً أو إجابة سؤال: اشرح خطوة بخطوة، اربط القوانين أو المفاهيم، نبه على الأخطاء الشائعة، واختم بسؤال قصير يختبر استيعابه.
 `;
 
     const userMessage = `
