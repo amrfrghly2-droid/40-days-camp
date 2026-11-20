@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 
 const GROQ_MODELS = [
-  "llama-3.1-8b-instant",
   "llama-3.3-70b-versatile",
-  "mixtral-8x7b-32768",
+  "llama-3.1-8b-instant",
 ];
 
 async function callGroqModel(
@@ -45,7 +44,10 @@ async function callGroqModel(
         `تعذر الاتصال بـ Groq API (رمز الحالة: ${response.status})`;
       const isMissingModel =
         response.status === 404 ||
-        /does not exist|do not have access|model_not_found/i.test(errMsg);
+        response.status === 400 ||
+        /does not exist|do not have access|model_not_found|decommissioned|no longer supported/i.test(
+          errMsg
+        );
       return { error: errMsg, modelNotFound: isMissingModel };
     }
 
