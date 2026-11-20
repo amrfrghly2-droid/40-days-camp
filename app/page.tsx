@@ -79,8 +79,10 @@ export default function Home() {
   const [studentAiReply, setStudentAiReply] = useState("");
   const [studentAiTasks, setStudentAiTasks] = useState<{ subject: string; title: string }[]>([]);
   const [studentAiLoading, setStudentAiLoading] = useState(false);
-const [pinnedDayHonoreeId, setPinnedDayHonoreeId] = useState<string>("");
+
+  const [pinnedDayHonoreeId, setPinnedDayHonoreeId] = useState<string>("");
   const [honoringStudentId, setHonoringStudentId] = useState<string | null>(null);
+
   const [reqSubjects, setReqSubjects] = useState("");
   const [reqHours, setReqHours] = useState("");
   const [reqBacklogs, setReqBacklogs] = useState("");
@@ -477,105 +479,7 @@ const [pinnedDayHonoreeId, setPinnedDayHonoreeId] = useState<string>("");
     const minsToday = liveSessions
       .filter(s => s.student_id === docTargetStudentId && s.started_at?.startsWith(todayStr))
       .reduce((acc, s) => acc + (Number(s.focus_minutes) || 0), 0);
-const getStudyDayKey = (dateInput: string | Date) => {
-    const d = new Date(dateInput);
-    if (Number.isNaN(d.getTime())) return today();
-    const shifted = new Date(d.getTime() - 5 * 60 * 60 * 1000);
-    return shifted.toISOString().slice(0, 10);
-  };
 
-  const currentStudyDayKey = useMemo(() => {
-    const nowShifted = new Date(Date.now() - 5 * 60 * 60 * 1000);
-    return nowShifted.toISOString().slice(0, 10);
-  }, [liveSessions, tab]);
-
-  const dailyHonorStats = useMemo(() => {
-    const map: Record<string, { name: string; totalMins: number; lastSubject: string }> = {};
-    liveSessions.forEach(s => {
-      if (!s.started_at) return;
-      if (getStudyDayKey(s.started_at) === currentStudyDayKey) {
-        const uid = s.student_id;
-        if (!map[uid]) {
-          map[uid] = {
-            name: s.student?.full_name || "طالب",
-            totalMins: 0,
-            lastSubject: s.subject || "عام"
-          };
-        }
-        map[uid].totalMins += Number(s.focus_minutes) || 0;
-        if (s.subject) map[uid].lastSubject = s.subject;
-      }
-    });
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, currentStudyDayKey]);
-
-  const weeklyHonorStats = useMemo(() => {
-    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    const map: Record<string, { name: string; totalMins: number }> = {};
-    liveSessions.forEach(s => {
-      if (!s.started_at) return;
-      const tMs = new Date(s.started_at).getTime();
-      if (!Number.isNaN(tMs) && tMs >= sevenDaysAgoMs) {
-        const uid = s.student_id;
-        if (!map[uid]) {
-          map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0 };
-        }
-        map[uid].totalMins += Number(s.focus_minutes) || 0;
-      }
-    });
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions]);
-
-  const monthlyHonorStats = useMemo(() => {
-    const now = new Date();
-    const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-    const map: Record<string, { name: string; totalMins: number }> = {};
-    liveSessions.forEach(s => {
-      if (!s.started_at) return;
-      const d = new Date(s.started_at);
-      if (Number.isNaN(d.getTime())) return;
-      const mKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      if (mKey === currentMonthKey) {
-        const uid = s.student_id;
-        if (!map[uid]) {
-          map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0 };
-        }
-        map[uid].totalMins += Number(s.focus_minutes) || 0;
-      }
-    });
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions]);
-
-  const pinnedHonoreeName = useMemo(() => {
-    if (!pinnedDayHonoreeId) return "";
-    const fromMember = members.find(m => m.student_id === pinnedDayHonoreeId)?.student?.full_name;
-    if (fromMember) return fromMember;
-    const fromDaily = dailyHonorStats.find(([uid]) => uid === pinnedDayHonoreeId)?.[1]?.name;
-    return fromDaily || "بطل اليوم";
-  }, [pinnedDayHonoreeId, members, dailyHonorStats]);
-
-  async function pinDailyMedal(studentId: string) {
-    if (!studentId) return;
-    setHonoringStudentId(studentId);
-    try {
-      setPinnedDayHonoreeId(studentId);
-      const studentName =
-        members.find(m => m.student_id === studentId)?.student?.full_name ||
-        dailyHonorStats.find(([uid]) => uid === studentId)?.[1]?.name ||
-        "بطل اليوم";
-
-      if (supabase) {
-        await supabase.from("notifications").insert([{
-          user_id: studentId,
-          title: "🏅 وسام تكريم بطل اليوم من الدكتور!",
-          body: `مبروك يا ${studentName}، تم تثبيت وسام تكريم اليوم باسمك تقديراً لالتزامك وإنجازك اليوم (${currentStudyDayKey}).`
-        }]);
-      }
-      alert(`تم تثبيت وسام تكريم اليوم باسم ${studentName}!`);
-    } finally {
-      setHonoringStudentId(null);
-    }
-  }
     try {
       const res = await fetch("/api/doctor-ai", {
         method: "POST",
@@ -918,6 +822,7 @@ const getStudyDayKey = (dateInput: string | Date) => {
     await supabase.from("camp_memberships").update({ status }).eq("id", id);
     await refresh();
   }
+
   const isDoctor = profile?.role === "doctor";
   const activeMember = isDoctor || membership?.status === "active";
   const pending = membership?.status === "pending";
@@ -977,155 +882,21 @@ const getStudyDayKey = (dateInput: string | Date) => {
   const weeklyStats = useMemo(() => {
     const sevenDaysAgo = new Date();
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-    {tab === "competitions" && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-                    <section className="card" style={{ border: "2px solid #f59e0b", background: "#fffbeb" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
-                        <h2 style={{ margin: 0, color: "#92400e" }}>🏅 إنجاز اليوم وأوسمة التكريم (يتجدد كل يوم 5 الفجر)</h2>
-                        <span style={{ background: "#fef3c7", color: "#92400e", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>
-                          يوم المذاكرة: {currentStudyDayKey}
-                        </span>
-                      </div>
-                      <p className="muted" style={{ marginBottom: "12px" }}>
-                        يُحسب من الساعة 5:00 فجراً ويتجدد تلقائياً كل يوم الساعة 5:00 فجراً لتكريم أكثر بطل التزاماً اليوم.
-                      </p>
+    const map: Record<string, { name: string; totalMins: number }> = {};
+    liveSessions.forEach(s => {
+      if (s.started_at && new Date(s.started_at) >= sevenDaysAgo) {
+        const uid = s.student_id;
+        if (!map[uid]) map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0 };
+        map[uid].totalMins += (Number(s.focus_minutes) || 0);
+      }
+    });
+    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions]);
 
-                      {pinnedDayHonoreeId && (
-                        <div style={{ background: "#fef3c7", border: "1px solid #d97706", borderRadius: "12px", padding: "12px 16px", marginBottom: "14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                          <div>
-                            <b style={{ color: "#78350f" }}>🎖️ وسام تكريم اليوم المثبت من الدكتور: {pinnedHonoreeName}</b>
-                            <small style={{ display: "block", color: "#92400e" }}>تكريم رسمي ليوم المذاكرة {currentStudyDayKey}</small>
-                          </div>
-                          {isDoctor && (
-                            <button type="button" className="soft small" onClick={() => setPinnedDayHonoreeId("")}>
-                              إلغاء التثبيت
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {isDoctor && (
-                        <div style={{ background: "#ffffff", border: "1px solid #fde68a", borderRadius: "12px", padding: "14px", marginBottom: "14px" }}>
-                          <b style={{ display: "block", color: "#92400e", marginBottom: "8px", fontSize: "0.92rem" }}>
-                            تثبيت وسام تكريم اليوم لطالب معين:
-                          </b>
-                          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
-                            <select
-                              value={pinnedDayHonoreeId}
-                              onChange={e => setPinnedDayHonoreeId(e.target.value)}
-                              style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", minWidth: "220px", background: "#fff" }}
-                            >
-                              <option value="">-- اختر الطالب المكرّم اليوم --</option>
-                              {members.filter(m => m.status === "active").map(m => (
-                                <option key={m.student_id} value={m.student_id}>
-                                  {m.student?.full_name || m.student_id}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              className="primary small"
-                              disabled={!pinnedDayHonoreeId || honoringStudentId === pinnedDayHonoreeId}
-                              onClick={() => pinDailyMedal(pinnedDayHonoreeId)}
-                            >
-                              {honoringStudentId ? "جارٍ التثبيت..." : "تثبيت وسام تكريم اليوم لهذا الطالب"}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {dailyHonorStats.length === 0 ? (
-                        <Empty>لم يسجل أحد دقائق مذاكرة في يوم المذاكرة الحالي بعد — ابدأوا من 5 الفجر وكونوا أول الأبطال!</Empty>
-                      ) : (
-                        dailyHonorStats.map(([uid, info], idx) => {
-                          const isPinned = pinnedDayHonoreeId === uid;
-                          return (
-                            <div
-                              className="listrow"
-                              key={uid}
-                              style={{
-                                background: isPinned ? "#fde68a" : idx === 0 ? "#fef3c7" : "#ffffff",
-                                borderRadius: "10px",
-                                padding: "10px 14px",
-                                marginBottom: "8px",
-                                alignItems: "center",
-                                gap: "10px",
-                                flexWrap: "wrap"
-                              }}
-                            >
-                              <div>
-                                <b>
-                                  {isPinned ? "🎖️ وسام الدكتور المثبت: " : idx === 0 ? "🥇 بطل اليوم: " : idx === 1 ? "🥈 المركز الثاني: " : idx === 2 ? "🥉 المركز الثالث: " : "⭐ بطل ملتزم: "}
-                                  {info.name}
-                                </b>
-                                <small style={{ display: "block", color: "#64748b" }}>آخر مادة: {info.lastSubject}</small>
-                              </div>
-                              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                                <span className="points">{info.totalMins} دقيقة</span>
-                                {isDoctor && (
-                                  <button
-                                    type="button"
-                                    className="primary small"
-                                    disabled={honoringStudentId === uid}
-                                    onClick={() => pinDailyMedal(uid)}
-                                  >
-                                    {honoringStudentId === uid ? "جارٍ..." : "تثبيت وسام اليوم"}
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </section>
-
-                    <div className="grid2">
-                      <section className="card" style={{ borderRight: "4px solid #0284c7" }}>
-                        <h2>📅 إنجاز الأسبوع (لوحده)</h2>
-                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي دقائق التركيز خلال آخر 7 أيام.</p>
-                        {weeklyHonorStats.length === 0 ? (
-                          <Empty>لا توجد إنجازات أسبوعية مسجلة بعد.</Empty>
-                        ) : (
-                          weeklyHonorStats.map(([uid, info], idx) => (
-                            <div className="listrow" key={uid}>
-                              <div><b>{idx === 0 ? "🏆 بطل الأسبوع: " : "متميز: "} {info.name}</b></div>
-                              <span className="points">{info.totalMins} دقيقة</span>
-                            </div>
-                          ))
-                        )}
-                      </section>
-
-                      <section className="card" style={{ borderRight: "4px solid #10b981" }}>
-                        <h2>🗓️ إنجاز الشهر (لوحده)</h2>
-                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي دقائق التركيز خلال الشهر الحالي.</p>
-                        {monthlyHonorStats.length === 0 ? (
-                          <Empty>لا توجد إنجازات شهرية مسجلة بعد.</Empty>
-                        ) : (
-                          monthlyHonorStats.map(([uid, info], idx) => (
-                            <div className="listrow" key={uid}>
-                              <div><b>{idx === 0 ? "👑 بطل الشهر: " : "مثابر: "} {info.name}</b></div>
-                              <span className="points">{info.totalMins} دقيقة</span>
-                            </div>
-                          ))
-                        )}
-                      </section>
-                    </div>
-
-                    <section className="card">
-                      <h2>🌟 لوحة الشرف العامة (إجمالي النقاط)</h2>
-                      {leaderboard.length === 0 ? (
-                        <Empty>لا توجد نقاط مسجلة بعد.</Empty>
-                      ) : (
-                        leaderboard.map((l, idx) => (
-                          <div className="listrow" key={l.student_id}>
-                            <div><b>{idx === 0 ? "الأول: " : "متنافس: "} {l.student_name}</b></div>
-                            <span className="points">{l.total_points} نقطة</span>
-                          </div>
-                        ))
-                      )}
-                    </section>
-                  </div>
-                )}
+  const smartAnalytics = useMemo(() => {
+    return members.filter(m => m.status === "active").map(m => {
+      const studentId = m.student_id;
+      const studentName = m.student?.full_name || "طالب";
       const approvedCount = submissions.filter(s => s.student_id === studentId && s.status === "approved").length;
       const studentPoints = leaderboard.find(l => l.student_id === studentId)?.total_points || 0;
       const activeSession = liveSessions.find(s => s.student_id === studentId);
@@ -1163,6 +934,123 @@ const getStudyDayKey = (dateInput: string | Date) => {
       return { subject: sub, ...data, percent };
     });
   }, [tasks, submissions, session]);
+
+  const getStudyDayKey = (dateInput: string | Date) => {
+    const d = new Date(dateInput);
+    if (Number.isNaN(d.getTime())) return today();
+    const shifted = new Date(d.getTime() - 5 * 60 * 60 * 1000);
+    return shifted.toISOString().slice(0, 10);
+  };
+
+  const currentStudyDayKey = useMemo(() => {
+    const nowShifted = new Date(Date.now() - 5 * 60 * 60 * 1000);
+    return nowShifted.toISOString().slice(0, 10);
+  }, [liveSessions, tab]);
+
+  useEffect(() => {
+    const saved = localStorage.getItem("qemma_pinned_day_honoree");
+    if (!saved) return;
+    try {
+      const parsed = JSON.parse(saved) as { dayKey?: string; studentId?: string };
+      if (parsed?.dayKey === currentStudyDayKey && parsed?.studentId) {
+        setPinnedDayHonoreeId(parsed.studentId);
+      } else {
+        localStorage.removeItem("qemma_pinned_day_honoree");
+      }
+    } catch (_e) {}
+  }, [currentStudyDayKey]);
+
+  const dailyHonorStats = useMemo(() => {
+    const map: Record<string, { name: string; totalMins: number; lastSubject: string }> = {};
+    liveSessions.forEach(s => {
+      if (!s.started_at) return;
+      if (getStudyDayKey(s.started_at) === currentStudyDayKey) {
+        const uid = s.student_id;
+        if (!map[uid]) {
+          map[uid] = {
+            name: s.student?.full_name || "طالب",
+            totalMins: 0,
+            lastSubject: s.subject || "عام"
+          };
+        }
+        map[uid].totalMins += Number(s.focus_minutes) || 0;
+        if (s.subject) map[uid].lastSubject = s.subject;
+      }
+    });
+    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions, currentStudyDayKey]);
+
+  const weeklyHonorStats = useMemo(() => {
+    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const map: Record<string, { name: string; totalMins: number }> = {};
+    liveSessions.forEach(s => {
+      if (!s.started_at) return;
+      const tMs = new Date(s.started_at).getTime();
+      if (!Number.isNaN(tMs) && tMs >= sevenDaysAgoMs) {
+        const uid = s.student_id;
+        if (!map[uid]) {
+          map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0 };
+        }
+        map[uid].totalMins += Number(s.focus_minutes) || 0;
+      }
+    });
+    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions]);
+
+  const monthlyHonorStats = useMemo(() => {
+    const now = new Date();
+    const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const map: Record<string, { name: string; totalMins: number }> = {};
+    liveSessions.forEach(s => {
+      if (!s.started_at) return;
+      const d = new Date(s.started_at);
+      if (Number.isNaN(d.getTime())) return;
+      const mKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      if (mKey === currentMonthKey) {
+        const uid = s.student_id;
+        if (!map[uid]) {
+          map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0 };
+        }
+        map[uid].totalMins += Number(s.focus_minutes) || 0;
+      }
+    });
+    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions]);
+
+  const pinnedHonoreeName = useMemo(() => {
+    if (!pinnedDayHonoreeId) return "";
+    const fromMember = members.find(m => m.student_id === pinnedDayHonoreeId)?.student?.full_name;
+    if (fromMember) return fromMember;
+    const fromDaily = dailyHonorStats.find(([uid]) => uid === pinnedDayHonoreeId)?.[1]?.name;
+    return fromDaily || "بطل اليوم";
+  }, [pinnedDayHonoreeId, members, dailyHonorStats]);
+
+  async function pinDailyMedal(studentId: string) {
+    if (!studentId) return;
+    setHonoringStudentId(studentId);
+    try {
+      setPinnedDayHonoreeId(studentId);
+      localStorage.setItem(
+        "qemma_pinned_day_honoree",
+        JSON.stringify({ dayKey: currentStudyDayKey, studentId })
+      );
+      const studentName =
+        members.find(m => m.student_id === studentId)?.student?.full_name ||
+        dailyHonorStats.find(([uid]) => uid === studentId)?.[1]?.name ||
+        "بطل اليوم";
+
+      if (supabase) {
+        await supabase.from("notifications").insert([{
+          user_id: studentId,
+          title: "🏅 وسام تكريم بطل اليوم من الدكتور!",
+          body: `مبروك يا ${studentName}، تم تثبيت وسام تكريم اليوم باسمك تقديراً لالتزامك وإنجازك اليوم (${currentStudyDayKey}).`
+        }]);
+      }
+      alert(`تم تثبيت وسام تكريم اليوم باسم ${studentName}!`);
+    } finally {
+      setHonoringStudentId(null);
+    }
+  }
 
   return (
     <main className="appShell">
@@ -1709,8 +1597,7 @@ const getStudyDayKey = (dateInput: string | Date) => {
                       </div>
                     </div>
 
-                    <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "22px", borderRadius
-                                 : "16px" }}>
+                    <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "22px", borderRadius: "16px" }}>
                       <h3 style={{ color: "#38bdf8", marginTop: 0, marginBottom: "18px" }}>مؤشرات التقدم والرسوم البيانية للمواد:</h3>
                       <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
                         <div>
@@ -2006,18 +1893,159 @@ const getStudyDayKey = (dateInput: string | Date) => {
                 )}
 
                 {tab === "competitions" && (
-                  <div className="grid2">
-                    <section className="card">
-                      <h2>لوحة الشرف العامة (إجمالي النقاط)</h2>
-                      {leaderboard.length === 0 ? <Empty>لا توجد نقاط مسجلة بعد.</Empty> : leaderboard.map((l, idx) => (
-                        <div className="listrow" key={l.student_id}>
-                          <div><b>{idx === 0 ? "الأول: " : "متنافس: "} {l.student_name}</b></div>
-                          <span className="points">{l.total_points} نقطة</span>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+                    <section className="card" style={{ border: "2px solid #f59e0b", background: "#fffbeb" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+                        <h2 style={{ margin: 0, color: "#92400e" }}>🏅 إنجاز اليوم وأوسمة التكريم (يتجدد كل يوم 5 الفجر)</h2>
+                        <span style={{ background: "#fef3c7", color: "#92400e", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>
+                          يوم المذاكرة: {currentStudyDayKey}
+                        </span>
+                      </div>
+                      <p className="muted" style={{ marginBottom: "12px" }}>
+                        يُحسب من الساعة 5:00 فجراً ويتجدد تلقائياً كل يوم الساعة 5:00 فجراً لتكريم أكثر بطل التزاماً اليوم.
+                      </p>
+
+                      {pinnedDayHonoreeId && (
+                        <div style={{ background: "#fef3c7", border: "1px solid #d97706", borderRadius: "12px", padding: "12px 16px", marginBottom: "14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                          <div>
+                            <b style={{ color: "#78350f" }}>🎖️ وسام تكريم اليوم المثبت من الدكتور: {pinnedHonoreeName}</b>
+                            <small style={{ display: "block", color: "#92400e" }}>تكريم رسمي ليوم المذاكرة {currentStudyDayKey}</small>
+                          </div>
+                          {isDoctor && (
+                            <button
+                              type="button"
+                              className="soft small"
+                              onClick={() => {
+                                setPinnedDayHonoreeId("");
+                                localStorage.removeItem("qemma_pinned_day_honoree");
+                              }}
+                            >
+                              إلغاء التثبيت
+                            </button>
+                          )}
                         </div>
-                      ))}
+                      )}
+
+                      {isDoctor && (
+                        <div style={{ background: "#ffffff", border: "1px solid #fde68a", borderRadius: "12px", padding: "14px", marginBottom: "14px" }}>
+                          <b style={{ display: "block", color: "#92400e", marginBottom: "8px", fontSize: "0.92rem" }}>
+                            تثبيت وسام تكريم اليوم لطالب معين:
+                          </b>
+                          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+                            <select
+                              value={pinnedDayHonoreeId}
+                              onChange={e => setPinnedDayHonoreeId(e.target.value)}
+                              style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", minWidth: "220px", background: "#fff" }}
+                            >
+                              <option value="">-- اختر الطالب المكرّم اليوم --</option>
+                              {members.filter(m => m.status === "active").map(m => (
+                                <option key={m.student_id} value={m.student_id}>
+                                  {m.student?.full_name || m.student_id}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="primary small"
+                              disabled={!pinnedDayHonoreeId || honoringStudentId === pinnedDayHonoreeId}
+                              onClick={() => pinDailyMedal(pinnedDayHonoreeId)}
+                            >
+                              {honoringStudentId ? "جارٍ التثبيت..." : "تثبيت وسام تكريم اليوم لهذا الطالب"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {dailyHonorStats.length === 0 ? (
+                        <Empty>لم يسجل أحد دقائق مذاكرة في يوم المذاكرة الحالي بعد — ابدأوا من 5 الفجر وكونوا أول الأبطال!</Empty>
+                      ) : (
+                        dailyHonorStats.map(([uid, info], idx) => {
+                          const isPinned = pinnedDayHonoreeId === uid;
+                          return (
+                            <div
+                              className="listrow"
+                              key={uid}
+                              style={{
+                                background: isPinned ? "#fde68a" : idx === 0 ? "#fef3c7" : "#ffffff",
+                                borderRadius: "10px",
+                                padding: "10px 14px",
+                                marginBottom: "8px",
+                                alignItems: "center",
+                                gap: "10px",
+                                flexWrap: "wrap"
+                              }}
+                            >
+                              <div>
+                                <b>
+                                  {isPinned ? "🎖️ وسام الدكتور المثبت: " : idx === 0 ? "🥇 بطل اليوم: " : idx === 1 ? "🥈 المركز الثاني: " : idx === 2 ? "🥉 المركز الثالث: " : "⭐ بطل ملتزم: "}
+                                  {info.name}
+                                </b>
+                                <small style={{ display: "block", color: "#64748b" }}>آخر مادة: {info.lastSubject}</small>
+                              </div>
+                              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                                <span className="points">{info.totalMins} دقيقة</span>
+                                {isDoctor && (
+                                  <button
+                                    type="button"
+                                    className="primary small"
+                                    disabled={honoringStudentId === uid}
+                                    onClick={() => pinDailyMedal(uid)}
+                                  >
+                                    {honoringStudentId === uid ? "جارٍ..." : "تثبيت وسام اليوم"}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
                     </section>
 
-                    {sectionCard("أبطال الأسبوع (أعلى ساعات تركيز)", weeklyStats)}
+                    <div className="grid2">
+                      <section className="card" style={{ borderRight: "4px solid #0284c7" }}>
+                        <h2>📅 إنجاز الأسبوع (لوحده)</h2>
+                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي دقائق التركيز خلال آخر 7 أيام.</p>
+                        {weeklyHonorStats.length === 0 ? (
+                          <Empty>لا توجد إنجازات أسبوعية مسجلة بعد.</Empty>
+                        ) : (
+                          weeklyHonorStats.map(([uid, info], idx) => (
+                            <div className="listrow" key={uid}>
+                              <div><b>{idx === 0 ? "🏆 بطل الأسبوع: " : "متميز: "} {info.name}</b></div>
+                              <span className="points">{info.totalMins} دقيقة</span>
+                            </div>
+                          ))
+                        )}
+                      </section>
+
+                      <section className="card" style={{ borderRight: "4px solid #10b981" }}>
+                        <h2>🗓️ إنجاز الشهر (لوحده)</h2>
+                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي دقائق التركيز خلال الشهر الحالي.</p>
+                        {monthlyHonorStats.length === 0 ? (
+                          <Empty>لا توجد إنجازات شهرية مسجلة بعد.</Empty>
+                        ) : (
+                          monthlyHonorStats.map(([uid, info], idx) => (
+                            <div className="listrow" key={uid}>
+                              <div><b>{idx === 0 ? "👑 بطل الشهر: " : "مثابر: "} {info.name}</b></div>
+                              <span className="points">{info.totalMins} دقيقة</span>
+                            </div>
+                          ))
+                        )}
+                      </section>
+                    </div>
+
+                    <section className="card">
+                      <h2>🌟 لوحة الشرف العامة (إجمالي النقاط)</h2>
+                      {leaderboard.length === 0 ? (
+                        <Empty>لا توجد نقاط مسجلة بعد.</Empty>
+                      ) : (
+                        leaderboard.map((l, idx) => (
+                          <div className="listrow" key={l.student_id}>
+                            <div><b>{idx === 0 ? "الأول: " : "متنافس: "} {l.student_name}</b></div>
+                            <span className="points">{l.total_points} نقطة</span>
+                          </div>
+                        ))
+                      )}
+                    </section>
                   </div>
                 )}
 
@@ -2197,20 +2225,6 @@ const getStudyDayKey = (dateInput: string | Date) => {
 
 function Stat({ label, value }: { label: string, value: any }) {
   return (<div className="statCard card"><small>{label}</small><div className="statVal">{value}</div></div>);
-}
-
-function sectionCard(title: string, statsList: [string, any][]) {
-  return (
-    <section className="card">
-      <h2>{title}</h2>
-      {statsList.length === 0 ? <Empty>ابدأ جلساتك هذا الأسبوع لتتصدر القائمة!</Empty> : statsList.map(([uid, info], idx) => (
-        <div className="listrow" key={uid}>
-          <div><b>{idx === 0 ? "البطل: " : "متميز: "} {info.name}</b></div>
-          <span className="points">{info.totalMins} دقيقة</span>
-        </div>
-      ))}
-    </section>
-  );
 }
 
 function Notice({ children }: { children: ReactNode }) { return <div className="notice">{children}</div>; }
