@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
 
-const GROQ_MODELS = [
-  "llama-3.3-70b-versatile",
-  "llama-3.1-8b-instant",
-];
+const GROQ_MODELS = ["llama-3.3-70b-versatile"];
 
 async function callGroqModel(
   model: string,
