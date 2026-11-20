@@ -528,7 +528,7 @@ export default function Home() {
 
       await supabase.from("notifications").insert([{
         user_id: docTargetStudentId,
-        title: docAiAction === "weekly_schedule" ? "تم اعتماد جدولك الأسبوعي الجديد!" : "وصلتك تقرير يومي جديد
+        title: docAiAction === "weekly_schedule" ? "تم اعتماد جدولك الأسبوعي الجديد!" : "وصلتك تقرير يومي جديد من الدكتور!", 
           const isDoctor = profile?.role === "doctor";
   const activeMember = isDoctor || membership?.status === "active";
   const pending = membership?.status === "pending";
