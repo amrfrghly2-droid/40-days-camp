@@ -386,7 +386,6 @@ export default function Home() {
       setStudentAiLoading(false);
     }
   }
-
   async function submitWeeklyScheduleRequest(e: FormEvent) {
     e.preventDefault();
     if (!supabase || !camp || !session) return;
@@ -736,6 +735,7 @@ export default function Home() {
 
     return Array.from(activeMap.values());
   }, [liveSessions, activeTimerTaskId, tasks, session, profile, taskSeconds]);
+
   const todayStats = useMemo(() => {
     const todayStr = today();
     const map: Record<string, { name: string; totalMins: number; lastSubject: string }> = {};
@@ -1321,7 +1321,6 @@ export default function Home() {
                     )}
                   </section>
                 )}
-
                 {tab === "analytics_dashboard" && !isDoctor && (
                   <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "26px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
@@ -1396,4 +1395,378 @@ export default function Home() {
                             {replyingToStudentId === note.id ? (
                               <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", background: "#fff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
                                 <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>اكتب ردك للطالب (سيصله في الإشعارات):</label>
-                                <textarea value={replyText} onChange={e => setReplyText(e.target.value)} placeholder="اكتب الرد هنا..." style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                                <textarea value={replyText} onChange={e => setReplyText(e.target.value)} placeholder="اكتب الرد هنا..." style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1" }} />
+                                <div style={{ display: "flex", gap: "8px" }}>
+                                  <button className="primary small" onClick={() => sendReplyToStudent(note.student_id, note.student?.full_name || "الطالب")}>إرسال الرد الفوري</button>
+                                  <button className="soft small" onClick={() => setReplyingToStudentId(null)}>إلغاء</button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button className="soft small" onClick={() => { setReplyingToStudentId(note.id); setReplyText(""); }}>
+                                الرد على هذه الرسالة
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "backlog_plan" && !isDoctor && (
+                  <section className="card">
+                    <h2>حاسبة التراكمات وخطة الإنقاذ الذكية</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>عندك دروس متراكمة ومحتار تخلصها إزاي؟ اكتب اسم المادة وعدد الدروس والأيام المتاحة، والنظام هيقسمها لك فوراً من غير توتر!</p>
+                    <form className="form" onSubmit={calculateBacklog} style={{ background: "#faf9f5", padding: "16px", borderRadius: "12px", marginBottom: "18px" }}>
+                      <label>اسم المادة<input value={backlogSubject} onChange={e => setBacklogSubject(e.target.value)} required placeholder="مثال: الفيزياء / الكيمياء العضوية / الفقه" /></label>
+                      <label>عدد الدروس أو المحاضرات المتراكمة<input type="number" min="1" value={backlogLessons} onChange={e => setBacklogLessons(e.target.value)} required placeholder="مثال: 12" /></label>
+                      <label>عدد الأيام اللي عايز تخلصهم فيها<input type="number" min="1" value={backlogDays} onChange={e => setBacklogDays(e.target.value)} required placeholder="مثال: 6" /></label>
+                      <button className="primary" style={{ marginTop: "8px" }}>احسب خطة الإنقاذ</button>
+                    </form>
+
+                    {backlogPlan && (
+                      <div style={{ background: "#ecfdf5", border: "1px solid #10b981", padding: "18px", borderRadius: "14px" }}>
+                        <h3 style={{ color: "#065f46", margin: "0 0 8px 0" }}>خطتك المقترحة لإنهاء {backlogPlan.subject}:</h3>
+                        <p style={{ margin: 0, fontSize: "0.95rem", color: "#047857", lineHeight: "1.8" }}>
+                          عشان تخلص <b>{backlogPlan.lessons} دروس</b> في خلال <b>{backlogPlan.days} أيام</b>، كل اللي مطلوب منك تذاكر <b>{backlogPlan.daily} {backlogPlan.daily === 1 ? "درس واحد" : "دروس"} يومياً</b> فقط! ابدأ دلوقتي وضعهم في جدول مهامك اليومية.
+                        </p>
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "tasks" && !isDoctor && (
+                  <section className="card">
+                    <h2>جدول المهام ومؤقت المذاكرة (بلا حدود)</h2>
+                    <form className="form inlineForm" onSubmit={createMyTask} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
+                      <h3>أضف مهمة جديدة</h3>
+                      <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: مذاكرة 3 فصول فيزياء وباب جولوجيا" /></label>
+                      <label>المادة
+                        <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}>
+                          {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                        </select>
+                      </label>
+                      <button className="primary" style={{ marginTop: "10px" }}>إضافة المهمة لقائمتي</button>
+                    </form>
+
+                    {tasks.filter(t => t.student_id === session.user.id || !t.student_id).length === 0 ? (
+                      <Empty>لم تضف أي مهام بعد.</Empty>
+                    ) : (
+                      tasks.filter(t => t.student_id === session.user.id || !t.student_id).map(t => {
+                        const sub = mySub(t.id);
+                        const isRunning = activeTimerTaskId === t.id;
+                        return (
+                          <div className="task" key={t.id} style={{ background: isRunning ? "#f0fdf4" : "transparent", padding: "12px", borderRadius: "8px" }}>
+                            <div className="taskTop">
+                              <div>
+                                <b>{t.title}</b>
+                                <small>{t.subject || "عام"} · الوقت المسجل: <b>{t.time_spent || 0} دقيقة</b></small>
+                              </div>
+                              <span className="points">{t.points} نقطة</span>
+                            </div>
+                            <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" }}>
+                              {isRunning ? (
+                                <button className="danger small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
+                                  إيقاف وحفظ الوقت ({Math.floor(taskSeconds / 60)}د {taskSeconds % 60}ث)
+                                </button>
+                              ) : (
+                                <button className="soft small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
+                                  تشغيل المؤقت للمهمة
+                                </button>
+                              )}
+                              {sub && <span className={"status " + sub.status}>{sub.status === "approved" ? "معتمدة" : "قيد المراجعة"}</span>}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </section>
+                )}
+
+                {tab === "submission" && !isDoctor && (
+                  <section className="card">
+                    <h2>إثبات الإنجاز وإرساله للدكتور</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>اختر المهمة التي أتممتها واضغط على إرسال للدكتور لمراجعتها واعتماد نقاطك:</p>
+                    {tasks.filter(t => t.student_id === session.user.id || !t.student_id).map(t => {
+                      const sub = mySub(t.id);
+                      return (
+                        <div className="task" key={t.id}>
+                          <div className="taskTop">
+                            <div><b>{t.title}</b><small>{t.subject}</small></div>
+                            <span className="points">{t.points} نقطة</span>
+                          </div>
+                          <div style={{ marginTop: "10px" }}>
+                            {sub ? (
+                              <span className={"status " + sub.status}>{sub.status === "approved" ? "معتمدة" : "قيد المراجعة"}</span>
+                            ) : (
+                              <button className="primary small" onClick={() => submitTask(t.id)}>تم إنجازها (أرسل للدكتور)</button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </section>
+                )}
+
+                {tab === "live_room" && (
+                  <>
+                    {!isDoctor && (
+                      <section className="card" style={{ background: pomoMode === "focus" ? "#101b36" : "#065f46", color: "#fff", textAlign: "center" }}>
+                        <h3 style={{ color: "#d9b66c", marginBottom: "6px" }}>
+                          {pomoMode === "focus" ? "ساعة التركيز المستمر (60 دقيقة)" : "وقت الاستراحة والأذكار (10 دقائق)"}
+                        </h3>
+                        <div style={{ fontSize: "2.8rem", fontWeight: "900", margin: "10px 0", letterSpacing: "2px" }}>
+                          {String(Math.floor(pomoSeconds / 60)).padStart(2, "0")}:{String(pomoSeconds % 60).padStart(2, "0")}
+                        </div>
+                        <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
+                          <button className="primary" style={{ background: "#d9b66c", color: "#101b36" }} onClick={() => setPomoRunning(!pomoRunning)}>
+                            {pomoRunning ? "إيقاف مؤقت" : "ابدأ الساعة"}
+                          </button>
+                          <button className="soft" onClick={() => { setPomoRunning(false); setPomoMode("focus"); setPomoSeconds(60 * 60); }}>
+                            إعادة ضبط (ساعة)
+                          </button>
+                          <button className="soft" onClick={() => { setPomoRunning(false); setPomoMode("break"); setPomoSeconds(10 * 60); }}>
+                            استراحة (10د)
+                          </button>
+                        </div>
+                      </section>
+                    )}
+
+                    <section className="card" style={{ border: "2px solid #10b981" }}>
+                      <h2>من يذاكرون الآن في هذه اللحظة (الحالة النشطة)</h2>
+                      <p className="muted" style={{ marginBottom: "15px" }}>هنا يظهر الطلاب الذين يشغلون مؤقت المذاكرة حالياً:</p>
+                      {currentlyStudying.length === 0 ? (
+                        <Empty>لا توجد جلسات مذاكرة نشطة حالياً. شغل مؤقت إحدى مهامك لتدخل قائمة النشطين الآن!</Empty>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {currentlyStudying.map((st, i) => (
+                            <div key={st.id || i} style={{ background: "#f0fdf4", border: "1px solid #10b981", padding: "12px 16px", borderRadius: "10px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                              <div>
+                                <b style={{ color: "#065f46" }}>{st.name} (يذاكر الآن)</b>
+                                <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: "3px" }}>المادة: <b>{st.subject}</b> — المهمة: {st.taskTitle}</div>
+                              </div>
+                              <span style={{ background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
+                                مركز منذ {st.elapsedMins} دقيقة
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+
+                    <section className="card">
+                      <h2>سجل إنجازات وجلسات اليوم</h2>
+                      <p className="muted" style={{ marginBottom: "15px" }}>إجمالي دقائق التركيز والدراسة التي أنجزها أبطال المنصة اليوم:</p>
+                      {todayStats.length === 0 ? (
+                        <Empty>مفيش حد سجل جلسات مذاكرة النهارده لسه.</Empty>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {todayStats.map(([uid, info], idx) => (
+                            <div className="listrow" key={uid} style={{ alignItems: "center" }}>
+                              <div>
+                                <b>{idx === 0 ? "الأول: " : "نشط: "} {info.name}</b>
+                                <small>آخر نشاط: {info.lastSubject}</small>
+                              </div>
+                              <span className="points">{info.totalMins} دقيقة تركيز</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </>
+                )}
+
+                {tab === "discussions" && (
+                  <section className="card">
+                    <h2>منتدى وجروب المناقشات وتبادل الخبرات</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>مكان مخصص لطرح الأسئلة، الأفكار، ومناقشة مسائل المواد الدراسية مع الدكتور والزملاء.</p>
+                    <form className="form" onSubmit={addDiscussion} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
+                      <h3>طرح موضوع أو سؤال جديد للمناقشة</h3>
+                      <label>عنوان الموضوع أو السؤال<input value={newDiscTitle} onChange={e => setNewDiscTitle(e.target.value)} required placeholder="مثال: استفسار في مسألة كيمياء أو شرح فقه" /></label>
+                      <label>التفاصيل<textarea value={newDiscBody} onChange={e => setNewDiscBody(e.target.value)} placeholder="اكتب تفاصيل سؤالك أو موضوعك هنا ليراه الزملاء والدكتور..." /></label>
+                      <button className="primary small" style={{ marginTop: "5px" }}>نشر في جروب المناقشة</button>
+                    </form>
+
+                    {discussions.length === 0 ? (
+                      <Empty>لا توجد مناقشات نشطة حالياً. ابدأ بطرح أول سؤال أو فكرة!</Empty>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        {discussions.map(d => (
+                          <div key={d.id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "14px", borderRadius: "12px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px" }}>
+                              <b style={{ color: "#101b36" }}>{d.title}</b>
+                              <small style={{ color: "#64748b" }}>{d.student?.full_name || "مشارِك"}</small>
+                            </div>
+                            <p style={{ margin: "5px 0 0", fontSize: "0.9rem", color: "#334155" }}>{d.body}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "reports" && !isDoctor && (
+                  <section className="card">
+                    <h2>تقارير الأداء وإنجازاتك</h2>
+                    {studentReports.length === 0 ? (
+                      <Empty>لا توجد تقارير مسجلة بعد. تواصل مع الدكتور للمزيد من التوجيهات.</Empty>
+                    ) : (
+                      studentReports.map((r, i) => (
+                        <div key={i} className="task">
+                          <b>{r.report_title || "تقرير أداء"}</b>
+                          <p style={{ whiteSpace: "pre-wrap", lineHeight: "1.8" }}>{r.report_body}</p>
+                        </div>
+                      ))
+                    )}
+                  </section>
+                )}
+
+                {tab === "doctor_chat" && !isDoctor && (
+                  <section className="card">
+                    <h2>تواصل مع الدكتور / اسأل الدكتور</h2>
+                    <p className="muted" style={{ marginBottom: "15px" }}>أسئلتك واستفساراتك هنا خاصة وترسل بشكل مباشر إلى الدكتور ليطلع عليها ويرد عليك.</p>
+                    <form className="form" onSubmit={sendDoctorMessage} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
+                      <h3>إرسال رسالة أو استفسار خاص للدكتور</h3>
+                      <label>عنوان الرسالة أو السؤال<input value={doctorMsgTitle} onChange={e => setDoctorMsgTitle(e.target.value)} required placeholder="مثال: استفسار بخصوص جدول المذاكرة اليوم" /></label>
+                      <label>تفاصيل الرسالة<textarea value={doctorMsgBody} onChange={e => setDoctorMsgBody(e.target.value)} placeholder="اكتب سؤالك أو استفسارك هنا وسيطلع عليه الدكتور..." /></label>
+                      <button className="primary small" style={{ marginTop: "5px" }}>إرسال للدكتور</button>
+                    </form>
+                  </section>
+                )}
+
+                {tab === "competitions" && (
+                  <div className="grid2">
+                    <section className="card">
+                      <h2>لوحة الشرف العامة (إجمالي النقاط)</h2>
+                      {leaderboard.length === 0 ? <Empty>لا توجد نقاط مسجلة بعد.</Empty> : leaderboard.map((l, idx) => (
+                        <div className="listrow" key={l.student_id}>
+                          <div><b>{idx === 0 ? "الأول: " : "متنافس: "} {l.student_name}</b></div>
+                          <span className="points">{l.total_points} نقطة</span>
+                        </div>
+                      ))}
+                    </section>
+
+                    {sectionCard("أبطال الأسبوع (أعلى ساعات تركيز)", weeklyStats)}
+                  </div>
+                )}
+
+                {tab === "notifications" && !isDoctor && (
+                  <section className="card">
+                    <h2>الإشعارات ورسائل التشجيع وردود الدكتور</h2>
+                    {notifications.length === 0 ? <Empty>لا توجد إشعارات جديدة.</Empty> : notifications.map(n => (
+                      <div key={n.id} className="task"><b>{n.title || "تنبيه"}</b><p>{n.body}</p></div>
+                    ))}
+                  </section>
+                )}
+
+                {tab === "profile" && !isDoctor && (
+                  <section className="card">
+                    <h2>ملفي الشخصي</h2>
+                    <p><b>الاسم:</b> {profile.full_name}</p>
+                    <p><b>المستوى الحالي:</b> {levelInfo.title}</p>
+                    <p><b>إجمالي النقاط:</b> {totalPoints} نقطة</p>
+                  </section>
+                )}
+
+                {tab === "ibadah" && !isDoctor && (
+                  <section className="card">
+                    <h2>جدول العبادات اليومي والأذكار (+10 نقاط لكل عبادة)</h2>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {[
+                        { key: "fajr", label: "صلاة الفجر في وقتها" },
+                        { key: "dhuhr", label: "صلاة الظهر" },
+                        { key: "asr", label: "صلاة العصر" },
+                        { key: "maghrib", label: "صلاة المغرب" },
+                        { key: "isha", label: "صلاة العشاء" },
+                        { key: "azkarSabah", label: "أذكار الصباح" },
+                        { key: "azkarMasaa", label: "أذكار المساء" },
+                        { key: "quran", label: "ورد القرآن اليومي" }
+                      ].map(item => {
+                        const done = (ibadah as any)[item.key];
+                        return (
+                          <div key={item.key} onClick={() => toggleIbadahKey(item.key as any)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#101b36", padding: "14px 16px", borderRadius: "10px", cursor: "pointer", border: done ? "1px solid #10b981" : "1px solid #334155" }}>
+                            <span style={done ? { textDecoration: "line-through", color: "#94a3b8" } : { fontWeight: "bold", color: "#ffffff" }}>{item.label}</span>
+                            <input type="checkbox" checked={done} onChange={() => toggleIbadahKey(item.key as any)} style={{ width: "20px", height: "20px", accentColor: "#10b981", cursor: "pointer" }} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {tab === "requests" && isDoctor && (
+                  <section className="card">
+                    <h2>طلبات الانضمام للمنصة</h2>
+                    {members.filter(m => m.status === "pending").length === 0 ? <Empty>لا توجد طلبات معلقة حالياً.</Empty> : members.filter(m => m.status === "pending").map(m => (
+                      <div className="listrow" key={m.id}>
+                        <div><b>{m.student?.full_name}</b></div>
+                        <div className="actions">
+                          <button className="primary small" onClick={() => reviewMember(m.id, "active")}>قبول</button>
+                          <button className="danger small" onClick={() => reviewMember(m.id, "rejected")}>رفض</button>
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {tab === "reviews" && isDoctor && (
+                  <section className="card">
+                    <h2>مراجعة إنجازات الطلاب</h2>
+                    {submissions.filter(s => s.status === "submitted").length === 0 ? <Empty>لا توجد إنجازات تنتظر المراجعة.</Empty> : submissions.filter(s => s.status === "submitted").map(s => (
+                      <div className="listrow" key={s.id}>
+                        <div><b>{s.student?.full_name} — {s.task?.title}</b></div>
+                        <div className="actions">
+                          <button className="primary small" onClick={() => reviewSubmission(s.id, "approved")}>اعتماد</button>
+                          <button className="danger small" onClick={() => reviewSubmission(s.id, "rejected")}>رفض</button>
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {tab === "announcements" && (
+                  <section className="card">
+                    <h2>الإعلانات والتوجيهات الرسمية</h2>
+                    {announcements.map(a => (
+                      <div className="task" key={a.id}><b>{a.title}</b><p>{a.body}</p></div>
+                    ))}
+                  </section>
+                )}
+              </>
+            )}
+          </section>
+        </>
+      )}
+    </main>
+  );
+}
+
+function Stat({ label, value }: { label: string, value: any }) {
+  return (<div className="statCard card"><small>{label}</small><div className="statVal">{value}</div></div>);
+}
+
+function sectionCard(title: string, statsList: [string, any][]) {
+  return (
+    <section className="card">
+      <h2>{title}</h2>
+      {statsList.length === 0 ? <Empty>ابدأ جلساتك هذا الأسبوع لتتصدر القائمة!</Empty> : statsList.map(([uid, info], idx) => (
+        <div className="listrow" key={uid}>
+          <div><b>{idx === 0 ? "البطل: " : "متميز: "} {info.name}</b></div>
+          <span className="points">{info.totalMins} دقيقة</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Notice({ children }: { children: ReactNode }) { return <div className="notice">{children}</div>; }
+function Empty({ children }: { children: ReactNode }) { return <div className="empty">{children}</div>; }
+
+function Brand() {
+  return (
+    <div style={{ padding: "12px 14px", marginBottom: "14px", borderBottom: "1px solid rgba(148, 163, 184, 0.2)" }}>
+      <b style={{ display: "block", color: "#ffffff", fontSize: "0.95rem" }}>منصة متابعة دكتور عمر جمال</b>
+      <small style={{ color: "#94a3b8", fontSize: "0.78rem" }}>متابعة المهام والإنجازات</small>
+    </div>
+  );
+}
