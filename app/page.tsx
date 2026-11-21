@@ -42,6 +42,10 @@ export default function Home() {
   const [myTaskSubject, setMyTaskSubject] = useState("القرآن الكريم");
   const [myTaskPoints, setMyTaskPoints] = useState("10");
 
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTaskTitle, setEditTaskTitle] = useState("");
+  const [editTaskSubject, setEditTaskSubject] = useState("القرآن الكريم");
+
   const [doctorMsgTitle, setDoctorMsgTitle] = useState("");
   const [doctorMsgBody, setDoctorMsgBody] = useState("");
 
@@ -418,6 +422,77 @@ export default function Home() {
       is_active: true
     }]);
     setMyTaskTitle("");
+    await refresh();
+  }
+
+  function startEditingTask(taskRow: Row) {
+    setEditingTaskId(taskRow.id);
+    setEditTaskTitle(taskRow.title || "");
+    setEditTaskSubject(taskRow.subject || "القرآن الكريم");
+  }
+
+  function cancelEditingTask() {
+    setEditingTaskId(null);
+    setEditTaskTitle("");
+    setEditTaskSubject("القرآن الكريم");
+  }
+
+  async function saveTaskEdit(taskId: string) {
+    if (!supabase || !editTaskTitle.trim()) return;
+    const { error } = await supabase
+      .from("tasks")
+      .update({
+        title: editTaskTitle.trim(),
+        subject: editTaskSubject || "القرآن الكريم"
+      })
+      .eq("id", taskId);
+
+    if (error) {
+      alert("تعذر تعديل المهمة: " + error.message);
+      return;
+    }
+    cancelEditingTask();
+    alert("تم تعديل المهمة بنجاح!");
+    await refresh();
+  }
+
+  async function deleteMyTask(taskId: string, taskTitle: string) {
+    if (!supabase) return;
+    const ok = window.confirm(`هل أنتِ متأكدة من حذف المهمة "${taskTitle}"؟`);
+    if (!ok) return;
+
+    if (activeTimerTaskId === taskId) {
+      localStorage.removeItem("qemma_active_task_timer");
+      setActiveTimerTaskId(null);
+      setActiveLiveSessionId(null);
+      setTaskSeconds(0);
+    }
+
+    const { error } = await supabase.from("tasks").delete().eq("id", taskId);
+    if (error) {
+      alert("تعذر حذف المهمة: " + error.message);
+      return;
+    }
+    if (editingTaskId === taskId) {
+      cancelEditingTask();
+    }
+    await refresh();
+  }
+
+  async function removeStudentFromCamp(membershipId: string, studentId: string, studentName: string) {
+    if (!supabase || !camp) return;
+    const ok = window.confirm(`هل أنت متأكد من إزالة الحساب "${studentName}" من المنصة؟`);
+    if (!ok) return;
+
+    const { error } = await supabase.from("camp_memberships").delete().eq("id", membershipId);
+    if (error) {
+      alert("تعذر إزالة الحساب: " + error.message);
+      return;
+    }
+    if (inspectingStudentId === studentId) {
+      setInspectingStudentId(null);
+    }
+    alert(`تمت إزالة "${studentName}" من المنصة بنجاح.`);
     await refresh();
   }
 
@@ -922,22 +997,10 @@ export default function Home() {
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
   }, [liveSessions]);
 
-  const weeklyStats = useMemo(() => {
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-    const map: Record<string, { name: string; totalMins: number }> = {};
-    liveSessions.forEach(s => {
-      if (s.started_at && new Date(s.started_at) >= sevenDaysAgo) {
-        const uid = s.student_id;
-        if (!map[uid]) map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0 };
-        map[uid].totalMins += (Number(s.focus_minutes) || 0);
-      }
-    });
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions]);
-
   const smartAnalytics = useMemo(() => {
-    return members.filter(m => m.status === "active").map(m => {
+    return members.map(m => {
+      const membershipId = m.id;
+      const membershipStatus = m.status;
       const studentId = m.student_id;
       const studentName = m.student?.full_name || "طالب";
       const approvedCount = submissions.filter(s => s.student_id === studentId && s.status === "approved").length;
@@ -948,7 +1011,7 @@ export default function Home() {
       if (approvedCount < 2) statusBadge = "يحتاج للمتابعة والتشجيع";
       if (studentPoints > 100) statusBadge = "متفوق ونشط جداً";
 
-      return { studentId, studentName, approvedCount, studentPoints, activeSession, statusBadge };
+      return { membershipId, membershipStatus, studentId, studentName, approvedCount, studentPoints, activeSession, statusBadge };
     }).sort((a, b) => b.studentPoints - a.studentPoints);
   }, [members, submissions, leaderboard, liveSessions]);
 
@@ -1414,7 +1477,7 @@ export default function Home() {
                       <span style={{ fontSize: "2rem" }}>📊</span>
                       <div>
                         <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>لوحة إحصائيات أداء الطلاب والرسوم البيانية</h2>
-                        <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>متابعة تفصيلية ولحظية لكل الطلاب بلا حدود لضمان الوصول لأوائل الجمهورية</p>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>متابعة تفصيلية ولحظية لكل الطلاب وإدارة الحسابات بسهولة</p>
                       </div>
                     </div>
 
@@ -1423,8 +1486,8 @@ export default function Home() {
                         const maxPts = Math.max(...smartAnalytics.map(x => x.studentPoints), 100);
                         const pct = Math.min(Math.round((st.studentPoints / maxPts) * 100), 100);
                         return (
-                          <div key={st.studentId} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "20px", boxShadow: "0 10px 15px -3px rgba(0,0,0,0.3)" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                          <div key={st.membershipId || st.studentId} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "20px", boxShadow: "0 10px 15px -3px rgba(0,0,0,0.3)" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", gap: "8px", flexWrap: "wrap" }}>
                               <b style={{ color: "#ffffff", fontSize: "1.1rem" }}>{st.studentName}</b>
                               <span style={{ background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>{st.studentPoints} نقطة</span>
                             </div>
@@ -1435,9 +1498,10 @@ export default function Home() {
                             <div style={{ width: "100%", background: "#0f172a", height: "12px", borderRadius: "6px", overflow: "hidden", marginBottom: "15px" }}>
                               <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "6px", transition: "width 0.8s ease" }}></div>
                             </div>
-                            <div style={{ display: "flex", gap: "8px" }}>
+                            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                               <button className="soft small" style={{ flex: 1, background: "#334155", color: "#fff", border: "none" }} onClick={() => setInspectingStudentId(st.studentId)}>معاينة المهام</button>
                               <button className="primary small" style={{ flex: 1, background: "#0284c7", color: "#fff", border: "none" }} onClick={() => sendEncouragementNudge(st.studentId, st.studentName)}>إرسال تشجيع</button>
+                              <button className="danger small" style={{ border: "none" }} onClick={() => removeStudentFromCamp(st.membershipId, st.studentId, st.studentName)}>إزالة</button>
                             </div>
                           </div>
                         );
@@ -1873,27 +1937,69 @@ export default function Home() {
                       tasks.filter(t => t.student_id === session.user.id || !t.student_id).map(t => {
                         const sub = mySub(t.id);
                         const isRunning = activeTimerTaskId === t.id;
+                        const isEditing = editingTaskId === t.id;
+                        const canModify = !isRunning && !sub && (Number(t.time_spent) || 0) === 0;
+
                         return (
                           <div className="task" key={t.id} style={{ background: isRunning ? "#f0fdf4" : "transparent", padding: "12px", borderRadius: "8px" }}>
-                            <div className="taskTop">
-                              <div>
-                                <b>{t.title}</b>
-                                <small>{t.subject || "عام"} · الوقت المسجل: <b>{t.time_spent || 0} دقيقة</b></small>
+                            {isEditing ? (
+                              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                                <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>
+                                  عنوان المهمة
+                                  <input
+                                    value={editTaskTitle}
+                                    onChange={e => setEditTaskTitle(e.target.value)}
+                                    style={{ marginTop: "4px", width: "100%" }}
+                                  />
+                                </label>
+                                <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>
+                                  المادة
+                                  <select
+                                    value={editTaskSubject}
+                                    onChange={e => setEditTaskSubject(e.target.value)}
+                                    style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}
+                                  >
+                                    {availableSubjects.map(subOpt => <option key={subOpt} value={subOpt}>{subOpt}</option>)}
+                                  </select>
+                                </label>
+                                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                                  <button type="button" className="primary small" onClick={() => saveTaskEdit(t.id)}>حفظ التعديل</button>
+                                  <button type="button" className="soft small" onClick={cancelEditingTask}>إلغاء</button>
+                                </div>
                               </div>
-                              <span className="points">{t.points} نقطة</span>
-                            </div>
-                            <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" }}>
-                              {isRunning ? (
-                                <button className="danger small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
-                                  إيقاف وحفظ الوقت ({Math.floor(taskSeconds / 60)}د {taskSeconds % 60}ث)
-                                </button>
-                              ) : (
-                                <button className="soft small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
-                                  تشغيل المؤقت للمهمة
-                                </button>
-                              )}
-                              {sub && <span className={"status " + sub.status}>{sub.status === "approved" ? "معتمدة" : "قيد المراجعة"}</span>}
-                            </div>
+                            ) : (
+                              <>
+                                <div className="taskTop">
+                                  <div>
+                                    <b>{t.title}</b>
+                                    <small>{t.subject || "عام"} · الوقت المسجل: <b>{t.time_spent || 0} دقيقة</b></small>
+                                  </div>
+                                  <span className="points">{t.points} نقطة</span>
+                                </div>
+                                <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" }}>
+                                  {isRunning ? (
+                                    <button className="danger small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
+                                      إيقاف وحفظ الوقت ({Math.floor(taskSeconds / 60)}د {taskSeconds % 60}ث)
+                                    </button>
+                                  ) : (
+                                    <button className="soft small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
+                                      تشغيل المؤقت للمهمة
+                                    </button>
+                                  )}
+                                  {canModify && (
+                                    <>
+                                      <button type="button" className="soft small" onClick={() => startEditingTask(t)}>
+                                        تعديل
+                                      </button>
+                                      <button type="button" className="danger small" onClick={() => deleteMyTask(t.id, t.title)}>
+                                        حذف
+                                      </button>
+                                    </>
+                                  )}
+                                  {sub && <span className={"status " + sub.status}>{sub.status === "approved" ? "معتمدة" : "قيد المراجعة"}</span>}
+                                </div>
+                              </>
+                            )}
                           </div>
                         );
                       })
@@ -2340,6 +2446,7 @@ export default function Home() {
                         <div className="actions">
                           <button className="primary small" onClick={() => reviewMember(m.id, "active")}>قبول</button>
                           <button className="danger small" onClick={() => reviewMember(m.id, "rejected")}>رفض</button>
+                          <button className="danger small" onClick={() => removeStudentFromCamp(m.id, m.student_id, m.student?.full_name || "طالب")}>إزالة</button>
                         </div>
                       </div>
                     ))}
