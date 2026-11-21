@@ -1287,14 +1287,22 @@ export default function Home() {
   const mySub = (id: string) => submissions.find(s => s.task_id === id);
 
   const currentlyStudying = useMemo(() => {
-    const activeMap = new Map<string, { id: string; name: string; elapsedMins: number }>();
+    const activeMap = new Map<string, { id: string; name: string; totalDayMins: number; currentSessionMins: number }>();
     const MAX_LIVE_AGE_MS = 2 * 60 * 60 * 1000;
 
+    const getDayTotalForUid = (uid: string, fallbackMins: number) => {
+      const fromTodayStats = todayStats.find(([id]) => id === uid)?.[1]?.totalMins;
+      return Math.max(Number(fromTodayStats) || 0, Number(fallbackMins) || 0);
+    };
+
     if (activeTimerTaskId && session?.user?.id) {
-      activeMap.set(session.user.id, {
-        id: session.user.id,
+      const uid = session.user.id;
+      const curMins = Math.floor(taskSeconds / 60);
+      activeMap.set(uid, {
+        id: uid,
         name: profile?.full_name || "أنت",
-        elapsedMins: Math.floor(taskSeconds / 60)
+        currentSessionMins: curMins,
+        totalDayMins: getDayTotalForUid(uid, curMins)
       });
     }
 
@@ -1313,17 +1321,18 @@ export default function Home() {
 
       const baseMins = Number(s.focus_minutes) || 0;
       const runMins = Math.floor(ageMs / 60000);
-      const elapsedMins = baseMins + runMins;
+      const curMins = Math.max(baseMins, runMins);
 
       activeMap.set(uid, {
         id: uid,
         name: s.student?.full_name || "طالب",
-        elapsedMins
+        currentSessionMins: curMins,
+        totalDayMins: getDayTotalForUid(uid, curMins)
       });
     });
 
     return Array.from(activeMap.values());
-  }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds]);
+  }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds, todayStats]);
 
   const todayStats = useMemo(() => {
     const map: Record<string, { name: string; totalMins: number }> = {};
@@ -1455,14 +1464,22 @@ export default function Home() {
       const tMs = new Date(s.started_at).getTime();
       if (!Number.isNaN(tMs) && tMs >= sevenDaysAgoMs) {
         const uid = s.student_id;
+        if (!uid) return;
         if (!map[uid]) {
           map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0 };
         }
-        map[uid].totalMins += Number(s.focus_minutes) || 0;
+        map[uid].totalMins += Math.max(0, Number(s.focus_minutes) || 0);
+      }
+    });
+    todayStats.forEach(([uid, info]) => {
+      if (!map[uid]) {
+        map[uid] = { name: info.name, totalMins: info.totalMins };
+      } else {
+        map[uid].totalMins = Math.max(map[uid].totalMins, info.totalMins);
       }
     });
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions]);
+  }, [liveSessions, todayStats]);
 
   const monthlyHonorStats = useMemo(() => {
     const now = new Date();
@@ -2486,13 +2503,15 @@ export default function Home() {
                       ) : (
                         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                           {currentlyStudying.map((st, i) => (
-                            <div key={st.id || i} style={{ background: "#f0fdf4", border: "1px solid #10b981", padding: "12px 16px", borderRadius: "10px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <div key={st.id || i} style={{ background: "#f0fdf4", border: "1px solid #10b981", padding: "12px 16px", borderRadius: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
                               <div>
                                 <b style={{ color: "#065f46" }}>{st.name} (يذاكر الآن)</b>
-                                <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: "3px" }}>جلسة تركيز نشطة</div>
+                                <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: "3px" }}>
+                                  إجمالي مذاكرته اليوم: <b>{formatDurationHoursMins(st.totalDayMins)}</b> · الجلسة الحالية: {formatDurationHoursMins(st.currentSessionMins)}
+                                </div>
                               </div>
-                              <span style={{ background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
-                                مركز منذ {formatDurationHoursMins(st.elapsedMins)}
+                              <span style={{ background: "#10b981", color: "#fff", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
+                                إجمالي اليوم: {formatDurationHoursMins(st.totalDayMins)}
                               </span>
                             </div>
                           ))}
