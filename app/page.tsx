@@ -128,6 +128,11 @@ export default function Home() {
   const [docAiLoading, setDocAiLoading] = useState(false);
   const [docSendingReport, setDocSendingReport] = useState(false);
 
+  const [manualBonusPointsMap, setManualBonusPointsMap] = useState<Record<string, string>>({});
+  const [manualBonusReasonMap, setManualBonusReasonMap] = useState<Record<string, string>>({});
+  const [manualBonusBusyId, setManualBonusBusyId] = useState<string | null>(null);
+  const [bonusPointsByStudent, setBonusPointsByStudent] = useState<Record<string, number>>({});
+
   const quotes = [
     "يا بطل، افتكر إن حلم الطب وأوائل الجمهورية يستاهل كل دقيقة تعب!",
     "مفيش حاجة اسمها متراكمات مستحيلة، قسمها أجزاء صغيرة وابدأ بأول درس.",
@@ -171,7 +176,7 @@ export default function Home() {
     localStorage.setItem("qemma_ibadah", JSON.stringify(updated));
   };
 
-  const basePoints = useMemo(() => leaderboard.find(x => x.student_id === session?.user?.id)?.total_points ?? 0, [leaderboard, session]);
+  const basePoints = useMemo(() => bonusPointsByStudent[session?.user?.id || ''] ?? 0, [bonusPointsByStudent, session]);
   const ibadahBonus = Object.values(ibadah).filter(Boolean).length * 10;
   const totalPoints = basePoints + ibadahBonus;
 
@@ -327,15 +332,36 @@ export default function Home() {
         if (pr?.id) nameMap[pr.id] = pr.full_name || "طالب";
       });
 
-      const enrichedLeaderboard = (lb.data || []).map((row: any) => ({
-        ...row,
-        student_name:
-          row?.student_name ||
-          row?.full_name ||
-          row?.name ||
-          nameMap[row?.student_id] ||
-          "طالب"
-      }));
+      const bonusTotals: Record<string, number> = {};
+      try {
+        const bonusRes = await supabase
+          .from("bonus_points")
+          .select("student_id, points")
+          .eq("camp_id", c.data.id);
+        if (!bonusRes.error && Array.isArray(bonusRes.data)) {
+          bonusRes.data.forEach((b: any) => {
+            if (b?.student_id) {
+              bonusTotals[b.student_id] = (bonusTotals[b.student_id] || 0) + (Number(b.points) || 0);
+            }
+          });
+        }
+      } catch (_e) {}
+      setBonusPointsByStudent(bonusTotals);
+
+      const enrichedLeaderboard = (lb.data || []).map((row: any) => {
+        const sid = row?.student_id;
+        const extraBonus = sid ? (bonusTotals[sid] || 0) : 0;
+        return {
+          ...row,
+          student_name:
+            row?.student_name ||
+            row?.full_name ||
+            row?.name ||
+            nameMap[sid] ||
+            "طالب",
+          total_points: extraBonus
+        };
+      });
 
       const enrichedDisc = (discRaw.data || []).map((d: any) => ({
         ...d,
@@ -459,7 +485,7 @@ export default function Home() {
       student_id: session.user.id,
       title: myTaskTitle,
       subject: myTaskSubject || "القرآن الكريم",
-      points: Number(myTaskPoints) || 10,
+      points: 0,
       is_active: true
     }]);
     setMyTaskTitle("");
@@ -554,7 +580,7 @@ export default function Home() {
       student_id: session.user.id,
       title: item.title,
       subject: matchedSubject,
-      points: 10,
+      points: 0,
       is_active: true
     }]);
     setMessage("تمت إضافة المهمة المقترحة إلى جدول مهامك!");
@@ -774,6 +800,49 @@ export default function Home() {
     setNewDiscBody("");
     setMessage("تم نشر موضوعك في منتدى المناقشات.");
     await refresh();
+  }
+
+  async function addManualPointsToStudent(studentId: string, studentName: string) {
+    if (!supabase || !camp || !session) return;
+    const rawPts = manualBonusPointsMap[studentId] ?? "10";
+    const ptsVal = Number(rawPts);
+    const reasonVal = (manualBonusReasonMap[studentId] || "").trim();
+
+    if (!Number.isFinite(ptsVal) || ptsVal === 0) {
+      setMessage("من فضلك اكتب عدداً صحيحاً للنقاط (أكبر أو أقل من صفر).");
+      return;
+    }
+
+    setManualBonusBusyId(studentId);
+    try {
+      const { error } = await supabase.from("bonus_points").insert([{
+        camp_id: camp.id,
+        student_id: studentId,
+        points: ptsVal,
+        reason: reasonVal || "إضافة يدوية من الدكتور",
+        created_by: session.user.id
+      }]);
+
+      if (error) {
+        setMessage("تعذر إضافة النقاط: تأكد من إنشاء جدول bonus_points في Supabase (" + error.message + ")");
+        return;
+      }
+
+      await supabase.from("notifications").insert([{
+        user_id: studentId,
+        title: ptsVal > 0 ? `🎉 تمت إضافة ${ptsVal} نقطة جديدة إلى رصيدك!` : `تنبيه بخصوص تعديل النقاط (${ptsVal})`,
+        body: reasonVal
+          ? `تمت إضافة ${ptsVal} نقطة من الدكتور بسبب: ${reasonVal}`
+          : `تمت إضافة ${ptsVal} نقطة يدوية إلى رصيدك من الدكتور.`
+      }]);
+
+      setManualBonusPointsMap(prev => ({ ...prev, [studentId]: "" }));
+      setManualBonusReasonMap(prev => ({ ...prev, [studentId]: "" }));
+      setMessage(`تم تسجيل ${ptsVal} نقطة إجمالية لمهام اليوم للطالب ${studentName} بنجاح!`);
+      await refresh();
+    } finally {
+      setManualBonusBusyId(null);
+    }
   }
 
   async function sendEncouragementNudge(studentId: string, studentName: string) {
@@ -1076,7 +1145,8 @@ export default function Home() {
       const studentId = m.student_id;
       const studentName = m.student?.full_name || "طالب";
       const approvedCount = submissions.filter(s => s.student_id === studentId && s.status === "approved").length;
-      const studentPoints = leaderboard.find(l => l.student_id === studentId)?.total_points || 0;
+      const baseLbPoints = bonusPointsByStudent[studentId] || 0;
+      const studentPoints = baseLbPoints;
       const activeSession = liveSessions.find(s => s.student_id === studentId);
 
       let statusBadge = "ممتاز ومنتظم";
@@ -1581,6 +1651,36 @@ export default function Home() {
                             <div style={{ width: "100%", background: "#0f172a", height: "12px", borderRadius: "6px", overflow: "hidden", marginBottom: "15px" }}>
                               <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "6px", transition: "width 0.8s ease" }}></div>
                             </div>
+                            <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "10px", padding: "10px", marginBottom: "12px" }}>
+                              <div style={{ fontSize: "0.78rem", color: "#fbbf24", fontWeight: "bold", marginBottom: "6px" }}>
+                                إضافة نقاط نهاية اليوم على كل مهام الطالب (مرة واحدة):
+                              </div>
+                              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                                <input
+                                  type="number"
+                                  value={manualBonusPointsMap[st.studentId] ?? ""}
+                                  onChange={e => setManualBonusPointsMap(prev => ({ ...prev, [st.studentId]: e.target.value }))}
+                                  placeholder="نقاط اليوم (مثال: 50)"
+                                  style={{ flex: "0 0 125px", padding: "6px 8px", borderRadius: "6px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.82rem" }}
+                                />
+                                <input
+                                  type="text"
+                                  value={manualBonusReasonMap[st.studentId] ?? ""}
+                                  onChange={e => setManualBonusReasonMap(prev => ({ ...prev, [st.studentId]: e.target.value }))}
+                                  placeholder="ملاحظة نهاية اليوم (اختياري)"
+                                  style={{ flex: 1, minWidth: "130px", padding: "6px 8px", borderRadius: "6px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.82rem" }}
+                                />
+                                <button
+                                  type="button"
+                                  className="primary small"
+                                  style={{ background: "#10b981", color: "#fff", border: "none" }}
+                                  disabled={manualBonusBusyId === st.studentId}
+                                  onClick={() => addManualPointsToStudent(st.studentId, st.studentName)}
+                                >
+                                  {manualBonusBusyId === st.studentId ? "جارٍ..." : "اعتماد نقاط اليوم"}
+                                </button>
+                              </div>
+                            </div>
                             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                               <button className="soft small" style={{ flex: 1, background: "#334155", color: "#fff", border: "none" }} onClick={() => setInspectingStudentId(st.studentId)}>معاينة المهام</button>
                               <button className="primary small" style={{ flex: 1, background: "#0284c7", color: "#fff", border: "none" }} onClick={() => sendEncouragementNudge(st.studentId, st.studentName)}>إرسال تشجيع</button>
@@ -1609,7 +1709,7 @@ export default function Home() {
                                   <b style={{ color: "#fff" }}>{t.title}</b>
                                   <small style={{ display: "block", color: "#94a3b8" }}>المادة: {t.subject} · الوقت المسجل: <b>{t.time_spent || 0} دقيقة</b></small>
                                 </div>
-                                <span style={{ color: "#34d399", fontWeight: "bold" }}>{t.points} نقطة</span>
+                                <span style={{ color: "#34d399", fontWeight: "bold" }}>ضمن مهام اليوم</span>
                               </div>
                             ))
                           )}
@@ -2057,7 +2157,7 @@ export default function Home() {
                                     <b>{t.title}</b>
                                     <small>{t.subject || "عام"} · الوقت المسجل: <b>{t.time_spent || 0} دقيقة</b></small>
                                   </div>
-                                  <span className="points">{t.points} نقطة</span>
+                                  <span className="points">نقاط نهاية اليوم</span>
                                 </div>
                                 <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" }}>
                                   {isRunning ? (
@@ -2103,7 +2203,7 @@ export default function Home() {
                         <div className="task" key={t.id}>
                           <div className="taskTop">
                             <div><b>{t.title}</b><small>{t.subject}</small></div>
-                            <span className="points">{t.points} نقطة</span>
+                            <span className="points">نقاط نهاية اليوم</span>
                           </div>
                           {proofUrl && (
                             <div style={{ marginTop: "10px" }}>
@@ -2413,7 +2513,7 @@ export default function Home() {
                           return (
                             <div className="listrow" key={l.student_id || idx}>
                               <div><b>{rankLabel}{displayName}</b></div>
-                              <span className="points">{l.total_points} نقطة</span>
+                              <span className="points">{bonusPointsByStudent[l.student_id] ?? l.total_points} نقطة</span>
                             </div>
                           );
                         })
