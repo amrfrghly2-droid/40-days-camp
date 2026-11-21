@@ -14,6 +14,50 @@ type ConfirmState = {
   onConfirm: () => Promise<void> | void;
 } | null;
 
+function getCairoDateParts(dateInput: string | Date) {
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) {
+    const nowD = new Date();
+    return {
+      year: nowD.getFullYear(),
+      month: nowD.getMonth() + 1,
+      day: nowD.getDate(),
+      hour: nowD.getHours(),
+      minute: nowD.getMinutes(),
+      dateStr: nowD.toISOString().slice(0, 10)
+    };
+  }
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Cairo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).formatToParts(d);
+    const getPart = (type: string) => Number(parts.find(p => p.type === type)?.value || 0);
+    const year = getPart("year");
+    const month = getPart("month");
+    const day = getPart("day");
+    const hour = getPart("hour");
+    const minute = getPart("minute");
+    const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    return { year, month, day, hour, minute, dateStr };
+  } catch (_e) {
+    const cairoMs = d.getTime() + 2 * 60 * 60 * 1000;
+    const cd = new Date(cairoMs);
+    const year = cd.getUTCFullYear();
+    const month = cd.getUTCMonth() + 1;
+    const day = cd.getUTCDate();
+    const hour = cd.getUTCHours();
+    const minute = cd.getUTCMinutes();
+    const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    return { year, month, day, hour, minute, dateStr };
+  }
+}
+
 const today = () => new Date().toISOString().slice(0, 10);
 
 function formatDurationHoursMins(totalMinutesInput: number): string {
