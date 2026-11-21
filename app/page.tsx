@@ -239,7 +239,7 @@ export default function Home() {
     localStorage.setItem("qemma_ibadah", JSON.stringify(updated));
   };
 
-  const basePoints = useMemo(() => bonusPointsByStudent[session?.user?.id || ''] ?? 0, [bonusPointsByStudent, session]);
+  const basePoints = useMemo(() => bonusPointsByStudent[session?.user?.id || ""] ?? 0, [bonusPointsByStudent, session]);
   const ibadahBonus = Object.values(ibadah).filter(Boolean).length * 10;
   const totalPoints = basePoints + ibadahBonus;
 
@@ -1288,35 +1288,39 @@ export default function Home() {
 
   const currentlyStudying = useMemo(() => {
     const activeMap = new Map<string, { id: string; name: string; elapsedMins: number }>();
+    const MAX_LIVE_AGE_MS = 2 * 60 * 60 * 1000;
 
-    liveSessions.forEach(s => {
-      const hasExplicitEnded = Boolean(s.ended_at) || s.status === "completed" || s.status === "paused";
-      const note = String(s.session_note || "");
-      const isLiveNow = !hasExplicitEnded && (s.status === "active" || note.startsWith("جاري المذاكرة الآن"));
-      if (!isLiveNow) return;
-
-      const uid = s.student_id;
-      if (!uid || activeMap.has(uid)) return;
-
-      const startedAtMs = s.started_at ? new Date(s.started_at).getTime() : Date.now();
-      const baseMins = Number(s.focus_minutes) || 0;
-      const runMins = Math.max(0, Math.floor((Date.now() - startedAtMs) / 60000));
-      const elapsedMins = baseMins + runMins;
-
-      activeMap.set(uid, {
-        id: uid,
-        name: uid === session?.user?.id ? (profile?.full_name || "أنت") : (s.student?.full_name || "طالب"),
-        elapsedMins
-      });
-    });
-
-    if (activeTimerTaskId && session?.user?.id && !activeMap.has(session.user.id)) {
+    if (activeTimerTaskId && session?.user?.id) {
       activeMap.set(session.user.id, {
         id: session.user.id,
         name: profile?.full_name || "أنت",
         elapsedMins: Math.floor(taskSeconds / 60)
       });
     }
+
+    liveSessions.forEach(s => {
+      const uid = s.student_id;
+      if (!uid || activeMap.has(uid)) return;
+
+      const hasExplicitEnded = Boolean(s.ended_at) || s.status === "completed" || s.status === "paused";
+      if (hasExplicitEnded || s.status !== "active") return;
+
+      const startedAtMs = s.started_at ? new Date(s.started_at).getTime() : 0;
+      if (!startedAtMs || Number.isNaN(startedAtMs)) return;
+
+      const ageMs = Date.now() - startedAtMs;
+      if (ageMs < 0 || ageMs > MAX_LIVE_AGE_MS) return;
+
+      const baseMins = Number(s.focus_minutes) || 0;
+      const runMins = Math.floor(ageMs / 60000);
+      const elapsedMins = baseMins + runMins;
+
+      activeMap.set(uid, {
+        id: uid,
+        name: s.student?.full_name || "طالب",
+        elapsedMins
+      });
+    });
 
     return Array.from(activeMap.values());
   }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds]);
