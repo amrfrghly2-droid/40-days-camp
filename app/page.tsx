@@ -37,6 +37,17 @@ function formatDurationHoursMins(totalMinutesInput: number): string {
   return `${hourText} و${remMins} دقيقة`;
 }
 
+function formatClockFromSeconds(totalSecInput: number): string {
+  const sec = Math.max(0, Math.floor(Number(totalSecInput) || 0));
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const remSec = sec % 60;
+  if (hrs > 0) {
+    return `${hrs}س ${String(mins).padStart(2, "0")}د ${String(remSec).padStart(2, "0")}ث`;
+  }
+  return `${mins}د ${String(remSec).padStart(2, "0")}ث`;
+}
+
 export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -88,6 +99,7 @@ export default function Home() {
   const [activeTimerTaskId, setActiveTimerTaskId] = useState<string | null>(null);
   const [activeLiveSessionId, setActiveLiveSessionId] = useState<string | null>(null);
   const [taskSeconds, setTaskSeconds] = useState(0);
+  const [taskSecondsById, setTaskSecondsById] = useState<Record<string, number>>({});
   const [quoteIndex, setQuoteIndex] = useState(0);
 
   const [backlogSubject, setBacklogSubject] = useState("");
@@ -177,6 +189,35 @@ export default function Home() {
     "التوحيد"
   ];
 
+  const getStudyDayKey = (dateInput: string | Date) => {
+    const d = new Date(dateInput);
+    if (Number.isNaN(d.getTime())) return today();
+    const shifted = new Date(d.getTime() - 5 * 60 * 60 * 1000);
+    return shifted.toISOString().slice(0, 10);
+  };
+
+  const currentStudyDayKey = useMemo(() => {
+    const nowShifted = new Date(Date.now() - 5 * 60 * 60 * 1000);
+    return nowShifted.toISOString().slice(0, 10);
+  }, [liveSessions]);
+
+  useEffect(() => {
+    const savedMapRaw = localStorage.getItem("qemma_task_seconds_map");
+    if (savedMapRaw) {
+      try {
+        const parsedMap = JSON.parse(savedMapRaw);
+        if (parsedMap && typeof parsedMap === "object") {
+          setTaskSecondsById(parsedMap);
+        }
+      } catch (_e) {}
+    }
+  }, []);
+
+  const persistTaskSecondsMap = (nextMap: Record<string, number>) => {
+    setTaskSecondsById(nextMap);
+    localStorage.setItem("qemma_task_seconds_map", JSON.stringify(nextMap));
+  };
+
   useEffect(() => {
     const savedIbadah = localStorage.getItem("qemma_ibadah");
     if (savedIbadah) {
@@ -263,12 +304,18 @@ export default function Home() {
     const savedTimer = localStorage.getItem("qemma_active_task_timer");
     if (!savedTimer) return;
     try {
-      const parsed = JSON.parse(savedTimer) as { taskId: string; startedAt: number; sessionId?: string };
+      const parsed = JSON.parse(savedTimer) as {
+        taskId: string;
+        startedAt: number;
+        baseSeconds?: number;
+        sessionId?: string;
+      };
       if (parsed?.taskId && parsed?.startedAt) {
         setActiveTimerTaskId(parsed.taskId);
         if (parsed.sessionId) setActiveLiveSessionId(parsed.sessionId);
-        const elapsedSec = Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000));
-        setTaskSeconds(elapsedSec);
+        const runSec = Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000));
+        const totalSec = (Number(parsed.baseSeconds) || 0) + runSec;
+        setTaskSeconds(totalSec);
       }
     } catch (_e) {}
   }, []);
@@ -279,16 +326,20 @@ export default function Home() {
     const syncElapsed = () => {
       const savedTimer = localStorage.getItem("qemma_active_task_timer");
       let startedAt = Date.now();
+      let baseSec = taskSecondsById[activeTimerTaskId] || 0;
       if (savedTimer) {
         try {
           const parsed = JSON.parse(savedTimer);
           if (parsed?.taskId === activeTimerTaskId && parsed?.startedAt) {
             startedAt = parsed.startedAt;
+            if (typeof parsed.baseSeconds === "number") {
+              baseSec = parsed.baseSeconds;
+            }
           }
         } catch (_e) {}
       }
-      const elapsedSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-      setTaskSeconds(elapsedSec);
+      const runSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      setTaskSeconds(baseSec + runSec);
     };
 
     syncElapsed();
@@ -302,7 +353,7 @@ export default function Home() {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
-  }, [activeTimerTaskId]);
+  }, [activeTimerTaskId, taskSecondsById]);
 
   const persistPomoState = (next: {
     running: boolean;
@@ -664,6 +715,10 @@ export default function Home() {
           setActiveLiveSessionId(null);
           setTaskSeconds(0);
         }
+        const nextMap = { ...taskSecondsById };
+        delete nextMap[taskId];
+        persistTaskSecondsMap(nextMap);
+
         const { error } = await supabase.from("tasks").delete().eq("id", taskId);
         if (error) {
           setMessage("تعذر حذف المهمة: " + error.message);
@@ -785,15 +840,16 @@ export default function Home() {
   function autofillStudentDayData(studentId: string) {
     setDocTargetStudentId(studentId);
     const studentTasks = tasks.filter(t => t.student_id === studentId);
-    const todayStr = today();
-    const todaySessions = liveSessions.filter(s => s.student_id === studentId && s.started_at?.startsWith(todayStr));
+    const todaySessions = liveSessions.filter(
+      s => s.student_id === studentId && s.started_at && getStudyDayKey(s.started_at) === currentStudyDayKey
+    );
     const minsToday = todaySessions.reduce((acc, s) => acc + (Number(s.focus_minutes) || 0), 0);
     const taskTitles = studentTasks.slice(0, 8).map(t => `${t.title} (${t.subject || "عام"})`).join(" - ");
 
     setDocSubjects(taskTitles || "مهام اليوم الدراسية");
     setDocHours(`${formatDurationHoursMins(minsToday)} مسجلة اليوم`);
     setDocNotes(studentTasks.length > 0 ? `عدد المهام المسجلة: ${studentTasks.length}` : "متابعة يومية");
-    setDocReportTitle(`تقرير يومي | ${todayStr}`);
+    setDocReportTitle(`تقرير يومي | ${currentStudyDayKey}`);
   }
 
   async function handleDoctorAiGenerate(e: FormEvent) {
@@ -802,9 +858,8 @@ export default function Home() {
     setDocGeneratedText("");
     const targetMember = members.find(m => m.student_id === docTargetStudentId);
     const targetName = targetMember?.student?.full_name || "طالب";
-    const todayStr = today();
     const minsToday = liveSessions
-      .filter(s => s.student_id === docTargetStudentId && s.started_at?.startsWith(todayStr))
+      .filter(s => s.student_id === docTargetStudentId && s.started_at && getStudyDayKey(s.started_at) === currentStudyDayKey)
       .reduce((acc, s) => acc + (Number(s.focus_minutes) || 0), 0);
 
     try {
@@ -814,7 +869,7 @@ export default function Home() {
         body: JSON.stringify({
           action: docAiAction,
           studentName: targetName,
-          dateStr: todayStr,
+          dateStr: currentStudyDayKey,
           subjects: docSubjects,
           availableHours: docHours,
           backlogs: docBacklogs,
@@ -829,7 +884,7 @@ export default function Home() {
         setDocReportTitle(
           docAiAction === "weekly_schedule"
             ? `جدول أسبوعي منظم | ${targetName}`
-            : `تقرير يومي | ${todayStr}`
+            : `تقرير يومي | ${currentStudyDayKey}`
         );
       }
     } catch (err: any) {
@@ -843,7 +898,7 @@ export default function Home() {
     if (!supabase || !docTargetStudentId || !docGeneratedText.trim()) return;
     setDocSendingReport(true);
     try {
-      const titleToSave = docReportTitle.trim() || (docAiAction === "weekly_schedule" ? "جدولك الأسبوعي المعتمد" : `تقرير يومي · ${today()}`);
+      const titleToSave = docReportTitle.trim() || (docAiAction === "weekly_schedule" ? "جدولك الأسبوعي المعتمد" : `تقرير يومي · ${currentStudyDayKey}`);
       const { error: repError } = await supabase.from("student_reports").insert([{
         student_id: docTargetStudentId,
         report_title: titleToSave,
@@ -1000,17 +1055,19 @@ export default function Home() {
     }
   }
 
-  async function finalizeExistingTimer(targetTaskId: string, fallbackSpent: number, sessionIdOverride?: string | null) {
+  async function finalizeExistingTimer(targetTaskId: string, fallbackSpentMins: number, sessionIdOverride?: string | null) {
     if (!supabase || !session) return;
     const savedTimer = localStorage.getItem("qemma_active_task_timer");
-    let finalSeconds = taskSeconds;
+    let totalAccumulatedSec = taskSecondsById[targetTaskId] ?? (Number(fallbackSpentMins) || 0) * 60;
     let savedSessionId = sessionIdOverride ?? activeLiveSessionId;
 
     if (savedTimer) {
       try {
         const parsed = JSON.parse(savedTimer);
         if (parsed?.taskId === targetTaskId && parsed?.startedAt) {
-          finalSeconds = Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000));
+          const baseSec = typeof parsed.baseSeconds === "number" ? parsed.baseSeconds : totalAccumulatedSec;
+          const runSec = Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000));
+          totalAccumulatedSec = baseSec + runSec;
         }
         if (parsed?.sessionId && !savedSessionId) {
           savedSessionId = parsed.sessionId;
@@ -1018,27 +1075,35 @@ export default function Home() {
       } catch (_e) {}
     }
 
-    const addedMins = Math.round(finalSeconds / 60);
-    const minsToAdd = addedMins > 0 ? addedMins : 1;
-    const newTotal = (fallbackSpent || 0) + minsToAdd;
+    const updatedSecondsMap = {
+      ...taskSecondsById,
+      [targetTaskId]: totalAccumulatedSec
+    };
+    persistTaskSecondsMap(updatedSecondsMap);
 
-    await supabase.from("tasks").update({ time_spent: newTotal }).eq("id", targetTaskId);
+    const exactMins = Math.floor(totalAccumulatedSec / 60);
+    const sessionMins = Math.max(0, exactMins - (Number(fallbackSpentMins) || 0));
+
+    await supabase.from("tasks").update({ time_spent: exactMins }).eq("id", targetTaskId);
 
     const activeTask = tasks.find(t => t.id === targetTaskId);
     const sessionPayload = {
       camp_id: camp?.id,
       student_id: session.user.id,
       subject: activeTask?.subject || "مهمة شخصية",
-      focus_minutes: minsToAdd,
-      status: "completed",
+      focus_minutes: exactMins > 0 ? exactMins : (sessionMins > 0 ? sessionMins : 0),
+      status: "paused",
       ended_at: new Date().toISOString(),
-      session_note: `${activeTask?.title || "إنجاز مهمة"} (مكتملة)`
+      session_note: `${activeTask?.title || "إنجاز مهمة"} (${formatDurationHoursMins(exactMins)})`
     };
 
     if (savedSessionId) {
       await supabase.from("study_sessions").update(sessionPayload).eq("id", savedSessionId);
-    } else {
-      await supabase.from("study_sessions").insert(sessionPayload);
+    } else if (camp?.id) {
+      await supabase.from("study_sessions").insert({
+        ...sessionPayload,
+        started_at: new Date().toISOString()
+      });
     }
 
     localStorage.removeItem("qemma_active_task_timer");
@@ -1052,7 +1117,7 @@ export default function Home() {
 
     if (activeTimerTaskId === taskId) {
       await finalizeExistingTimer(taskId, currentSpent);
-      setMessage("تم إيقاف المؤقت وحفظ وقت التركيز بنجاح.");
+      setMessage("تم إيقاف المؤقت وحفظ الوقت الفعلي بدقة.");
       await refresh();
       return;
     }
@@ -1063,6 +1128,7 @@ export default function Home() {
     }
 
     const startedAt = Date.now();
+    const baseSeconds = taskSecondsById[taskId] ?? (Number(currentSpent) || 0) * 60;
     const activeTask = tasks.find(t => t.id === taskId);
     let createdSessionId: string | null = null;
 
@@ -1073,8 +1139,9 @@ export default function Home() {
           camp_id: camp.id,
           student_id: session.user.id,
           subject: activeTask?.subject || "مهمة شخصية",
-          focus_minutes: 0,
+          focus_minutes: Number(currentSpent) || 0,
           status: "active",
+          started_at: new Date(startedAt).toISOString(),
           session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
         })
         .select("id")
@@ -1084,11 +1151,11 @@ export default function Home() {
 
     localStorage.setItem(
       "qemma_active_task_timer",
-      JSON.stringify({ taskId, startedAt, sessionId: createdSessionId })
+      JSON.stringify({ taskId, startedAt, baseSeconds, sessionId: createdSessionId })
     );
     setActiveTimerTaskId(taskId);
     setActiveLiveSessionId(createdSessionId);
-    setTaskSeconds(0);
+    setTaskSeconds(baseSeconds);
     setMessage("تم تشغيل مؤقت المذاكرة.");
     await refresh();
   }
@@ -1223,7 +1290,7 @@ export default function Home() {
     const activeMap = new Map<string, { id: string; name: string; elapsedMins: number }>();
 
     liveSessions.forEach(s => {
-      const hasExplicitEnded = Boolean(s.ended_at) || s.status === "completed";
+      const hasExplicitEnded = Boolean(s.ended_at) || s.status === "completed" || s.status === "paused";
       const note = String(s.session_note || "");
       const isLiveNow = !hasExplicitEnded && (s.status === "active" || note.startsWith("جاري المذاكرة الآن"));
       if (!isLiveNow) return;
@@ -1232,7 +1299,9 @@ export default function Home() {
       if (!uid || activeMap.has(uid)) return;
 
       const startedAtMs = s.started_at ? new Date(s.started_at).getTime() : Date.now();
-      const elapsedMins = Math.max(0, Math.floor((Date.now() - startedAtMs) / 60000));
+      const baseMins = Number(s.focus_minutes) || 0;
+      const runMins = Math.max(0, Math.floor((Date.now() - startedAtMs) / 60000));
+      const elapsedMins = baseMins + runMins;
 
       activeMap.set(uid, {
         id: uid,
@@ -1253,17 +1322,16 @@ export default function Home() {
   }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds]);
 
   const todayStats = useMemo(() => {
-    const todayStr = today();
     const map: Record<string, { name: string; totalMins: number }> = {};
     liveSessions.forEach(s => {
-      if (s.started_at && s.started_at.startsWith(todayStr)) {
+      if (s.started_at && getStudyDayKey(s.started_at) === currentStudyDayKey) {
         const uid = s.student_id;
         if (!map[uid]) map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0 };
         map[uid].totalMins += (Number(s.focus_minutes) || 0);
       }
     });
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions]);
+  }, [liveSessions, currentStudyDayKey]);
 
   const smartAnalytics = useMemo(() => {
     return members.map(m => {
@@ -1282,7 +1350,7 @@ export default function Home() {
 
       return { membershipId, membershipStatus, studentId, studentName, approvedCount, studentPoints, activeSession, statusBadge };
     }).sort((a, b) => b.studentPoints - a.studentPoints);
-  }, [members, submissions, leaderboard, liveSessions]);
+  }, [members, submissions, leaderboard, liveSessions, bonusPointsByStudent]);
 
   const subjectProgress = useMemo(() => {
     const myTasks = tasks.filter(t => t.student_id === session?.user?.id || !t.student_id);
@@ -1309,18 +1377,6 @@ export default function Home() {
       return { subject: sub, ...data, percent };
     });
   }, [tasks, submissions, session]);
-
-  const getStudyDayKey = (dateInput: string | Date) => {
-    const d = new Date(dateInput);
-    if (Number.isNaN(d.getTime())) return today();
-    const shifted = new Date(d.getTime() - 5 * 60 * 60 * 1000);
-    return shifted.toISOString().slice(0, 10);
-  };
-
-  const currentStudyDayKey = useMemo(() => {
-    const nowShifted = new Date(Date.now() - 5 * 60 * 60 * 1000);
-    return nowShifted.toISOString().slice(0, 10);
-  }, [liveSessions]);
 
   useEffect(() => {
     const saved = localStorage.getItem("qemma_pinned_day_honoree");
@@ -2248,7 +2304,12 @@ export default function Home() {
                         const sub = mySub(t.id);
                         const isRunning = activeTimerTaskId === t.id;
                         const isEditing = editingTaskId === t.id;
-                        const canModify = !isRunning && !sub && (Number(t.time_spent) || 0) === 0;
+                        const savedSecForTask = taskSecondsById[t.id] ?? ((Number(t.time_spent) || 0) * 60);
+                        const displaySecForTask = isRunning ? taskSeconds : savedSecForTask;
+                        const displayMinsForTask = isRunning
+                          ? Math.floor(taskSeconds / 60)
+                          : (taskSecondsById[t.id] !== undefined ? Math.floor(taskSecondsById[t.id] / 60) : (Number(t.time_spent) || 0));
+                        const canModify = !isRunning && !sub && displaySecForTask === 0;
 
                         return (
                           <div className="task" key={t.id} style={{ background: isRunning ? "#f0fdf4" : "transparent", padding: "12px", borderRadius: "8px" }}>
@@ -2282,14 +2343,14 @@ export default function Home() {
                                 <div className="taskTop">
                                   <div>
                                     <b>{t.title}</b>
-                                    <small>{t.subject || "عام"} · الوقت المسجل: <b>{formatDurationHoursMins(t.time_spent || 0)}</b></small>
+                                    <small>{t.subject || "عام"} · الوقت المسجل: <b>{formatDurationHoursMins(displayMinsForTask)}</b> ({formatClockFromSeconds(displaySecForTask)})</small>
                                   </div>
                                   <span className="points">نقاط نهاية اليوم</span>
                                 </div>
                                 <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" }}>
                                   {isRunning ? (
                                     <button className="danger small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
-                                      إيقاف وحفظ الوقت ({Math.floor(taskSeconds / 60)}د {taskSeconds % 60}ث)
+                                      إيقاف وحفظ الوقت ({formatClockFromSeconds(taskSeconds)})
                                     </button>
                                   ) : (
                                     <button className="soft small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
