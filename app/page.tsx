@@ -7,6 +7,12 @@ import { supabase } from "../lib/supabase";
 type Profile = { id: string; full_name: string; role: "student" | "doctor" };
 type Camp = { id: string; name: string; description?: string; status: string; capacity: number };
 type Row = Record<string, any>;
+type ConfirmState = {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void> | void;
+} | null;
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -19,6 +25,9 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [confirmState, setConfirmState] = useState<ConfirmState>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -183,7 +192,7 @@ export default function Home() {
       };
     }
     return null;
-  }, [ibadah.azkarSabah, ibadah.azkarMasaa, tab]);
+  }, [ibadah.azkarSabah, ibadah.azkarMasaa]);
 
   const completeAzkarFromModal = (type: "sabah" | "masaa") => {
     const key = type === "sabah" ? "azkarSabah" : "azkarMasaa";
@@ -193,7 +202,7 @@ export default function Home() {
       localStorage.setItem("qemma_ibadah", JSON.stringify(updated));
     }
     setAzkarModalType(null);
-    alert(
+    setMessage(
       type === "sabah"
         ? "تقبّل الله منك! تم تسجيل أذكار الصباح (+10 نقاط)."
         : "تقبّل الله منك! تم تسجيل أذكار المساء (+10 نقاط)."
@@ -239,18 +248,18 @@ export default function Home() {
 
   useEffect(() => {
     if (!activeTimerTaskId) return;
-    const savedTimer = localStorage.getItem("qemma_active_task_timer");
-    let startedAt = Date.now() - taskSeconds * 1000;
-    if (savedTimer) {
-      try {
-        const parsed = JSON.parse(savedTimer);
-        if (parsed?.taskId === activeTimerTaskId && parsed?.startedAt) {
-          startedAt = parsed.startedAt;
-        }
-      } catch (_e) {}
-    }
 
     const syncElapsed = () => {
+      const savedTimer = localStorage.getItem("qemma_active_task_timer");
+      let startedAt = Date.now();
+      if (savedTimer) {
+        try {
+          const parsed = JSON.parse(savedTimer);
+          if (parsed?.taskId === activeTimerTaskId && parsed?.startedAt) {
+            startedAt = parsed.startedAt;
+          }
+        } catch (_e) {}
+      }
       const elapsedSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
       setTaskSeconds(elapsedSec);
     };
@@ -276,11 +285,11 @@ export default function Home() {
           setPomoRunning(false);
           if (pomoMode === "focus") {
             setPomoMode("break");
-            alert("عاش يا بطل! خلصت ساعة كاملة من التركيز، خذ 10 دقائق استراحة لتجديد طاقتك والأذكار.");
+            setMessage("عاش يا بطل! خلصت ساعة كاملة من التركيز، خذ 10 دقائق استراحة لتجديد طاقتك والأذكار.");
             return 10 * 60;
           } else {
             setPomoMode("focus");
-            alert("انتهت الاستراحة! يلا بينا نكمل ساعة جديدة في رحلة القمة.");
+            setMessage("انتهت الاستراحة! يلا بينا نكمل ساعة جديدة في رحلة القمة.");
             return 60 * 60;
           }
         }
@@ -293,7 +302,6 @@ export default function Home() {
   async function loadAll(userId: string) {
     if (!supabase) return;
     setLoading(true);
-    setMessage("");
     const p = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
     setProfile(p.data as Profile | null);
     const c = await supabase.from("camps").select("*").order("created_at", { ascending: false }).limit(1).maybeSingle();
@@ -404,9 +412,32 @@ export default function Home() {
     if (session) await loadAll(session.user.id);
   }
 
+  async function markAllNotificationsRead() {
+    if (!supabase || !session) return;
+    const unread = notifications.filter(n => !n.is_read);
+    if (unread.length === 0) {
+      setMessage("جميع الإشعارات مقروءة بالفعل.");
+      return;
+    }
+    const { error } = await supabase
+      .from("notifications")
+      .update({ is_read: true })
+      .eq("user_id", session.user.id)
+      .eq("is_read", false);
+
+    if (error) {
+      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+      setMessage("تم تمييز الإشعارات كمقروءة في الجلسة الحالية.");
+      return;
+    }
+    setMessage("تم تحديد جميع الإشعارات كمقروءة.");
+    await refresh();
+  }
+
   async function applyToCamp() {
     if (!supabase || !camp || !session) return;
     await supabase.rpc("request_camp_join", { p_camp_id: camp.id, p_application_note: null });
+    setMessage("تم إرسال طلب الانضمام للمنصة بنجاح.");
     await refresh();
   }
 
@@ -422,6 +453,7 @@ export default function Home() {
       is_active: true
     }]);
     setMyTaskTitle("");
+    setMessage("تمت إضافة المهمة إلى جدولك بنجاح.");
     await refresh();
   }
 
@@ -448,52 +480,60 @@ export default function Home() {
       .eq("id", taskId);
 
     if (error) {
-      alert("تعذر تعديل المهمة: " + error.message);
+      setMessage("تعذر تعديل المهمة: " + error.message);
       return;
     }
     cancelEditingTask();
-    alert("تم تعديل المهمة بنجاح!");
+    setMessage("تم تعديل المهمة بنجاح.");
     await refresh();
   }
 
-  async function deleteMyTask(taskId: string, taskTitle: string) {
-    if (!supabase) return;
-    const ok = window.confirm(`هل أنتِ متأكدة من حذف المهمة "${taskTitle}"؟`);
-    if (!ok) return;
-
-    if (activeTimerTaskId === taskId) {
-      localStorage.removeItem("qemma_active_task_timer");
-      setActiveTimerTaskId(null);
-      setActiveLiveSessionId(null);
-      setTaskSeconds(0);
-    }
-
-    const { error } = await supabase.from("tasks").delete().eq("id", taskId);
-    if (error) {
-      alert("تعذر حذف المهمة: " + error.message);
-      return;
-    }
-    if (editingTaskId === taskId) {
-      cancelEditingTask();
-    }
-    await refresh();
+  function requestDeleteMyTask(taskId: string, taskTitle: string) {
+    setConfirmState({
+      title: "تأكيد حذف المهمة",
+      description: `هل أنتِ متأكدة من حذف المهمة "${taskTitle}"؟`,
+      confirmLabel: "حذف المهمة",
+      onConfirm: async () => {
+        if (!supabase) return;
+        if (activeTimerTaskId === taskId) {
+          localStorage.removeItem("qemma_active_task_timer");
+          setActiveTimerTaskId(null);
+          setActiveLiveSessionId(null);
+          setTaskSeconds(0);
+        }
+        const { error } = await supabase.from("tasks").delete().eq("id", taskId);
+        if (error) {
+          setMessage("تعذر حذف المهمة: " + error.message);
+          return;
+        }
+        if (editingTaskId === taskId) {
+          cancelEditingTask();
+        }
+        setMessage("تم حذف المهمة بنجاح.");
+        await refresh();
+      }
+    });
   }
 
-  async function removeStudentFromCamp(membershipId: string, studentId: string, studentName: string) {
-    if (!supabase || !camp) return;
-    const ok = window.confirm(`هل أنت متأكد من إزالة الحساب "${studentName}" من المنصة؟`);
-    if (!ok) return;
-
-    const { error } = await supabase.from("camp_memberships").delete().eq("id", membershipId);
-    if (error) {
-      alert("تعذر إزالة الحساب: " + error.message);
-      return;
-    }
-    if (inspectingStudentId === studentId) {
-      setInspectingStudentId(null);
-    }
-    alert(`تمت إزالة "${studentName}" من المنصة بنجاح.`);
-    await refresh();
+  function requestRemoveStudentFromCamp(membershipId: string, studentId: string, studentName: string) {
+    setConfirmState({
+      title: "تأكيد إزالة الحساب",
+      description: `هل أنت متأكد من إزالة الحساب "${studentName}" من المنصة؟`,
+      confirmLabel: "إزالة الحساب",
+      onConfirm: async () => {
+        if (!supabase || !camp) return;
+        const { error } = await supabase.from("camp_memberships").delete().eq("id", membershipId);
+        if (error) {
+          setMessage("تعذر إزالة الحساب: " + error.message);
+          return;
+        }
+        if (inspectingStudentId === studentId) {
+          setInspectingStudentId(null);
+        }
+        setMessage(`تمت إزالة "${studentName}" من المنصة بنجاح.`);
+        await refresh();
+      }
+    });
   }
 
   async function addSuggestedTaskToBoard(item: { subject: string; title: string }) {
@@ -507,7 +547,7 @@ export default function Home() {
       points: 10,
       is_active: true
     }]);
-    alert("تمت إضافة المهمة إلى جدول مهامك!");
+    setMessage("تمت إضافة المهمة المقترحة إلى جدول مهامك!");
     await refresh();
   }
 
@@ -553,14 +593,14 @@ export default function Home() {
         status: "pending"
       }]);
       if (error) {
-        alert("تعذر إرسال الطلب: " + error.message);
+        setMessage("تعذر إرسال الطلب: " + error.message);
         return;
       }
       setReqSubjects("");
       setReqHours("");
       setReqBacklogs("");
       setReqNotes("");
-      alert("تم إرسال بياناتك لطلب الجدول الأسبوعي للدكتور بنجاح!");
+      setMessage("تم إرسال بياناتك لطلب الجدول الأسبوعي للدكتور بنجاح!");
       await refresh();
     } finally {
       setReqSending(false);
@@ -647,7 +687,7 @@ export default function Home() {
         report_body: docGeneratedText.trim()
       }]);
       if (repError) {
-        alert("تعذر إرسال التقرير: " + repError.message);
+        setMessage("تعذر إرسال التقرير: " + repError.message);
         return;
       }
 
@@ -664,7 +704,7 @@ export default function Home() {
         }).eq("id", docSelectedRequestId);
       }
 
-      alert("تم إرسال التقرير/الجدول للطالب بنجاح وإشعاره فوراً!");
+      setMessage("تم إرسال التقرير/الجدول للطالب بنجاح وإشعاره فوراً!");
       await refresh();
     } finally {
       setDocSendingReport(false);
@@ -681,12 +721,12 @@ export default function Home() {
       note_body: doctorMsgBody.trim()
     }]);
     if (error) {
-      alert("تعذر إرسال الرسالة للدكتور: " + error.message);
+      setMessage("تعذر إرسال الرسالة للدكتور: " + error.message);
       return;
     }
     setDoctorMsgTitle("");
     setDoctorMsgBody("");
-    alert("تم إرسال رسالتك للدكتور بنجاح!");
+    setMessage("تم إرسال رسالتك للدكتور بنجاح!");
     await refresh();
   }
 
@@ -698,10 +738,10 @@ export default function Home() {
       body: "رد الدكتور: " + replyText.trim()
     }]);
     if (error) {
-      alert("تعذر إرسال الرد: " + error.message);
+      setMessage("تعذر إرسال الرد: " + error.message);
       return;
     }
-    alert("تم إرسال الرد بنجاح إلى الطالب " + studentName + "!");
+    setMessage("تم إرسال الرد بنجاح إلى الطالب " + studentName + "!");
     setReplyText("");
     setReplyingToStudentId(null);
     await refresh();
@@ -717,11 +757,12 @@ export default function Home() {
       body: newDiscBody.trim()
     }]);
     if (error) {
-      alert("تعذر نشر المناقشة: " + error.message);
+      setMessage("تعذر نشر المناقشة: " + error.message);
       return;
     }
     setNewDiscTitle("");
     setNewDiscBody("");
+    setMessage("تم نشر موضوعك في منتدى المناقشات.");
     await refresh();
   }
 
@@ -733,10 +774,10 @@ export default function Home() {
       body: "يا " + studentName + "، إحنا فخورين بمجهودك ومتابعينك خطوة بخطوة.. كمل تركيزك وارفع راسنا، القمة مستنياك!"
     }]);
     if (error) {
-      alert("تعذر إرسال التشجيع: " + error.message);
+      setMessage("تعذر إرسال التشجيع: " + error.message);
       return;
     }
-    alert("تم إرسال إشعار التشجيع الفوري إلى " + studentName + " بنجاح!");
+    setMessage("تم إرسال إشعار التشجيع الفوري إلى " + studentName + " بنجاح!");
   }
 
   function calculateBacklog(e: FormEvent) {
@@ -753,79 +794,97 @@ export default function Home() {
     }
   }
 
+  async function finalizeExistingTimer(targetTaskId: string, fallbackSpent: number, sessionIdOverride?: string | null) {
+    if (!supabase || !session) return;
+    const savedTimer = localStorage.getItem("qemma_active_task_timer");
+    let finalSeconds = taskSeconds;
+    let savedSessionId = sessionIdOverride ?? activeLiveSessionId;
+
+    if (savedTimer) {
+      try {
+        const parsed = JSON.parse(savedTimer);
+        if (parsed?.taskId === targetTaskId && parsed?.startedAt) {
+          finalSeconds = Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000));
+        }
+        if (parsed?.sessionId && !savedSessionId) {
+          savedSessionId = parsed.sessionId;
+        }
+      } catch (_e) {}
+    }
+
+    const addedMins = Math.round(finalSeconds / 60);
+    const minsToAdd = addedMins > 0 ? addedMins : 1;
+    const newTotal = (fallbackSpent || 0) + minsToAdd;
+
+    await supabase.from("tasks").update({ time_spent: newTotal }).eq("id", targetTaskId);
+
+    const activeTask = tasks.find(t => t.id === targetTaskId);
+    const sessionPayload = {
+      camp_id: camp?.id,
+      student_id: session.user.id,
+      subject: activeTask?.subject || "مهمة شخصية",
+      focus_minutes: minsToAdd,
+      status: "completed",
+      ended_at: new Date().toISOString(),
+      session_note: `${activeTask?.title || "إنجاز مهمة"} (مكتملة)`
+    };
+
+    if (savedSessionId) {
+      await supabase.from("study_sessions").update(sessionPayload).eq("id", savedSessionId);
+    } else {
+      await supabase.from("study_sessions").insert(sessionPayload);
+    }
+
+    localStorage.removeItem("qemma_active_task_timer");
+    setActiveTimerTaskId(null);
+    setActiveLiveSessionId(null);
+    setTaskSeconds(0);
+  }
+
   async function toggleTaskTimer(taskId: string, currentSpent: number) {
     if (!supabase || !session) return;
+
     if (activeTimerTaskId === taskId) {
-      const savedTimer = localStorage.getItem("qemma_active_task_timer");
-      let finalSeconds = taskSeconds;
-      let savedSessionId = activeLiveSessionId;
-      if (savedTimer) {
-        try {
-          const parsed = JSON.parse(savedTimer);
-          if (parsed?.taskId === taskId && parsed?.startedAt) {
-            finalSeconds = Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000));
-          }
-          if (parsed?.sessionId) {
-            savedSessionId = parsed.sessionId;
-          }
-        } catch (_e) {}
-      }
-
-      const addedMins = Math.round(finalSeconds / 60);
-      const minsToAdd = addedMins > 0 ? addedMins : 1;
-      const newTotal = (currentSpent || 0) + minsToAdd;
-
-      await supabase.from("tasks").update({ time_spent: newTotal }).eq("id", taskId);
-
-      const activeTask = tasks.find(t => t.id === taskId);
-      const sessionPayload = {
-        camp_id: camp?.id,
-        student_id: session.user.id,
-        subject: activeTask?.subject || "مهمة شخصية",
-        focus_minutes: minsToAdd,
-        session_note: `${activeTask?.title || "إنجاز مهمة"} (مكتملة)`
-      };
-
-      if (savedSessionId) {
-        await supabase.from("study_sessions").update(sessionPayload).eq("id", savedSessionId);
-      } else {
-        await supabase.from("study_sessions").insert(sessionPayload);
-      }
-
-      localStorage.removeItem("qemma_active_task_timer");
-      setActiveTimerTaskId(null);
-      setActiveLiveSessionId(null);
-      setTaskSeconds(0);
+      await finalizeExistingTimer(taskId, currentSpent);
+      setMessage("تم إيقاف المؤقت وحفظ دقائق التركيز بنجاح.");
       await refresh();
-    } else {
-      const startedAt = Date.now();
-      const activeTask = tasks.find(t => t.id === taskId);
-      let createdSessionId: string | null = null;
-
-      if (camp?.id) {
-        const { data: insertedSession } = await supabase
-          .from("study_sessions")
-          .insert({
-            camp_id: camp.id,
-            student_id: session.user.id,
-            subject: activeTask?.subject || "مهمة شخصية",
-            focus_minutes: 0,
-            session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
-          })
-          .select("id")
-          .maybeSingle();
-        createdSessionId = insertedSession?.id || null;
-      }
-
-      localStorage.setItem(
-        "qemma_active_task_timer",
-        JSON.stringify({ taskId, startedAt, sessionId: createdSessionId })
-      );
-      setActiveTimerTaskId(taskId);
-      setActiveLiveSessionId(createdSessionId);
-      setTaskSeconds(0);
-      await refresh();
+      return;
     }
+
+    if (activeTimerTaskId && activeTimerTaskId !== taskId) {
+      const prevTask = tasks.find(t => t.id === activeTimerTaskId);
+      await finalizeExistingTimer(activeTimerTaskId, Number(prevTask?.time_spent) || 0, activeLiveSessionId);
+    }
+
+    const startedAt = Date.now();
+    const activeTask = tasks.find(t => t.id === taskId);
+    let createdSessionId: string | null = null;
+
+    if (camp?.id) {
+      const { data: insertedSession } = await supabase
+        .from("study_sessions")
+        .insert({
+          camp_id: camp.id,
+          student_id: session.user.id,
+          subject: activeTask?.subject || "مهمة شخصية",
+          focus_minutes: 0,
+          status: "active",
+          session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
+        })
+        .select("id")
+        .maybeSingle();
+      createdSessionId = insertedSession?.id || null;
+    }
+
+    localStorage.setItem(
+      "qemma_active_task_timer",
+      JSON.stringify({ taskId, startedAt, sessionId: createdSessionId })
+    );
+    setActiveTimerTaskId(taskId);
+    setActiveLiveSessionId(createdSessionId);
+    setTaskSeconds(0);
+    setMessage("تم تشغيل مؤقت المذاكرة.");
+    await refresh();
   }
 
   function openProofModal(taskRow: Row) {
@@ -859,7 +918,7 @@ export default function Home() {
       return;
     }
     if (!chosen.type.startsWith("image/")) {
-      alert("من فضلك اختاري ملف صورة صحيح (JPG أو PNG أو WEBP).");
+      setMessage("من فضلك اختاري ملف صورة صحيح (JPG أو PNG أو WEBP).");
       setProofFile(null);
       setProofPreview("");
       return;
@@ -871,7 +930,7 @@ export default function Home() {
   async function confirmProofAndSubmitTask() {
     if (!supabase || !session || !proofTask) return;
     if (!proofFile) {
-      alert("إثبات الإنجاز إجباري: لازم ترفعي صورة للي ذاكرتيه قبل الإرسال للدكتور.");
+      setMessage("إثبات الإنجاز إجباري: لازم ترفعي صورة للي ذاكرتيه قبل الإرسال للدكتور.");
       return;
     }
 
@@ -885,7 +944,7 @@ export default function Home() {
         .upload(filePath, proofFile, { upsert: false });
 
       if (uploadError) {
-        alert("تعذر رفع صورة الإثبات: " + uploadError.message);
+        setMessage("تعذر رفع صورة الإثبات: " + uploadError.message);
         return;
       }
 
@@ -895,7 +954,7 @@ export default function Home() {
 
       const proofUrl = pubUrlData?.publicUrl;
       if (!proofUrl) {
-        alert("تعذر استخراج رابط صورة الإثبات.");
+        setMessage("تعذر استخراج رابط صورة الإثبات.");
         return;
       }
 
@@ -923,11 +982,11 @@ export default function Home() {
         });
 
       if (subError) {
-        alert("تعذر حفظ إثبات الإنجاز: " + subError.message);
+        setMessage("تعذر حفظ إثبات الإنجاز: " + subError.message);
         return;
       }
 
-      alert("تم رفع صورة إثبات الإنجاز وإرسال المهمة للدكتور بنجاح!");
+      setMessage("تم رفع صورة إثبات الإنجاز وإرسال المهمة للدكتور بنجاح!");
       closeProofModal();
       await refresh();
     } finally {
@@ -938,12 +997,14 @@ export default function Home() {
   async function reviewSubmission(id: string, status: "approved" | "rejected") {
     if (!supabase || !session) return;
     await supabase.from("task_submissions").update({ status, reviewed_by: session.user.id }).eq("id", id);
+    setMessage(status === "approved" ? "تم اعتماد الإنجاز بنجاح." : "تم رفض الإنجاز.");
     await refresh();
   }
 
   async function reviewMember(id: string, status: "active" | "rejected") {
     if (!supabase) return;
     await supabase.from("camp_memberships").update({ status }).eq("id", id);
+    setMessage(status === "active" ? "تم قبول العضوية وتفعيل الحساب." : "تم رفض طلب الانضمام.");
     await refresh();
   }
 
@@ -956,8 +1017,9 @@ export default function Home() {
     const activeMap = new Map<string, { id: string; name: string; elapsedMins: number }>();
 
     liveSessions.forEach(s => {
+      const hasExplicitEnded = Boolean(s.ended_at) || s.status === "completed";
       const note = String(s.session_note || "");
-      const isLiveNow = note.startsWith("جاري المذاكرة الآن") || Number(s.focus_minutes || 0) === 0;
+      const isLiveNow = !hasExplicitEnded && (s.status === "active" || note.startsWith("جاري المذاكرة الآن"));
       if (!isLiveNow) return;
 
       const uid = s.student_id;
@@ -1051,7 +1113,7 @@ export default function Home() {
   const currentStudyDayKey = useMemo(() => {
     const nowShifted = new Date(Date.now() - 5 * 60 * 60 * 1000);
     return nowShifted.toISOString().slice(0, 10);
-  }, [liveSessions, tab]);
+  }, [liveSessions]);
 
   useEffect(() => {
     const saved = localStorage.getItem("qemma_pinned_day_honoree");
@@ -1150,7 +1212,7 @@ export default function Home() {
           body: `مبروك يا ${studentName}، تم تثبيت وسام تكريم اليوم باسمك تقديراً لالتزامك وإنجازك اليوم (${currentStudyDayKey}).`
         }]);
       }
-      alert(`تم تثبيت وسام تكريم اليوم باسم ${studentName}!`);
+      setMessage(`تم تثبيت وسام تكريم اليوم باسم ${studentName}!`);
     } finally {
       setHonoringStudentId(null);
     }
@@ -1254,8 +1316,19 @@ export default function Home() {
       setIbadah(updatedIbadah);
       localStorage.setItem("qemma_ibadah", JSON.stringify(updatedIbadah));
     }
-    alert(`ما شاء الله! تم تسجيل ورد اليوم، والورد القادم تلقائياً هو: ${nextLabel}`);
+    setMessage(`ما شاء الله! تم تسجيل ورد اليوم، والورد القادم تلقائياً هو: ${nextLabel}`);
   };
+
+  async function executeConfirmedAction() {
+    if (!confirmState) return;
+    setConfirmBusy(true);
+    try {
+      await confirmState.onConfirm();
+    } finally {
+      setConfirmBusy(false);
+      setConfirmState(null);
+    }
+  }
 
   return (
     <main className="appShell">
@@ -1275,7 +1348,7 @@ export default function Home() {
             <label>كلمة المرور<input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} /></label>
             <button className="primary" disabled={busy}>{busy ? "جارٍ..." : "تنفيذ"}</button>
           </form>
-          {message && <Notice>{message}</Notice>}
+          {message && <Notice onDismiss={() => setMessage("")}>{message}</Notice>}
         </section>
       ) : loading ? (
         <section className="card"><p>جارٍ التحميل...</p></section>
@@ -1377,7 +1450,7 @@ export default function Home() {
               </div>
             </div>
 
-            {message && <Notice>{message}</Notice>}
+            {message && <Notice onDismiss={() => setMessage("")}>{message}</Notice>}
 
             {!camp ? (
               <section className="card"><h2>لم يتم إنشاء المنصة بعد</h2></section>
@@ -1501,7 +1574,7 @@ export default function Home() {
                             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                               <button className="soft small" style={{ flex: 1, background: "#334155", color: "#fff", border: "none" }} onClick={() => setInspectingStudentId(st.studentId)}>معاينة المهام</button>
                               <button className="primary small" style={{ flex: 1, background: "#0284c7", color: "#fff", border: "none" }} onClick={() => sendEncouragementNudge(st.studentId, st.studentName)}>إرسال تشجيع</button>
-                              <button className="danger small" style={{ border: "none" }} onClick={() => removeStudentFromCamp(st.membershipId, st.studentId, st.studentName)}>إزالة</button>
+                              <button className="danger small" style={{ border: "none" }} onClick={() => requestRemoveStudentFromCamp(st.membershipId, st.studentId, st.studentName)}>إزالة</button>
                             </div>
                           </div>
                         );
@@ -1991,7 +2064,7 @@ export default function Home() {
                                       <button type="button" className="soft small" onClick={() => startEditingTask(t)}>
                                         تعديل
                                       </button>
-                                      <button type="button" className="danger small" onClick={() => deleteMyTask(t.id, t.title)}>
+                                      <button type="button" className="danger small" onClick={() => requestDeleteMyTask(t.id, t.title)}>
                                         حذف
                                       </button>
                                     </>
@@ -2325,9 +2398,23 @@ export default function Home() {
 
                 {tab === "notifications" && !isDoctor && (
                   <section className="card">
-                    <h2>الإشعارات ورسائل التشجيع وردود الدكتور</h2>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "14px" }}>
+                      <h2 style={{ margin: 0 }}>الإشعارات ورسائل التشجيع وردود الدكتور</h2>
+                      {notifications.length > 0 && (
+                        <button type="button" className="soft small" onClick={markAllNotificationsRead}>
+                          تحديد الكل كمقروء
+                        </button>
+                      )}
+                    </div>
                     {notifications.length === 0 ? <Empty>لا توجد إشعارات جديدة.</Empty> : notifications.map(n => (
-                      <div key={n.id} className="task"><b>{n.title || "تنبيه"}</b><p>{n.body}</p></div>
+                      <div
+                        key={n.id}
+                        className="task"
+                        style={{ opacity: n.is_read ? 0.72 : 1, borderRight: n.is_read ? "3px solid #cbd5e1" : "3px solid #0284c7" }}
+                      >
+                        <b>{n.title || "تنبيه"} {n.is_read ? <small style={{ color: "#64748b" }}>(مقروء)</small> : null}</b>
+                        <p>{n.body}</p>
+                      </div>
                     ))}
                   </section>
                 )}
@@ -2446,7 +2533,7 @@ export default function Home() {
                         <div className="actions">
                           <button className="primary small" onClick={() => reviewMember(m.id, "active")}>قبول</button>
                           <button className="danger small" onClick={() => reviewMember(m.id, "rejected")}>رفض</button>
-                          <button className="danger small" onClick={() => removeStudentFromCamp(m.id, m.student_id, m.student?.full_name || "طالب")}>إزالة</button>
+                          <button className="danger small" onClick={() => requestRemoveStudentFromCamp(m.id, m.student_id, m.student?.full_name || "طالب")}>إزالة</button>
                         </div>
                       </div>
                     ))}
@@ -2497,6 +2584,56 @@ export default function Home() {
             )}
           </section>
         </>
+      )}
+
+      {confirmState && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.75)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 10000
+          }}
+        >
+          <div
+            style={{
+              background: "#0f172a",
+              color: "#f8fafc",
+              border: "1px solid #334155",
+              borderRadius: "16px",
+              padding: "22px",
+              width: "100%",
+              maxWidth: "420px"
+            }}
+          >
+            <h3 style={{ color: "#fbbf24", marginTop: 0, marginBottom: "8px" }}>{confirmState.title}</h3>
+            <p style={{ margin: "0 0 18px", fontSize: "0.92rem", color: "#e2e8f0", lineHeight: "1.6" }}>
+              {confirmState.description}
+            </p>
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="soft small"
+                disabled={confirmBusy}
+                onClick={() => setConfirmState(null)}
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                className="danger small"
+                disabled={confirmBusy}
+                onClick={executeConfirmedAction}
+              >
+                {confirmBusy ? "جارٍ التنفيذ..." : confirmState.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {proofTask && (
@@ -2637,7 +2774,19 @@ function Stat({ label, value }: { label: string, value: any }) {
   return (<div className="statCard card"><small>{label}</small><div className="statVal">{value}</div></div>);
 }
 
-function Notice({ children }: { children: ReactNode }) { return <div className="notice">{children}</div>; }
+function Notice({ children, onDismiss }: { children: ReactNode; onDismiss?: () => void }) {
+  return (
+    <div className="notice" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+      <span>{children}</span>
+      {onDismiss && (
+        <button type="button" className="soft small" onClick={onDismiss}>
+          إغلاق
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Empty({ children }: { children: ReactNode }) { return <div className="empty">{children}</div>; }
 
 function Brand() {
