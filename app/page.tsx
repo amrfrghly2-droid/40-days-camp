@@ -16,6 +16,27 @@ type ConfirmState = {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+function formatDurationHoursMins(totalMinutesInput: number): string {
+  const mins = Math.max(0, Math.floor(Number(totalMinutesInput) || 0));
+  if (mins < 60) {
+    return `${mins} دقيقة`;
+  }
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+
+  const hourText =
+    hours === 1
+      ? "ساعة"
+      : hours === 2
+      ? "ساعتين"
+      : `${hours} ساعات`;
+
+  if (remMins === 0) {
+    return hourText;
+  }
+  return `${hourText} و${remMins} دقيقة`;
+}
+
 export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -77,6 +98,7 @@ export default function Home() {
   const [pomoSeconds, setPomoSeconds] = useState(60 * 60);
   const [pomoRunning, setPomoRunning] = useState(false);
   const [pomoMode, setPomoMode] = useState<"focus" | "break">("focus");
+  const [pomoEndAt, setPomoEndAt] = useState<number | null>(null);
 
   const [ibadah, setIbadah] = useState({
     fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false, azkarSabah: false, azkarMasaa: false, quran: false
@@ -282,27 +304,132 @@ export default function Home() {
     };
   }, [activeTimerTaskId]);
 
+  const persistPomoState = (next: {
+    running: boolean;
+    mode: "focus" | "break";
+    seconds: number;
+    endAt: number | null;
+  }) => {
+    localStorage.setItem("qemma_pomo_state", JSON.stringify(next));
+  };
+
+  useEffect(() => {
+    const savedPomo = localStorage.getItem("qemma_pomo_state");
+    if (!savedPomo) return;
+    try {
+      const parsed = JSON.parse(savedPomo) as {
+        running?: boolean;
+        mode?: "focus" | "break";
+        seconds?: number;
+        endAt?: number | null;
+      };
+      const modeVal: "focus" | "break" = parsed.mode === "break" ? "break" : "focus";
+      if (parsed.running && parsed.endAt) {
+        const remainingSec = Math.ceil((parsed.endAt - Date.now()) / 1000);
+        if (remainingSec > 0) {
+          setPomoMode(modeVal);
+          setPomoSeconds(remainingSec);
+          setPomoEndAt(parsed.endAt);
+          setPomoRunning(true);
+          return;
+        }
+        const nextMode: "focus" | "break" = modeVal === "focus" ? "break" : "focus";
+        const nextSecs = nextMode === "focus" ? 60 * 60 : 10 * 60;
+        setPomoMode(nextMode);
+        setPomoSeconds(nextSecs);
+        setPomoEndAt(null);
+        setPomoRunning(false);
+        persistPomoState({ running: false, mode: nextMode, seconds: nextSecs, endAt: null });
+        setMessage(
+          modeVal === "focus"
+            ? "عاش يا بطل! انتهت ساعة التركيز أثناء غيابك، خذ 10 دقائق استراحة."
+            : "انتهت الاستراحة! يلا نكمل ساعة تركيز جديدة."
+        );
+        return;
+      }
+      setPomoMode(modeVal);
+      if (typeof parsed.seconds === "number" && parsed.seconds > 0) {
+        setPomoSeconds(parsed.seconds);
+      }
+      setPomoRunning(false);
+      setPomoEndAt(null);
+    } catch (_e) {}
+  }, []);
+
   useEffect(() => {
     if (!pomoRunning) return;
-    const id = window.setInterval(() => {
-      setPomoSeconds(prev => {
-        if (prev <= 1) {
-          setPomoRunning(false);
-          if (pomoMode === "focus") {
-            setPomoMode("break");
-            setMessage("عاش يا بطل! خلصت ساعة كاملة من التركيز، خذ 10 دقائق استراحة لتجديد طاقتك والأذكار.");
-            return 10 * 60;
-          } else {
-            setPomoMode("focus");
-            setMessage("انتهت الاستراحة! يلا بينا نكمل ساعة جديدة في رحلة القمة.");
-            return 60 * 60;
-          }
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [pomoRunning, pomoMode]);
+
+    const targetEnd = pomoEndAt ?? Date.now() + pomoSeconds * 1000;
+    if (!pomoEndAt) {
+      setPomoEndAt(targetEnd);
+      persistPomoState({ running: true, mode: pomoMode, seconds: pomoSeconds, endAt: targetEnd });
+    }
+
+    const syncPomo = () => {
+      const rem = Math.max(0, Math.ceil((targetEnd - Date.now()) / 1000));
+      if (rem > 0) {
+        setPomoSeconds(rem);
+        persistPomoState({ running: true, mode: pomoMode, seconds: rem, endAt: targetEnd });
+        return;
+      }
+
+      if (pomoMode === "focus") {
+        const breakSecs = 10 * 60;
+        const breakEnd = Date.now() + breakSecs * 1000;
+        setPomoMode("break");
+        setPomoSeconds(breakSecs);
+        setPomoEndAt(breakEnd);
+        persistPomoState({ running: true, mode: "break", seconds: breakSecs, endAt: breakEnd });
+        setMessage("عاش يا بطل! خلصت ساعة كاملة من التركيز، خذ 10 دقائق استراحة لتجديد طاقتك والأذكار.");
+      } else {
+        const focusSecs = 60 * 60;
+        const focusEnd = Date.now() + focusSecs * 1000;
+        setPomoMode("focus");
+        setPomoSeconds(focusSecs);
+        setPomoEndAt(focusEnd);
+        persistPomoState({ running: true, mode: "focus", seconds: focusSecs, endAt: focusEnd });
+        setMessage("انتهت الاستراحة! يلا بينا نكمل ساعة جديدة في رحلة القمة.");
+      }
+    };
+
+    syncPomo();
+    const id = window.setInterval(syncPomo, 1000);
+    const onWake = () => syncPomo();
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
+  }, [pomoRunning, pomoEndAt, pomoMode, pomoSeconds]);
+
+  const handleTogglePomo = () => {
+    if (pomoRunning) {
+      const rem = pomoEndAt ? Math.max(0, Math.ceil((pomoEndAt - Date.now()) / 1000)) : pomoSeconds;
+      setPomoRunning(false);
+      setPomoEndAt(null);
+      setPomoSeconds(rem);
+      persistPomoState({ running: false, mode: pomoMode, seconds: rem, endAt: null });
+    } else {
+      const secs = pomoSeconds > 0 ? pomoSeconds : (pomoMode === "focus" ? 60 * 60 : 10 * 60);
+      const nextEnd = Date.now() + secs * 1000;
+      setPomoSeconds(secs);
+      setPomoEndAt(nextEnd);
+      setPomoRunning(true);
+      persistPomoState({ running: true, mode: pomoMode, seconds: secs, endAt: nextEnd });
+    }
+  };
+
+  const handleResetPomo = (targetMode: "focus" | "break") => {
+    const secs = targetMode === "focus" ? 60 * 60 : 10 * 60;
+    setPomoRunning(false);
+    setPomoMode(targetMode);
+    setPomoSeconds(secs);
+    setPomoEndAt(null);
+    persistPomoState({ running: false, mode: targetMode, seconds: secs, endAt: null });
+  };
 
   async function loadAll(userId: string) {
     if (!supabase) return;
@@ -664,7 +791,7 @@ export default function Home() {
     const taskTitles = studentTasks.slice(0, 8).map(t => `${t.title} (${t.subject || "عام"})`).join(" - ");
 
     setDocSubjects(taskTitles || "مهام اليوم الدراسية");
-    setDocHours(`${minsToday} دقيقة مسجلة اليوم`);
+    setDocHours(`${formatDurationHoursMins(minsToday)} مسجلة اليوم`);
     setDocNotes(studentTasks.length > 0 ? `عدد المهام المسجلة: ${studentTasks.length}` : "متابعة يومية");
     setDocReportTitle(`تقرير يومي | ${todayStr}`);
   }
@@ -925,7 +1052,7 @@ export default function Home() {
 
     if (activeTimerTaskId === taskId) {
       await finalizeExistingTimer(taskId, currentSpent);
-      setMessage("تم إيقاف المؤقت وحفظ دقائق التركيز بنجاح.");
+      setMessage("تم إيقاف المؤقت وحفظ وقت التركيز بنجاح.");
       await refresh();
       return;
     }
@@ -1610,7 +1737,7 @@ export default function Home() {
                           </div>
                           <div style={{ fontSize: "0.82rem", color: "#94a3b8", marginBottom: "6px" }}>
                             <span>المهام المنجزة: <b>{item.completed} من {item.total}</b></span>
-                            <span style={{ float: "left" }}>وقت التركيز: <b>{item.totalMins} دقيقة</b></span>
+                            <span style={{ float: "left" }}>وقت التركيز: <b>{formatDurationHoursMins(item.totalMins)}</b></span>
                           </div>
                           <div style={{ width: "100%", background: "#0f172a", height: "10px", borderRadius: "5px", overflow: "hidden", marginBottom: "12px" }}>
                             <div style={{ width: `${item.percent}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "5px", transition: "width 0.6s ease" }}></div>
@@ -1707,7 +1834,7 @@ export default function Home() {
                               <div key={t.id} style={{ background: "#0f172a", padding: "12px 16px", borderRadius: "10px", border: "1px solid #334155", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                                 <div>
                                   <b style={{ color: "#fff" }}>{t.title}</b>
-                                  <small style={{ display: "block", color: "#94a3b8" }}>المادة: {t.subject} · الوقت المسجل: <b>{t.time_spent || 0} دقيقة</b></small>
+                                  <small style={{ display: "block", color: "#94a3b8" }}>المادة: {t.subject} · الوقت المسجل: <b>{formatDurationHoursMins(t.time_spent || 0)}</b></small>
                                 </div>
                                 <span style={{ color: "#34d399", fontWeight: "bold" }}>ضمن مهام اليوم</span>
                               </div>
@@ -1919,7 +2046,7 @@ export default function Home() {
                         <input
                           value={docHours}
                           onChange={e => setDocHours(e.target.value)}
-                          placeholder="مثال: 8 ساعات متاحة / 180 دقيقة مسجلة اليوم"
+                          placeholder="مثال: 8 ساعات متاحة / 3 ساعات مسجلة اليوم"
                           style={{ marginTop: "4px" }}
                         />
                       </label>
@@ -2155,7 +2282,7 @@ export default function Home() {
                                 <div className="taskTop">
                                   <div>
                                     <b>{t.title}</b>
-                                    <small>{t.subject || "عام"} · الوقت المسجل: <b>{t.time_spent || 0} دقيقة</b></small>
+                                    <small>{t.subject || "عام"} · الوقت المسجل: <b>{formatDurationHoursMins(t.time_spent || 0)}</b></small>
                                   </div>
                                   <span className="points">نقاط نهاية اليوم</span>
                                 </div>
@@ -2235,14 +2362,17 @@ export default function Home() {
                         <div style={{ fontSize: "2.8rem", fontWeight: "900", margin: "10px 0", letterSpacing: "2px" }}>
                           {String(Math.floor(pomoSeconds / 60)).padStart(2, "0")}:{String(pomoSeconds % 60).padStart(2, "0")}
                         </div>
+                        <small style={{ display: "block", color: "#cbd5e1", marginBottom: "10px" }}>
+                          يعمل بدقة بالوقت الفعلي حتى لو انتقلت لتبويب أو موقع آخر
+                        </small>
                         <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
-                          <button className="primary" style={{ background: "#d9b66c", color: "#101b36" }} onClick={() => setPomoRunning(!pomoRunning)}>
+                          <button className="primary" style={{ background: "#d9b66c", color: "#101b36" }} onClick={handleTogglePomo}>
                             {pomoRunning ? "إيقاف مؤقت" : "ابدأ الساعة"}
                           </button>
-                          <button className="soft" onClick={() => { setPomoRunning(false); setPomoMode("focus"); setPomoSeconds(60 * 60); }}>
+                          <button className="soft" onClick={() => handleResetPomo("focus")}>
                             إعادة ضبط (ساعة)
                           </button>
-                          <button className="soft" onClick={() => { setPomoRunning(false); setPomoMode("break"); setPomoSeconds(10 * 60); }}>
+                          <button className="soft" onClick={() => handleResetPomo("break")}>
                             استراحة (10د)
                           </button>
                         </div>
@@ -2263,7 +2393,7 @@ export default function Home() {
                                 <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: "3px" }}>جلسة تركيز نشطة</div>
                               </div>
                               <span style={{ background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
-                                مركز منذ {st.elapsedMins} دقيقة
+                                مركز منذ {formatDurationHoursMins(st.elapsedMins)}
                               </span>
                             </div>
                           ))}
@@ -2273,7 +2403,7 @@ export default function Home() {
 
                     <section className="card">
                       <h2>سجل إنجازات وجلسات اليوم</h2>
-                      <p className="muted" style={{ marginBottom: "15px" }}>إجمالي دقائق التركيز والدراسة التي أنجزها أبطال المنصة اليوم:</p>
+                      <p className="muted" style={{ marginBottom: "15px" }}>إجمالي وقت التركيز والدراسة الذي أنجزه أبطال المنصة اليوم:</p>
                       {todayStats.length === 0 ? (
                         <Empty>مفيش حد سجل جلسات مذاكرة النهارده لسه.</Empty>
                       ) : (
@@ -2283,7 +2413,7 @@ export default function Home() {
                               <div>
                                 <b>{idx === 0 ? "الأول: " : "نشط: "} {info.name}</b>
                               </div>
-                              <span className="points">{info.totalMins} دقيقة تركيز</span>
+                              <span className="points">{formatDurationHoursMins(info.totalMins)} تركيز</span>
                             </div>
                           ))}
                         </div>
@@ -2415,7 +2545,7 @@ export default function Home() {
                       )}
 
                       {dailyHonorStats.length === 0 ? (
-                        <Empty>لم يسجل أحد دقائق مذاكرة في يوم المذاكرة الحالي بعد — ابدأوا من 5 الفجر وكونوا أول الأبطال!</Empty>
+                        <Empty>لم يسجل أحد وقت مذاكرة في يوم المذاكرة الحالي بعد — ابدأوا من 5 الفجر وكونوا أول الأبطال!</Empty>
                       ) : (
                         dailyHonorStats.map(([uid, info], idx) => {
                           const isPinned = pinnedDayHonoreeId === uid;
@@ -2440,7 +2570,7 @@ export default function Home() {
                                 </b>
                               </div>
                               <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                                <span className="points">{info.totalMins} دقيقة</span>
+                                <span className="points">{formatDurationHoursMins(info.totalMins)}</span>
                                 {isDoctor && (
                                   <button
                                     type="button"
@@ -2461,14 +2591,14 @@ export default function Home() {
                     <div className="grid2">
                       <section className="card" style={{ borderRight: "4px solid #0284c7" }}>
                         <h2>📅 إنجاز الأسبوع (لوحده)</h2>
-                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي دقائق التركيز خلال آخر 7 أيام.</p>
+                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي وقت التركيز خلال آخر 7 أيام.</p>
                         {weeklyHonorStats.length === 0 ? (
                           <Empty>لا توجد إنجازات أسبوعية مسجلة بعد.</Empty>
                         ) : (
                           weeklyHonorStats.map(([uid, info], idx) => (
                             <div className="listrow" key={uid}>
                               <div><b>{idx === 0 ? "🏆 بطل الأسبوع: " : "متميز: "} {info.name}</b></div>
-                              <span className="points">{info.totalMins} دقيقة</span>
+                              <span className="points">{formatDurationHoursMins(info.totalMins)}</span>
                             </div>
                           ))
                         )}
@@ -2476,14 +2606,14 @@ export default function Home() {
 
                       <section className="card" style={{ borderRight: "4px solid #10b981" }}>
                         <h2>🗓️ إنجاز الشهر (لوحده)</h2>
-                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي دقائق التركيز خلال الشهر الحالي.</p>
+                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي وقت التركيز خلال الشهر الحالي.</p>
                         {monthlyHonorStats.length === 0 ? (
                           <Empty>لا توجد إنجازات شهرية مسجلة بعد.</Empty>
                         ) : (
                           monthlyHonorStats.map(([uid, info], idx) => (
                             <div className="listrow" key={uid}>
                               <div><b>{idx === 0 ? "👑 بطل الشهر: " : "مثابر: "} {info.name}</b></div>
-                              <span className="points">{info.totalMins} دقيقة</span>
+                              <span className="points">{formatDurationHoursMins(info.totalMins)}</span>
                             </div>
                           ))
                         )}
