@@ -327,6 +327,16 @@ export default function Home() {
         if (pr?.id) nameMap[pr.id] = pr.full_name || "طالب";
       });
 
+      const enrichedLeaderboard = (lb.data || []).map((row: any) => ({
+        ...row,
+        student_name:
+          row?.student_name ||
+          row?.full_name ||
+          row?.name ||
+          nameMap[row?.student_id] ||
+          "طالب"
+      }));
+
       const enrichedDisc = (discRaw.data || []).map((d: any) => ({
         ...d,
         student: { full_name: nameMap[d.student_id] || "مشارِك" }
@@ -339,7 +349,7 @@ export default function Home() {
 
       setTasks(t.data || []);
       setAnnouncements(a.data || []);
-      setLeaderboard(lb.data || []);
+      setLeaderboard(enrichedLeaderboard);
       setNotifications(notif.data || []);
       setStudentReports(rep.data || []);
       setDiscussions(enrichedDisc);
@@ -2385,12 +2395,28 @@ export default function Home() {
                       {leaderboard.length === 0 ? (
                         <Empty>لا توجد نقاط مسجلة بعد.</Empty>
                       ) : (
-                        leaderboard.map((l, idx) => (
-                          <div className="listrow" key={l.student_id}>
-                            <div><b>{idx === 0 ? "الأول: " : "متنافس: "} {l.student_name}</b></div>
-                            <span className="points">{l.total_points} نقطة</span>
-                          </div>
-                        ))
+                        leaderboard.map((l, idx) => {
+                          const displayName =
+                            l.student_name ||
+                            l.full_name ||
+                            l.name ||
+                            members.find(m => m.student_id === l.student_id)?.student?.full_name ||
+                            "طالب";
+                          const rankLabel =
+                            idx === 0
+                              ? "🥇 الأول: "
+                              : idx === 1
+                              ? "🥈 الثاني: "
+                              : idx === 2
+                              ? "🥉 الثالث: "
+                              : `${idx + 1}. `;
+                          return (
+                            <div className="listrow" key={l.student_id || idx}>
+                              <div><b>{rankLabel}{displayName}</b></div>
+                              <span className="points">{l.total_points} نقطة</span>
+                            </div>
+                          );
+                        })
                       )}
                     </section>
                   </div>
