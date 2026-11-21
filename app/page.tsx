@@ -1327,15 +1327,59 @@ export default function Home() {
 
   const todayStats = useMemo(() => {
     const map: Record<string, { name: string; totalMins: number }> = {};
-    liveSessions.forEach(s => {
-      if (s.started_at && getStudyDayKey(s.started_at) === currentStudyDayKey) {
-        const uid = s.student_id;
-        if (!map[uid]) map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0 };
-        map[uid].totalMins += (Number(s.focus_minutes) || 0);
+    const activeSessionIdSet = new Set<string>();
+    const activeStudentIds = new Set<string>();
+
+    if (activeTimerTaskId && session?.user?.id) {
+      activeStudentIds.add(session.user.id);
+      if (activeLiveSessionId) {
+        activeSessionIdSet.add(activeLiveSessionId);
       }
+    }
+
+    liveSessions.forEach(s => {
+      if (!s.started_at || getStudyDayKey(s.started_at) !== currentStudyDayKey) return;
+      const uid = s.student_id;
+      if (!uid) return;
+      if (!map[uid]) {
+        map[uid] = {
+          name: s.student?.full_name || (uid === session?.user?.id ? (profile?.full_name || "أنت") : "طالب"),
+          totalMins: 0
+        };
+      }
+      const savedMins = Math.max(0, Number(s.focus_minutes) || 0);
+      const isCurrentlyOpenSession =
+        activeSessionIdSet.has(s.id) ||
+        (!s.ended_at && s.status === "active");
+      const startedMs = new Date(s.started_at).getTime();
+      const elapsedOpenMins =
+        isCurrentlyOpenSession && !Number.isNaN(startedMs)
+          ? Math.max(0, Math.floor((Date.now() - startedMs) / 60000))
+          : 0;
+      map[uid].totalMins += Math.max(savedMins, elapsedOpenMins);
     });
+
+    const myUserId = session?.user?.id;
+    const mySavedTaskMins = tasks
+      .filter(t => t.student_id === myUserId)
+      .reduce((acc, t) => {
+        const localSec = taskSecondsById[t.id];
+        const mins =
+          localSec !== undefined
+            ? Math.floor(localSec / 60)
+            : Math.max(0, Number(t.time_spent) || 0);
+        return acc + mins;
+      }, 0);
+
+    if (myUserId && mySavedTaskMins > 0) {
+      if (!map[myUserId]) {
+        map[myUserId] = { name: profile?.full_name || "أنت", totalMins: 0 };
+      }
+      map[myUserId].totalMins = Math.max(map[myUserId].totalMins, mySavedTaskMins);
+    }
+
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, currentStudyDayKey]);
+  }, [liveSessions, currentStudyDayKey, session, profile, tasks, taskSecondsById, activeTimerTaskId, activeLiveSessionId]);
 
   const smartAnalytics = useMemo(() => {
     return members.map(m => {
@@ -1397,21 +1441,11 @@ export default function Home() {
 
   const dailyHonorStats = useMemo(() => {
     const map: Record<string, { name: string; totalMins: number }> = {};
-    liveSessions.forEach(s => {
-      if (!s.started_at) return;
-      if (getStudyDayKey(s.started_at) === currentStudyDayKey) {
-        const uid = s.student_id;
-        if (!map[uid]) {
-          map[uid] = {
-            name: s.student?.full_name || "طالب",
-            totalMins: 0
-          };
-        }
-        map[uid].totalMins += Number(s.focus_minutes) || 0;
-      }
+    todayStats.forEach(([uid, info]) => {
+      map[uid] = { name: info.name, totalMins: info.totalMins };
     });
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, currentStudyDayKey]);
+  }, [todayStats]);
 
   const weeklyHonorStats = useMemo(() => {
     const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -2467,20 +2501,42 @@ export default function Home() {
                     </section>
 
                     <section className="card">
-                      <h2>سجل إنجازات وجلسات اليوم</h2>
-                      <p className="muted" style={{ marginBottom: "15px" }}>إجمالي وقت التركيز والدراسة الذي أنجزه أبطال المنصة اليوم:</p>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
+                        <h2 style={{ margin: 0 }}>سجل إنجازات وجلسات اليوم (من 5 الفجر)</h2>
+                        <span style={{ background: "#eff6ff", color: "#1d4ed8", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>
+                          يوم المذاكرة: {currentStudyDayKey}
+                        </span>
+                      </div>
+                      <p className="muted" style={{ marginBottom: "15px" }}>إجمالي وقت المذاكرة والتركيز لكل طالب منذ بداية اليوم الساعة 5:00 فجراً بالاسم والوقت الفعلي:</p>
                       {todayStats.length === 0 ? (
                         <Empty>مفيش حد سجل جلسات مذاكرة النهارده لسه.</Empty>
                       ) : (
                         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                          {todayStats.map(([uid, info], idx) => (
-                            <div className="listrow" key={uid} style={{ alignItems: "center" }}>
-                              <div>
-                                <b>{idx === 0 ? "الأول: " : "نشط: "} {info.name}</b>
+                          {todayStats.map(([uid, info], idx) => {
+                            const isMe = uid === session?.user?.id;
+                            return (
+                              <div
+                                className="listrow"
+                                key={uid}
+                                style={{
+                                  alignItems: "center",
+                                  background: isMe ? "#f0f9ff" : "transparent",
+                                  borderRadius: "10px",
+                                  padding: "10px 14px",
+                                  border: isMe ? "1px solid #38bdf8" : "1px solid #e2e8f0"
+                                }}
+                              >
+                                <div>
+                                  <b>
+                                    {idx === 0 ? "🥇 الأول: " : `${idx + 1}. `}
+                                    {info.name}
+                                    {isMe ? " (أنتِ)" : ""}
+                                  </b>
+                                </div>
+                                <span className="points">{formatDurationHoursMins(info.totalMins)}</span>
                               </div>
-                              <span className="points">{formatDurationHoursMins(info.totalMins)} تركيز</span>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </section>
