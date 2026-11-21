@@ -39,7 +39,7 @@ export default function Home() {
   const [inspectingStudentId, setInspectingStudentId] = useState<string | null>(null);
 
   const [myTaskTitle, setMyTaskTitle] = useState("");
-  const [myTaskSubject, setMyTaskSubject] = useState("الفيزياء");
+  const [myTaskSubject, setMyTaskSubject] = useState("القرآن الكريم");
   const [myTaskPoints, setMyTaskPoints] = useState("10");
 
   const [doctorMsgTitle, setDoctorMsgTitle] = useState("");
@@ -83,6 +83,20 @@ export default function Home() {
   const [pinnedDayHonoreeId, setPinnedDayHonoreeId] = useState<string>("");
   const [honoringStudentId, setHonoringStudentId] = useState<string | null>(null);
 
+  const [azkarModalType, setAzkarModalType] = useState<"sabah" | "masaa" | null>(null);
+
+  const [quranTracker, setQuranTracker] = useState<{
+    unitType: "quarter" | "page" | "half_juz";
+    stepIndex: number;
+    lastCompletedDayKey: string;
+    customStartLabel: string;
+  }>({
+    unitType: "quarter",
+    stepIndex: 0,
+    lastCompletedDayKey: "",
+    customStartLabel: "البقرة — الربع الأول"
+  });
+
   const [reqSubjects, setReqSubjects] = useState("");
   const [reqHours, setReqHours] = useState("");
   const [reqBacklogs, setReqBacklogs] = useState("");
@@ -109,6 +123,7 @@ export default function Home() {
   ];
 
   const availableSubjects = [
+    "القرآن الكريم",
     "الفيزياء",
     "الكيمياء",
     "الأحياء",
@@ -146,6 +161,40 @@ export default function Home() {
   const basePoints = useMemo(() => leaderboard.find(x => x.student_id === session?.user?.id)?.total_points ?? 0, [leaderboard, session]);
   const ibadahBonus = Object.values(ibadah).filter(Boolean).length * 10;
   const totalPoints = basePoints + ibadahBonus;
+
+  const currentAzkarBanner = useMemo(() => {
+    const hour = new Date().getHours();
+    if (hour >= 4 && hour < 12) {
+      return {
+        type: "sabah" as const,
+        done: ibadah.azkarSabah,
+        text: "☀️ وقت أذكار الصباح! اضغط هنا لقراءة أذكار الصباح وتسجيلها (+10 نقاط)"
+      };
+    }
+    if (hour >= 15 && hour < 23) {
+      return {
+        type: "masaa" as const,
+        done: ibadah.azkarMasaa,
+        text: "🌙 وقت أذكار المساء! اضغط هنا لقراءة أذكار المساء وتسجيلها (+10 نقاط)"
+      };
+    }
+    return null;
+  }, [ibadah.azkarSabah, ibadah.azkarMasaa, tab]);
+
+  const completeAzkarFromModal = (type: "sabah" | "masaa") => {
+    const key = type === "sabah" ? "azkarSabah" : "azkarMasaa";
+    if (!ibadah[key]) {
+      const updated = { ...ibadah, [key]: true };
+      setIbadah(updated);
+      localStorage.setItem("qemma_ibadah", JSON.stringify(updated));
+    }
+    setAzkarModalType(null);
+    alert(
+      type === "sabah"
+        ? "تقبّل الله منك! تم تسجيل أذكار الصباح (+10 نقاط)."
+        : "تقبّل الله منك! تم تسجيل أذكار المساء (+10 نقاط)."
+    );
+  };
 
   const levelInfo = useMemo(() => {
     if (totalPoints >= 1000) return { title: "المستوى 5: أسطورة أوائل الجمهورية", stage: "🍎" };
@@ -364,7 +413,7 @@ export default function Home() {
       camp_id: camp.id,
       student_id: session.user.id,
       title: myTaskTitle,
-      subject: myTaskSubject || "الفيزياء",
+      subject: myTaskSubject || "القرآن الكريم",
       points: Number(myTaskPoints) || 10,
       is_active: true
     }]);
@@ -374,7 +423,7 @@ export default function Home() {
 
   async function addSuggestedTaskToBoard(item: { subject: string; title: string }) {
     if (!supabase || !camp || !session) return;
-    const matchedSubject = availableSubjects.includes(item.subject) ? item.subject : "الفيزياء";
+    const matchedSubject = availableSubjects.includes(item.subject) ? item.subject : "القرآن الكريم";
     await supabase.from("tasks").insert([{
       camp_id: camp.id,
       student_id: session.user.id,
@@ -829,7 +878,7 @@ export default function Home() {
   const mySub = (id: string) => submissions.find(s => s.task_id === id);
 
   const currentlyStudying = useMemo(() => {
-    const activeMap = new Map<string, { id: string; name: string; subject: string; taskTitle: string; elapsedMins: number }>();
+    const activeMap = new Map<string, { id: string; name: string; elapsedMins: number }>();
 
     liveSessions.forEach(s => {
       const note = String(s.session_note || "");
@@ -841,38 +890,32 @@ export default function Home() {
 
       const startedAtMs = s.started_at ? new Date(s.started_at).getTime() : Date.now();
       const elapsedMins = Math.max(0, Math.floor((Date.now() - startedAtMs) / 60000));
-      const cleanTaskTitle = note.replace(/^جاري المذاكرة الآن:\s*/i, "") || "قيد التركيز";
 
       activeMap.set(uid, {
         id: uid,
         name: uid === session?.user?.id ? (profile?.full_name || "أنت") : (s.student?.full_name || "طالب"),
-        subject: s.subject || "عام",
-        taskTitle: cleanTaskTitle,
         elapsedMins
       });
     });
 
     if (activeTimerTaskId && session?.user?.id && !activeMap.has(session.user.id)) {
-      const activeTask = tasks.find(t => t.id === activeTimerTaskId);
       activeMap.set(session.user.id, {
         id: session.user.id,
         name: profile?.full_name || "أنت",
-        subject: activeTask?.subject || "مهمة خاصة",
-        taskTitle: activeTask?.title || "قيد التركيز",
         elapsedMins: Math.floor(taskSeconds / 60)
       });
     }
 
     return Array.from(activeMap.values());
-  }, [liveSessions, activeTimerTaskId, tasks, session, profile, taskSeconds]);
+  }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds]);
 
   const todayStats = useMemo(() => {
     const todayStr = today();
-    const map: Record<string, { name: string; totalMins: number; lastSubject: string }> = {};
+    const map: Record<string, { name: string; totalMins: number }> = {};
     liveSessions.forEach(s => {
       if (s.started_at && s.started_at.startsWith(todayStr)) {
         const uid = s.student_id;
-        if (!map[uid]) map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0, lastSubject: s.subject || "عام" };
+        if (!map[uid]) map[uid] = { name: s.student?.full_name || "طالب", totalMins: 0 };
         map[uid].totalMins += (Number(s.focus_minutes) || 0);
       }
     });
@@ -918,7 +961,7 @@ export default function Home() {
     });
 
     myTasks.forEach(t => {
-      const sub = t.subject || "الفيزياء";
+      const sub = t.subject || "القرآن الكريم";
       if (!map[sub]) map[sub] = { total: 0, completed: 0, totalMins: 0 };
       map[sub].total += 1;
       map[sub].totalMins += (Number(t.time_spent) || 0);
@@ -961,7 +1004,7 @@ export default function Home() {
   }, [currentStudyDayKey]);
 
   const dailyHonorStats = useMemo(() => {
-    const map: Record<string, { name: string; totalMins: number; lastSubject: string }> = {};
+    const map: Record<string, { name: string; totalMins: number }> = {};
     liveSessions.forEach(s => {
       if (!s.started_at) return;
       if (getStudyDayKey(s.started_at) === currentStudyDayKey) {
@@ -969,12 +1012,10 @@ export default function Home() {
         if (!map[uid]) {
           map[uid] = {
             name: s.student?.full_name || "طالب",
-            totalMins: 0,
-            lastSubject: s.subject || "عام"
+            totalMins: 0
           };
         }
         map[uid].totalMins += Number(s.focus_minutes) || 0;
-        if (s.subject) map[uid].lastSubject = s.subject;
       }
     });
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
@@ -1052,6 +1093,107 @@ export default function Home() {
     }
   }
 
+  const quranSurahs = [
+    "الفاتحة", "البقرة", "آل عمران", "النساء", "المائدة", "الأنعام", "الأعراف", "الأنفال",
+    "التوبة", "يونس", "هود", "يوسف", "الرعد", "إبراهيم", "الحجر", "النحل", "الإسراء",
+    "الكهف", "مريم", "طه", "الأنبياء", "الحج", "المؤمنون", "النور", "الفرقان", "الشعراء",
+    "النمل", "القصص", "العنكبوت", "الروم", "لقمان", "السجدة", "الأحزاب", "سبأ", "فاطر",
+    "يس", "الصافات", "ص", "الزمر", "غافر", "فصلت", "الشورى", "الزخرف", "الدخان", "الجاثية",
+    "الأحقاف", "محمد", "الفتح", "الحجرات", "ق", "الذاريات", "الطور", "النجم", "القمر",
+    "الرحمن", "الواقعة", "الحديد", "المجادلة", "الحشر", "الممتحنة", "الصف", "الجمعة",
+    "المنافقون", "التغابن", "الطلاق", "التحريم", "الملك", "القلم", "الحاقة", "المعارج",
+    "نوح", "الجن", "المزمل", "المدثر", "القيامة", "الإنسان", "المرسلات", "النبأ",
+    "النازعات", "عبس", "التكوير", "الانفطار", "المطففين", "الانشقاق", "البروج", "الطارق",
+    "الأعلى", "الغاشية", "الفجر", "البلد", "الشمس", "الليل", "الضحى", "الشرح", "التين",
+    "العلق", "القدر", "البينة", "الزلزلة", "العاديات", "القارعة", "التكاثر", "العصر",
+    "الهمزة", "الفيل", "قريش", "الماعون", "الكوثر", "الكافرون", "النصر", "المسد",
+    "الإخلاص", "الفلق", "الناس"
+  ];
+
+  const getQuranWirdLabel = (unitType: "quarter" | "page" | "half_juz", stepIndex: number, startLabel: string) => {
+    const safeIdx = Math.max(0, Number(stepIndex) || 0);
+    if (safeIdx === 0 && startLabel?.trim()) {
+      return startLabel.trim();
+    }
+    if (unitType === "quarter") {
+      const quarterNum = safeIdx + 1;
+      const hizbNum = Math.ceil(quarterNum / 4);
+      const quarterInHizb = ((quarterNum - 1) % 4) + 1;
+      const approxSurahIdx = Math.min(
+        quranSurahs.length - 1,
+        Math.floor((quarterNum - 1) / 4)
+      );
+      return `الربع ${quarterInHizb} من الحزب ${hizbNum} (قرب ${quranSurahs[approxSurahIdx]})`;
+    }
+    if (unitType === "half_juz") {
+      const halfNum = safeIdx + 1;
+      const juzNum = Math.ceil(halfNum / 2);
+      const halfInJuz = halfNum % 2 === 1 ? "النصف الأول" : "النصف الثاني";
+      return `${halfInJuz} من الجزء ${juzNum}`;
+    }
+    const pageNum = Math.min(604, safeIdx + 1);
+    return `صفحة ${pageNum} من المصحف الشريف`;
+  };
+
+  useEffect(() => {
+    const uid = session?.user?.id || "guest";
+    const saved = localStorage.getItem(`qemma_quran_wird_${uid}`);
+    if (!saved) return;
+    try {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === "object") {
+        setQuranTracker(prev => ({ ...prev, ...parsed }));
+      }
+    } catch (_e) {}
+  }, [session?.user?.id]);
+
+  const saveQuranTracker = (nextState: typeof quranTracker) => {
+    setQuranTracker(nextState);
+    const uid = session?.user?.id || "guest";
+    localStorage.setItem(`qemma_quran_wird_${uid}`, JSON.stringify(nextState));
+  };
+
+  const todayWirdLabel = useMemo(() => {
+    return getQuranWirdLabel(
+      quranTracker.unitType,
+      quranTracker.stepIndex,
+      quranTracker.customStartLabel
+    );
+  }, [quranTracker]);
+
+  const nextDayWirdLabel = useMemo(() => {
+    return getQuranWirdLabel(
+      quranTracker.unitType,
+      quranTracker.stepIndex + 1,
+      quranTracker.customStartLabel
+    );
+  }, [quranTracker]);
+
+  const isTodayWirdCompleted = quranTracker.lastCompletedDayKey === currentStudyDayKey;
+
+  const completeTodayQuranWird = () => {
+    if (isTodayWirdCompleted) return;
+    const nextStep = quranTracker.stepIndex + 1;
+    const nextLabel = getQuranWirdLabel(
+      quranTracker.unitType,
+      nextStep,
+      quranTracker.customStartLabel
+    );
+    const updated = {
+      ...quranTracker,
+      stepIndex: nextStep,
+      lastCompletedDayKey: currentStudyDayKey
+    };
+    saveQuranTracker(updated);
+
+    if (!ibadah.quran) {
+      const updatedIbadah = { ...ibadah, quran: true };
+      setIbadah(updatedIbadah);
+      localStorage.setItem("qemma_ibadah", JSON.stringify(updatedIbadah));
+    }
+    alert(`ما شاء الله! تم تسجيل ورد اليوم، والورد القادم تلقائياً هو: ${nextLabel}`);
+  };
+
   return (
     <main className="appShell">
       {!supabase ? (
@@ -1128,6 +1270,34 @@ export default function Home() {
           </aside>
 
           <section className="content">
+            {!isDoctor && currentAzkarBanner && (
+              <div
+                onClick={() => setAzkarModalType(currentAzkarBanner.type)}
+                style={{
+                  background: currentAzkarBanner.type === "sabah"
+                    ? "linear-gradient(90deg, #f59e0b, #d97706)"
+                    : "linear-gradient(90deg, #1e3a8a, #312e81)",
+                  color: "#ffffff",
+                  padding: "12px 18px",
+                  borderRadius: "12px",
+                  marginBottom: "16px",
+                  cursor: "pointer",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                  fontWeight: "bold",
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.15)"
+                }}
+              >
+                <span>{currentAzkarBanner.text}</span>
+                <span style={{ background: "rgba(255,255,255,0.2)", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem" }}>
+                  {currentAzkarBanner.done ? "✅ تم التسجيل اليوم" : "اضغط للقراءة والتسجيل"}
+                </span>
+              </div>
+            )}
+
             <header className="pageHead" style={{ borderBottom: "2px solid #e2e8f0", paddingBottom: "15px", marginBottom: "20px" }}>
               <div>
                 <div className="eyebrow" style={{ color: "#2563eb", fontWeight: "bold" }}>منصة متابعة دكتور عمر جمال</div>
@@ -1209,7 +1379,7 @@ export default function Home() {
                           </select>
                         </label>
                         <label style={{ color: "#cbd5e1" }}>عنوان المهمة أو الفصل
-                          <input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: الباب الأول جولوجيا / أحكام النون / فقه" style={{ marginTop: "4px" }} />
+                          <input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: ورد القرآن / الباب الأول جولوجيا / فقه" style={{ marginTop: "4px" }} />
                         </label>
                       </div>
                       <button className="primary" style={{ marginTop: "12px", background: "#0284c7" }}>إضافة المهمة لجدول المادة</button>
@@ -1688,7 +1858,7 @@ export default function Home() {
                     <h2>جدول المهام ومؤقت المذاكرة (بلا حدود)</h2>
                     <form className="form inlineForm" onSubmit={createMyTask} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
                       <h3>أضف مهمة جديدة</h3>
-                      <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: مذاكرة 3 فصول فيزياء وباب جولوجيا" /></label>
+                      <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: حفظ ورد القرآن / مذاكرة 3 فصول فيزياء" /></label>
                       <label>المادة
                         <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}>
                           {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
@@ -1801,7 +1971,7 @@ export default function Home() {
                             <div key={st.id || i} style={{ background: "#f0fdf4", border: "1px solid #10b981", padding: "12px 16px", borderRadius: "10px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                               <div>
                                 <b style={{ color: "#065f46" }}>{st.name} (يذاكر الآن)</b>
-                                <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: "3px" }}>المادة: <b>{st.subject}</b> — المهمة: {st.taskTitle}</div>
+                                <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: "3px" }}>جلسة تركيز نشطة</div>
                               </div>
                               <span style={{ background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
                                 مركز منذ {st.elapsedMins} دقيقة
@@ -1823,7 +1993,6 @@ export default function Home() {
                             <div className="listrow" key={uid} style={{ alignItems: "center" }}>
                               <div>
                                 <b>{idx === 0 ? "الأول: " : "نشط: "} {info.name}</b>
-                                <small>آخر نشاط: {info.lastSubject}</small>
                               </div>
                               <span className="points">{info.totalMins} دقيقة تركيز</span>
                             </div>
@@ -1980,7 +2149,6 @@ export default function Home() {
                                   {isPinned ? "🎖️ وسام الدكتور المثبت: " : idx === 0 ? "🥇 بطل اليوم: " : idx === 1 ? "🥈 المركز الثاني: " : idx === 2 ? "🥉 المركز الثالث: " : "⭐ بطل ملتزم: "}
                                   {info.name}
                                 </b>
-                                <small style={{ display: "block", color: "#64748b" }}>آخر مادة: {info.lastSubject}</small>
                               </div>
                               <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                                 <span className="points">{info.totalMins} دقيقة</span>
@@ -2070,6 +2238,76 @@ export default function Home() {
                 {tab === "ibadah" && !isDoctor && (
                   <section className="card">
                     <h2>جدول العبادات اليومي والأذكار (+10 نقاط لكل عبادة)</h2>
+
+                    <div style={{ background: "#0f172a", border: "1px solid #10b981", borderRadius: "14px", padding: "16px", marginBottom: "18px", color: "#f8fafc" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+                        <h3 style={{ margin: 0, color: "#34d399" }}>📖 متابعة ورد القرآن اليومي التلقائية</h3>
+                        <span style={{ background: "rgba(16, 185, 129, 0.15)", color: "#34d399", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
+                          الخطوة رقم: {quranTracker.stepIndex + 1}
+                        </span>
+                      </div>
+
+                      <p style={{ margin: "0 0 6px", fontSize: "0.95rem" }}>
+                        <b>وردك الحالي:</b> <span style={{ color: "#fbbf24" }}>{todayWirdLabel}</span>
+                      </p>
+                      <p style={{ margin: "0 0 12px", fontSize: "0.85rem", color: "#94a3b8" }}>
+                        <b>الورد التالي بعد إتمامه:</b> {nextDayWirdLabel}
+                      </p>
+
+                      <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "12px" }}>
+                        <button
+                          type="button"
+                          className="primary small"
+                          disabled={isTodayWirdCompleted}
+                          onClick={completeTodayQuranWird}
+                        >
+                          {isTodayWirdCompleted ? "✅ تم إتمام ورد اليوم (+10 نقاط)" : "إتمام الورد والانتقال للتالي (+10 نقاط)"}
+                        </button>
+                      </div>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px", paddingTop: "10px", borderTop: "1px solid #334155" }}>
+                        <label style={{ fontSize: "0.8rem", color: "#cbd5e1" }}>
+                          نظام الورد
+                          <select
+                            value={quranTracker.unitType}
+                            onChange={e => saveQuranTracker({
+                              ...quranTracker,
+                              unitType: e.target.value as "quarter" | "page" | "half_juz",
+                              stepIndex: 0
+                            })}
+                            style={{ display: "block", width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569" }}
+                          >
+                            <option value="quarter">أرباع (حزب / ربع)</option>
+                            <option value="page">صفحات المصحف</option>
+                            <option value="half_juz">نصف جزء</option>
+                          </select>
+                        </label>
+
+                        <label style={{ fontSize: "0.8rem", color: "#cbd5e1" }}>
+                          بداية الورد المخصص (اختياري)
+                          <input
+                            value={quranTracker.customStartLabel}
+                            onChange={e => saveQuranTracker({
+                              ...quranTracker,
+                              customStartLabel: e.target.value,
+                              stepIndex: 0
+                            })}
+                            placeholder="مثال: البقرة — الربع الأول"
+                            style={{ display: "block", width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569" }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px" }}>
+                      <button type="button" className="soft small" onClick={() => setAzkarModalType("sabah")}>
+                        ☀️ عرض صورة أذكار الصباح
+                      </button>
+                      <button type="button" className="soft small" onClick={() => setAzkarModalType("masaa")}>
+                        🌙 عرض صورة أذكار المساء
+                      </button>
+                    </div>
+
                     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                       {[
                         { key: "fajr", label: "صلاة الفجر في وقتها" },
@@ -2214,6 +2452,71 @@ export default function Home() {
                 onClick={confirmProofAndSubmitTask}
               >
                 {proofSubmitting ? "جاري رفع الصورة..." : "تأكيد وإرسال للدكتور"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {azkarModalType && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.8)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 9999
+          }}
+        >
+          <div
+            style={{
+              background: "#0f172a",
+              color: "#f8fafc",
+              border: "1px solid #334155",
+              borderRadius: "16px",
+              padding: "20px",
+              width: "100%",
+              maxWidth: "520px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              textAlign: "center"
+            }}
+          >
+            <h3 style={{ color: "#fbbf24", marginTop: 0, marginBottom: "12px" }}>
+              {azkarModalType === "sabah" ? "☀️ أذكار الصباح" : "🌙 أذكار المساء"}
+            </h3>
+
+            <img
+              src={azkarModalType === "sabah" ? "/azkar-sabah.png" : "/azkar-masaa.png"}
+              alt={azkarModalType === "sabah" ? "أذكار الصباح" : "أذكار المساء"}
+              style={{
+                width: "100%",
+                maxHeight: "62vh",
+                objectFit: "contain",
+                borderRadius: "12px",
+                border: "1px solid #334155",
+                marginBottom: "14px",
+                background: "#1e293b"
+              }}
+            />
+
+            <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="primary small"
+                onClick={() => completeAzkarFromModal(azkarModalType)}
+              >
+                ✅ تمت القراءة وتسجيل الأذكار (+10 نقاط)
+              </button>
+              <button
+                type="button"
+                className="soft small"
+                onClick={() => setAzkarModalType(null)}
+              >
+                إغلاق
               </button>
             </div>
           </div>
