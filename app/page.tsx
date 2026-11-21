@@ -3308,6 +3308,7 @@ export default function Home() {
                   </section>
                 )}
 
+                {isDoctor && (
                     <section className="card" style={{ marginTop: "20px", border: "2px solid #0284c7", background: "#f8fafc" }}>
                       <h2 style={{ color: "#0f172a", marginTop: 0 }}>
                         📋 إرسال تقرير اليوم للطالب {achStudentId ? (members.find(m => m.student_id === achStudentId)?.student?.full_name || "") : "(اختر طالباً)"}
@@ -3376,6 +3377,7 @@ export default function Home() {
                         </button>
                       </form>
                     </section>
+                )}
 
 
                 {tab === "reviews" && isDoctor && (
