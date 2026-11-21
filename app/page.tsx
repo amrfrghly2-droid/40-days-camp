@@ -1286,54 +1286,6 @@ export default function Home() {
   const pending = membership?.status === "pending";
   const mySub = (id: string) => submissions.find(s => s.task_id === id);
 
-  const currentlyStudying = useMemo(() => {
-    const activeMap = new Map<string, { id: string; name: string; totalDayMins: number; currentSessionMins: number }>();
-    const MAX_LIVE_AGE_MS = 2 * 60 * 60 * 1000;
-
-    const getDayTotalForUid = (uid: string, fallbackMins: number) => {
-      const fromTodayStats = todayStats.find(([id]) => id === uid)?.[1]?.totalMins;
-      return Math.max(Number(fromTodayStats) || 0, Number(fallbackMins) || 0);
-    };
-
-    if (activeTimerTaskId && session?.user?.id) {
-      const uid = session.user.id;
-      const curMins = Math.floor(taskSeconds / 60);
-      activeMap.set(uid, {
-        id: uid,
-        name: profile?.full_name || "أنت",
-        currentSessionMins: curMins,
-        totalDayMins: getDayTotalForUid(uid, curMins)
-      });
-    }
-
-    liveSessions.forEach(s => {
-      const uid = s.student_id;
-      if (!uid || activeMap.has(uid)) return;
-
-      const hasExplicitEnded = Boolean(s.ended_at) || s.status === "completed" || s.status === "paused";
-      if (hasExplicitEnded || s.status !== "active") return;
-
-      const startedAtMs = s.started_at ? new Date(s.started_at).getTime() : 0;
-      if (!startedAtMs || Number.isNaN(startedAtMs)) return;
-
-      const ageMs = Date.now() - startedAtMs;
-      if (ageMs < 0 || ageMs > MAX_LIVE_AGE_MS) return;
-
-      const baseMins = Number(s.focus_minutes) || 0;
-      const runMins = Math.floor(ageMs / 60000);
-      const curMins = Math.max(baseMins, runMins);
-
-      activeMap.set(uid, {
-        id: uid,
-        name: s.student?.full_name || "طالب",
-        currentSessionMins: curMins,
-        totalDayMins: getDayTotalForUid(uid, curMins)
-      });
-    });
-
-    return Array.from(activeMap.values());
-  }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds, todayStats]);
-
   const todayStats = useMemo(() => {
     const map: Record<string, { name: string; totalMins: number }> = {};
     const activeSessionIdSet = new Set<string>();
@@ -1389,6 +1341,55 @@ export default function Home() {
 
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
   }, [liveSessions, currentStudyDayKey, session, profile, tasks, taskSecondsById, activeTimerTaskId, activeLiveSessionId]);
+
+  const currentlyStudying = useMemo(() => {
+    const activeMap = new Map<string, { id: string; name: string; totalDayMins: number; currentSessionMins: number }>();
+    const MAX_LIVE_AGE_MS = 2 * 60 * 60 * 1000;
+
+    const getDayTotalForUid = (uid: string, fallbackMins: number) => {
+      const fromTodayStats = todayStats.find(([id]) => id === uid)?.[1]?.totalMins;
+      return Math.max(Number(fromTodayStats) || 0, Number(fallbackMins) || 0);
+    };
+
+    if (activeTimerTaskId && session?.user?.id) {
+      const uid = session.user.id;
+      const curMins = Math.floor(taskSeconds / 60);
+      activeMap.set(uid, {
+        id: uid,
+        name: profile?.full_name || "أنت",
+        currentSessionMins: curMins,
+        totalDayMins: getDayTotalForUid(uid, curMins)
+      });
+    }
+
+    liveSessions.forEach(s => {
+      const uid = s.student_id;
+      if (!uid || activeMap.has(uid)) return;
+
+      const hasExplicitEnded = Boolean(s.ended_at) || s.status === "completed" || s.status === "paused";
+      if (hasExplicitEnded || s.status !== "active") return;
+
+      const startedAtMs = s.started_at ? new Date(s.started_at).getTime() : 0;
+      if (!startedAtMs || Number.isNaN(startedAtMs)) return;
+
+      const ageMs = Date.now() - startedAtMs;
+      if (ageMs < 0 || ageMs > MAX_LIVE_AGE_MS) return;
+
+      const baseMins = Number(s.focus_minutes) || 0;
+      const runMins = Math.floor(ageMs / 60000);
+      const curMins = Math.max(baseMins, runMins);
+
+      activeMap.set(uid, {
+        id: uid,
+        name: s.student?.full_name || "طالب",
+        currentSessionMins: curMins,
+        totalDayMins: getDayTotalForUid(uid, curMins)
+      });
+    });
+
+    return Array.from(activeMap.values());
+  }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds, todayStats]);
+
 
   const smartAnalytics = useMemo(() => {
     return members.map(m => {
