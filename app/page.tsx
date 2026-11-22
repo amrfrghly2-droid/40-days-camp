@@ -58,8 +58,15 @@ function getCairoDateParts(dateInput: string | Date) {
   }
 }
 
-function getStudyDayKey(dateInput: string | Date = new Date()): string {
-  const cairoParts = getCairoDateParts(dateInput);
+let serverClockOffsetMs = 0;
+
+function getAuthoritativeNow(): Date {
+  return new Date(Date.now() + serverClockOffsetMs);
+}
+
+function getStudyDayKey(dateInput?: string | Date): string {
+  const targetDate = dateInput !== undefined ? dateInput : getAuthoritativeNow();
+  const cairoParts = getCairoDateParts(targetDate);
   const baseUtcMs = Date.UTC(
     cairoParts.year,
     cairoParts.month - 1,
@@ -72,7 +79,7 @@ function getStudyDayKey(dateInput: string | Date = new Date()): string {
   return shifted.toISOString().slice(0, 10);
 }
 
-const today = () => getStudyDayKey(new Date());
+const today = () => getStudyDayKey(getAuthoritativeNow());
 
 function formatDurationHoursMins(totalMinutesInput: number): string {
   const mins = Math.max(0, Math.floor(Number(totalMinutesInput) || 0));
@@ -263,11 +270,11 @@ export default function Home() {
     "التوحيد"
   ];
 
-  const [currentStudyDayKey, setCurrentStudyDayKey] = useState<string>(() => getStudyDayKey(new Date()));
+  const [currentStudyDayKey, setCurrentStudyDayKey] = useState<string>(() => getStudyDayKey(getAuthoritativeNow()));
 
   useEffect(() => {
     const updateDay = () => {
-      const nextKey = getStudyDayKey(new Date());
+      const nextKey = getStudyDayKey(getAuthoritativeNow());
       setCurrentStudyDayKey(prev => {
         if (prev !== nextKey) {
           if (session?.user?.id) {
@@ -279,7 +286,7 @@ export default function Home() {
       });
     };
     updateDay();
-    const timer = window.setInterval(updateDay, 30 * 1000);
+    const timer = window.setInterval(updateDay, 15 * 1000);
     const onWake = () => updateDay();
     window.addEventListener("focus", onWake);
     document.addEventListener("visibilitychange", onWake);
@@ -288,7 +295,7 @@ export default function Home() {
       window.removeEventListener("focus", onWake);
       document.removeEventListener("visibilitychange", onWake);
     };
-  }, []);
+  }, [session?.user?.id]);
 
   useEffect(() => {
     const savedMapRaw = localStorage.getItem("qemma_task_seconds_map");
@@ -356,7 +363,7 @@ export default function Home() {
   const totalPoints = basePoints + ibadahBonus;
 
   const currentAzkarBanner = useMemo(() => {
-    const hour = getCairoDateParts(new Date()).hour;
+    const hour = getCairoDateParts(getAuthoritativeNow()).hour;
     if (hour >= 4 && hour < 12) {
       return {
         type: "sabah" as const,
@@ -615,10 +622,36 @@ export default function Home() {
     persistPomoState({ running: false, mode: targetMode, seconds: secs, endAt: null });
   };
 
+  async function syncServerClock() {
+    try {
+      const sbUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const sbKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (!sbUrl || !sbKey) return;
+      const t0 = Date.now();
+      const res = await fetch(`${sbUrl}/rest/v1/`, {
+        method: "HEAD",
+        headers: { apikey: sbKey },
+        cache: "no-store"
+      });
+      const t1 = Date.now();
+      const dateHeader = res.headers.get("date");
+      if (dateHeader) {
+        const serverMs = new Date(dateHeader).getTime();
+        if (!Number.isNaN(serverMs)) {
+          const rttHalf = Math.floor((t1 - t0) / 2);
+          serverClockOffsetMs = (serverMs + rttHalf) - t1;
+          const syncedDay = getStudyDayKey(getAuthoritativeNow());
+          setCurrentStudyDayKey(prev => (prev === syncedDay ? prev : syncedDay));
+        }
+      }
+    } catch (_e) {}
+  }
+
   async function loadAll(userId: string, showFullLoading = true) {
     if (!supabase) return;
     if (showFullLoading) setLoading(true);
     try {
+    void syncServerClock();
     const p = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
     setProfile(p.data as Profile | null);
     const c = await supabase.from("camps").select("*").order("created_at", { ascending: false }).limit(1).maybeSingle();
@@ -958,7 +991,7 @@ export default function Home() {
     if (!supabase || !camp || !session || !myTaskTitle.trim()) return;
     const targetDayKey =
       myTaskSchedule === "tomorrow"
-        ? getStudyDayKey(new Date(Date.now() + 24 * 60 * 60 * 1000))
+        ? getStudyDayKey(new Date(getAuthoritativeNow().getTime() + 24 * 60 * 60 * 1000))
         : currentStudyDayKey;
 
     const basePayload: Record<string, any> = {
@@ -1750,19 +1783,33 @@ export default function Home() {
     return Boolean(t.completed) || sub?.status === "approved" || sub?.status === "submitted";
   }
 
-  function getTaskScheduleBucket(t: Row): "today" | "tomorrow" | "completed" {
+  function getTaskScheduleBucket(t: Row): "today" | "tomorrow" | "completed" | "expired" {
     if (isTaskCompletedRow(t)) return "completed";
     const rawBucket = (t.task_bucket || t.schedule_bucket || t.bucket || t.due_bucket || "").toString().toLowerCase();
     const scheduledDay = (t.due_date || t.scheduled_day || "").toString().slice(0, 10);
+    const createdDay = t.created_at ? getStudyDayKey(t.created_at) : "";
+
     if (rawBucket === "tomorrow" || rawBucket === "غدا" || rawBucket === "غداً") {
-      if (scheduledDay && scheduledDay <= currentStudyDayKey) {
+      if (scheduledDay && scheduledDay === currentStudyDayKey) {
         return "today";
+      }
+      if (scheduledDay && scheduledDay < currentStudyDayKey) {
+        return "expired";
       }
       return "tomorrow";
     }
-    if (scheduledDay && scheduledDay > currentStudyDayKey) {
-      return "tomorrow";
+
+    if (scheduledDay) {
+      if (scheduledDay > currentStudyDayKey) return "tomorrow";
+      if (scheduledDay < currentStudyDayKey) return "expired";
+      return "today";
     }
+
+    // Tasks without explicit due_date belong only to the study day they were created in (resets at 5:00 AM Cairo)
+    if (createdDay && createdDay < currentStudyDayKey) {
+      return "expired";
+    }
+
     return "today";
   }
 
@@ -2057,7 +2104,7 @@ export default function Home() {
   }, [liveSessions, todayStats, members]);
 
   const monthlyHonorStats = useMemo(() => {
-    const currentCairoMonth = getCairoDateParts(new Date()).dateStr.slice(0, 7);
+    const currentCairoMonth = getCairoDateParts(getAuthoritativeNow()).dateStr.slice(0, 7);
     const map: Record<string, { name: string; totalMins: number }> = {};
     liveSessions.forEach(s => {
       const refTime = s.started_at || s.ended_at || s.created_at;
@@ -2381,7 +2428,7 @@ export default function Home() {
                 {tab === "home" && (
                   <>
                     <div className="stats">
-                      <Stat label="مهامي المتاحة (بلا حدود)" value={tasks.filter(t => t.student_id === session.user.id || !t.student_id).length} />
+                      <Stat label="مهامي المتاحة (بلا حدود)" value={tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) !== "expired").length} />
                       <Stat label="الإنجازات المعتمدة" value={submissions.filter(s => s.status === "approved").length} />
                       <Stat label="مجموع النقاط" value={totalPoints} />
                       <Stat label="أيام المعسكر" value="∞" />
@@ -2536,10 +2583,10 @@ export default function Home() {
                           <button className="soft small" style={{ background: "#334155", color: "#fff" }} onClick={() => setInspectingStudentId(null)}>إغلاق الملف</button>
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                          {tasks.filter(t => t.student_id === inspectingStudentId).length === 0 ? (
-                            <p style={{ color: "#94a3b8", fontSize: "0.9rem" }}>لم يقم الطالب بإضافة مهام شخصية خاصة به بعد.</p>
+                          {tasks.filter(t => t.student_id === inspectingStudentId && getTaskScheduleBucket(t) !== "expired").length === 0 ? (
+                            <p style={{ color: "#94a3b8", fontSize: "0.9rem" }}>لم يقم الطالب بإضافة مهام لليوم بعد.</p>
                           ) : (
-                            tasks.filter(t => t.student_id === inspectingStudentId).map(t => (
+                            tasks.filter(t => t.student_id === inspectingStudentId && getTaskScheduleBucket(t) !== "expired").map(t => (
                               <div key={t.id} style={{ background: "#0f172a", padding: "12px 16px", borderRadius: "10px", border: "1px solid #334155", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                                 <div>
                                   <b style={{ color: "#fff" }}>{t.title}</b>
@@ -3066,7 +3113,7 @@ export default function Home() {
                     <p className="muted" style={{ marginBottom: "15px" }}>
                       بعد ما تخلص المهمة، اضغط إرسال للدكتور وهيظهر لك إثبات الإنجاز لتصوير اللي ذاكرته وإرفاق صورته مع المهمة:
                     </p>
-                    {tasks.filter(t => t.student_id === session.user.id || !t.student_id).map(t => {
+                    {tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) !== "expired").map(t => {
                       const sub = mySub(t.id);
                       const proofUrl = sub?.proof_image_url || t.proof_image_url;
                       return (
