@@ -268,7 +268,15 @@ export default function Home() {
   useEffect(() => {
     const updateDay = () => {
       const nextKey = getStudyDayKey(new Date());
-      setCurrentStudyDayKey(prev => (prev === nextKey ? prev : nextKey));
+      setCurrentStudyDayKey(prev => {
+        if (prev !== nextKey) {
+          if (session?.user?.id) {
+            void loadAll(session.user.id, false);
+          }
+          return nextKey;
+        }
+        return prev;
+      });
     };
     updateDay();
     const timer = window.setInterval(updateDay, 30 * 1000);
@@ -300,11 +308,27 @@ export default function Home() {
   };
 
   useEffect(() => {
-    const savedIbadah = localStorage.getItem("qemma_ibadah");
-    if (savedIbadah) {
-      try { setIbadah(JSON.parse(savedIbadah)); } catch (_e) {}
+    const dayKey = `qemma_ibadah_${currentStudyDayKey}`;
+    const emptyIbadah = {
+      fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false, azkarSabah: false, azkarMasaa: false, quran: false
+    };
+    try {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith("qemma_ibadah_") && k !== dayKey) {
+          localStorage.removeItem(k);
+        }
+      });
+      localStorage.removeItem("qemma_ibadah");
+      const savedIbadah = localStorage.getItem(dayKey);
+      if (savedIbadah) {
+        setIbadah({ ...emptyIbadah, ...JSON.parse(savedIbadah) });
+      } else {
+        setIbadah(emptyIbadah);
+      }
+    } catch (_e) {
+      setIbadah(emptyIbadah);
     }
-  }, []);
+  }, [currentStudyDayKey]);
 
   useEffect(() => {
     return () => {
@@ -317,10 +341,17 @@ export default function Home() {
   const toggleIbadahKey = (key: keyof typeof ibadah) => {
     const updated = { ...ibadah, [key]: !ibadah[key] };
     setIbadah(updated);
-    localStorage.setItem("qemma_ibadah", JSON.stringify(updated));
+    localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updated));
   };
 
-  const basePoints = useMemo(() => bonusPointsByStudent[session?.user?.id || ""] ?? 0, [bonusPointsByStudent, session]);
+  const basePoints = useMemo(() => {
+    const uid = session?.user?.id || "";
+    if (!uid) return 0;
+    const lbRow = leaderboard.find((r: any) => r.student_id === uid);
+    const lbPts = Number(lbRow?.total_points) || 0;
+    const bonusPts = bonusPointsByStudent[uid] ?? 0;
+    return lbPts > 0 ? lbPts : bonusPts;
+  }, [leaderboard, bonusPointsByStudent, session]);
   const ibadahBonus = Object.values(ibadah).filter(Boolean).length * 10;
   const totalPoints = basePoints + ibadahBonus;
 
@@ -348,7 +379,7 @@ export default function Home() {
     if (!ibadah[key]) {
       const updated = { ...ibadah, [key]: true };
       setIbadah(updated);
-      localStorage.setItem("qemma_ibadah", JSON.stringify(updated));
+      localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updated));
     }
     setAzkarModalType(null);
     setMessage(
@@ -651,7 +682,9 @@ export default function Home() {
 
       const enrichedLeaderboard = (lb.data || []).map((row: any) => {
         const sid = row?.student_id;
+        const rpcPts = Number(row?.total_points) || 0;
         const extraBonus = sid ? (bonusTotals[sid] || 0) : 0;
+        const combinedPts = rpcPts > 0 ? rpcPts : extraBonus;
         return {
           ...row,
           student_name:
@@ -660,7 +693,8 @@ export default function Home() {
             row?.name ||
             nameMap[sid] ||
             "طالب",
-          total_points: extraBonus
+          rpc_points: rpcPts,
+          total_points: combinedPts
         };
       });
 
@@ -745,10 +779,20 @@ export default function Home() {
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
 
+    const rtChannel = supabase
+      .channel(`live-platform-${session.user.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "study_sessions" }, () => triggerQuietRefresh())
+      .on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, () => triggerQuietRefresh())
+      .on("postgres_changes", { event: "*", schema: "public", table: "task_submissions" }, () => triggerQuietRefresh())
+      .on("postgres_changes", { event: "*", schema: "public", table: "bonus_points" }, () => triggerQuietRefresh())
+      .on("postgres_changes", { event: "*", schema: "public", table: "notifications" }, () => triggerQuietRefresh())
+      .subscribe();
+
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
+      void supabase.removeChannel(rtChannel);
     };
   }, [session?.user?.id]);
 
@@ -1915,8 +1959,10 @@ export default function Home() {
       const studentId = m.student_id;
       const studentName = m.student?.full_name || "طالب";
       const approvedCount = submissions.filter(s => s.student_id === studentId && s.status === "approved").length;
-      const baseLbPoints = bonusPointsByStudent[studentId] || 0;
-      const studentPoints = baseLbPoints;
+      const lbRow = leaderboard.find((r: any) => r.student_id === studentId);
+      const lbPts = Number(lbRow?.total_points) || 0;
+      const bonusPts = bonusPointsByStudent[studentId] || 0;
+      const studentPoints = lbPts > 0 ? lbPts : bonusPts;
       const activeSession = liveSessions.find(s => s.student_id === studentId);
 
       let statusBadge = "ممتاز ومنتظم";
@@ -2178,7 +2224,7 @@ export default function Home() {
     if (!ibadah.quran) {
       const updatedIbadah = { ...ibadah, quran: true };
       setIbadah(updatedIbadah);
-      localStorage.setItem("qemma_ibadah", JSON.stringify(updatedIbadah));
+      localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updatedIbadah));
     }
     setMessage(`ما شاء الله! تم تسجيل ورد اليوم، والورد القادم تلقائياً هو: ${nextLabel}`);
   };
@@ -3364,7 +3410,7 @@ export default function Home() {
                           return (
                             <div className="listrow" key={l.student_id || idx}>
                               <div><b>{rankLabel}{displayName}</b></div>
-                              <span className="points">{bonusPointsByStudent[l.student_id] ?? l.total_points} نقطة</span>
+                              <span className="points">{(Number(l.total_points) || 0) > 0 ? Number(l.total_points) : (bonusPointsByStudent[l.student_id] ?? 0)} نقطة</span>
                             </div>
                           );
                         })
