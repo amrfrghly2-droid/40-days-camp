@@ -1407,19 +1407,27 @@ export default function Home() {
     }
   }
 
+  const [timerActionBusy, setTimerActionBusy] = useState(false);
+
   async function finalizeExistingTimer(targetTaskId: string, fallbackSpentMins: number, sessionIdOverride?: string | null) {
     if (!supabase || !session) return;
     const savedTimer = localStorage.getItem("qemma_active_task_timer");
-    let totalAccumulatedSec = taskSecondsById[targetTaskId] ?? (Number(fallbackSpentMins) || 0) * 60;
+    let baseSec = taskSecondsById[targetTaskId] ?? (Number(fallbackSpentMins) || 0) * 60;
+    let runSec = 0;
     let savedSessionId = sessionIdOverride ?? activeLiveSessionId;
+    let sessionStartMs = Date.now();
 
     if (savedTimer) {
       try {
         const parsed = JSON.parse(savedTimer);
         if (parsed?.taskId === targetTaskId && parsed?.startedAt) {
-          const baseSec = typeof parsed.baseSeconds === "number" ? parsed.baseSeconds : totalAccumulatedSec;
-          const runSec = Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000));
-          totalAccumulatedSec = baseSec + runSec;
+          sessionStartMs = Number(parsed.startedAt) || sessionStartMs;
+          if (typeof parsed.baseSeconds === "number") {
+            baseSec = Math.max(0, parsed.baseSeconds);
+          }
+          const rawRunSec = Math.max(0, Math.floor((Date.now() - sessionStartMs) / 1000));
+          // Cap single run at 8 hours to prevent unclosed browser tab inflation
+          runSec = Math.min(rawRunSec, 8 * 3600);
         }
         if (parsed?.sessionId && !savedSessionId) {
           savedSessionId = parsed.sessionId;
@@ -1427,34 +1435,39 @@ export default function Home() {
       } catch (_e) {}
     }
 
+    const totalAccumulatedSec = baseSec + runSec;
     const updatedSecondsMap = {
       ...taskSecondsById,
       [targetTaskId]: totalAccumulatedSec
     };
     persistTaskSecondsMap(updatedSecondsMap);
 
-    const exactMins = Math.floor(totalAccumulatedSec / 60);
-    const sessionMins = Math.max(0, exactMins - (Number(fallbackSpentMins) || 0));
+    const exactTaskMins = Math.floor(totalAccumulatedSec / 60);
+    // Record ONLY this session's actual elapsed minutes (not cumulative task minutes)
+    const thisSessionMins = Math.max(0, Math.floor(runSec / 60));
 
-    await supabase.from("tasks").update({ time_spent: exactMins }).eq("id", targetTaskId);
+    await supabase.from("tasks").update({ time_spent: exactTaskMins }).eq("id", targetTaskId);
 
     const activeTask = tasks.find(t => t.id === targetTaskId);
+    const nowIso = new Date().toISOString();
     const sessionPayload = {
       camp_id: camp?.id,
       student_id: session.user.id,
       subject: activeTask?.subject || "مهمة شخصية",
-      focus_minutes: exactMins > 0 ? exactMins : (sessionMins > 0 ? sessionMins : 0),
+      focus_minutes: thisSessionMins,
       status: "paused",
-      ended_at: new Date().toISOString(),
-      session_note: `${activeTask?.title || "إنجاز مهمة"} (${formatDurationHoursMins(exactMins)})`
+      ended_at: nowIso,
+      study_day: getStudyDayKey(new Date(sessionStartMs)),
+      last_ping_at: nowIso,
+      session_note: `${activeTask?.title || "إنجاز مهمة"} (مدة الجلسة: ${formatDurationHoursMins(thisSessionMins)})`
     };
 
     if (savedSessionId) {
       await supabase.from("study_sessions").update(sessionPayload).eq("id", savedSessionId);
-    } else if (camp?.id) {
+    } else if (camp?.id && thisSessionMins > 0) {
       await supabase.from("study_sessions").insert({
         ...sessionPayload,
-        started_at: new Date().toISOString()
+        started_at: new Date(sessionStartMs).toISOString()
       });
     }
 
@@ -1465,51 +1478,66 @@ export default function Home() {
   }
 
   async function toggleTaskTimer(taskId: string, currentSpent: number) {
-    if (!supabase || !session) return;
+    if (!supabase || !session || timerActionBusy) return;
+    setTimerActionBusy(true);
+    try {
+      if (activeTimerTaskId === taskId) {
+        await finalizeExistingTimer(taskId, currentSpent);
+        setMessage("تم إيقاف المؤقت وحفظ مدة الجلسة الفعلية بدقة.");
+        await refresh();
+        return;
+      }
 
-    if (activeTimerTaskId === taskId) {
-      await finalizeExistingTimer(taskId, currentSpent);
-      setMessage("تم إيقاف المؤقت وحفظ الوقت الفعلي بدقة.");
+      if (activeTimerTaskId && activeTimerTaskId !== taskId) {
+        const prevTask = tasks.find(t => t.id === activeTimerTaskId);
+        await finalizeExistingTimer(activeTimerTaskId, Number(prevTask?.time_spent) || 0, activeLiveSessionId);
+      }
+
+      const startedAt = Date.now();
+      const baseSeconds = taskSecondsById[taskId] ?? (Number(currentSpent) || 0) * 60;
+      const activeTask = tasks.find(t => t.id === taskId);
+      let createdSessionId: string | null = null;
+
+      if (camp?.id) {
+        // Close any stale active sessions for this student before opening a new one
+        await supabase
+          .from("study_sessions")
+          .update({ status: "paused", ended_at: new Date(startedAt).toISOString() })
+          .eq("camp_id", camp.id)
+          .eq("student_id", session.user.id)
+          .eq("status", "active");
+
+        const startIso = new Date(startedAt).toISOString();
+        const { data: insertedSession } = await supabase
+          .from("study_sessions")
+          .insert({
+            camp_id: camp.id,
+            student_id: session.user.id,
+            subject: activeTask?.subject || "مهمة شخصية",
+            focus_minutes: 0,
+            status: "active",
+            started_at: startIso,
+            study_day: getStudyDayKey(new Date(startedAt)),
+            last_ping_at: startIso,
+            session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
+          })
+          .select("id")
+          .maybeSingle();
+        createdSessionId = insertedSession?.id || null;
+      }
+
+      localStorage.setItem(
+        "qemma_active_task_timer",
+        JSON.stringify({ taskId, startedAt, baseSeconds, sessionId: createdSessionId })
+      );
+      setActiveTimerTaskId(taskId);
+      setActiveLiveSessionId(createdSessionId);
+      setTaskSeconds(baseSeconds);
+      setMessage("تم تشغيل مؤقت المذاكرة.");
       await refresh();
-      return;
+    } finally {
+      setTimerActionBusy(false);
     }
-
-    if (activeTimerTaskId && activeTimerTaskId !== taskId) {
-      const prevTask = tasks.find(t => t.id === activeTimerTaskId);
-      await finalizeExistingTimer(activeTimerTaskId, Number(prevTask?.time_spent) || 0, activeLiveSessionId);
-    }
-
-    const startedAt = Date.now();
-    const baseSeconds = taskSecondsById[taskId] ?? (Number(currentSpent) || 0) * 60;
-    const activeTask = tasks.find(t => t.id === taskId);
-    let createdSessionId: string | null = null;
-
-    if (camp?.id) {
-      const { data: insertedSession } = await supabase
-        .from("study_sessions")
-        .insert({
-          camp_id: camp.id,
-          student_id: session.user.id,
-          subject: activeTask?.subject || "مهمة شخصية",
-          focus_minutes: Number(currentSpent) || 0,
-          status: "active",
-          started_at: new Date(startedAt).toISOString(),
-          session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
-        })
-        .select("id")
-        .maybeSingle();
-      createdSessionId = insertedSession?.id || null;
-    }
-
-    localStorage.setItem(
-      "qemma_active_task_timer",
-      JSON.stringify({ taskId, startedAt, baseSeconds, sessionId: createdSessionId })
-    );
-    setActiveTimerTaskId(taskId);
-    setActiveLiveSessionId(createdSessionId);
-    setTaskSeconds(baseSeconds);
-    setMessage("تم تشغيل مؤقت المذاكرة.");
-    await refresh();
   }
 
   function openProofModal(taskRow: Row) {
@@ -1640,18 +1668,31 @@ export default function Home() {
 
   const todayStats = useMemo(() => {
     const map: Record<string, { name: string; totalMins: number }> = {};
-    const perStudentSessionsMins: Record<string, number> = {};
-    const activeSessionIdSet = new Set<string>();
-
-    if (activeTimerTaskId && session?.user?.id && activeLiveSessionId) {
-      activeSessionIdSet.add(activeLiveSessionId);
-    }
+    const seenSessionKeys = new Set<string>();
+    const MAX_SINGLE_SESSION_MINS = 8 * 60;
 
     liveSessions.forEach(s => {
       const refTime = s.started_at || s.ended_at || s.created_at;
-      if (!refTime || getStudyDayKey(refTime) !== currentStudyDayKey) return;
+      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
+      if (!sessDay || sessDay !== currentStudyDayKey) return;
       const uid = s.student_id;
       if (!uid) return;
+
+      // Ignore orphan unclosed sessions older than 3 hours
+      const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
+      const isOpen = s.status === "active" && !s.ended_at;
+      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 3 * 60 * 60 * 1000) {
+        return;
+      }
+
+      // Deduplicate rapid/identical session rows
+      const dedupKey = `${uid}|${sessDay}|${Math.floor(Number(s.focus_minutes) || 0)}|${(s.session_note || "").trim()}`;
+      if (s.id && seenSessionKeys.has(`id:${s.id}`)) return;
+      if (s.id) seenSessionKeys.add(`id:${s.id}`);
+      if (seenSessionKeys.has(dedupKey) && (!s.ended_at || Number(s.focus_minutes) === 0)) {
+        return;
+      }
+      seenSessionKeys.add(dedupKey);
 
       const resolveName = () => {
         if (s.student?.full_name && s.student.full_name !== "طالب") return s.student.full_name;
@@ -1668,65 +1709,21 @@ export default function Home() {
       }
 
       const rawFocus = Number(s.focus_minutes);
-      const savedMins = Number.isFinite(rawFocus) && rawFocus >= 0 ? Math.floor(rawFocus) : 0;
+      const savedMins = Number.isFinite(rawFocus) && rawFocus > 0
+        ? Math.min(MAX_SINGLE_SESSION_MINS, Math.floor(rawFocus))
+        : 0;
 
-      let durationFromTimestampsMins = 0;
-      if (s.started_at && s.ended_at) {
-        const stMs = new Date(s.started_at).getTime();
-        const enMs = new Date(s.ended_at).getTime();
-        if (!Number.isNaN(stMs) && !Number.isNaN(enMs) && enMs > stMs) {
-          durationFromTimestampsMins = Math.floor((enMs - stMs) / 60000);
-        }
-      }
-
-      const isCurrentlyOpenSession =
-        activeSessionIdSet.has(s.id) ||
-        (!s.ended_at && s.status === "active");
-      const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
-      const elapsedOpenMins =
-        isCurrentlyOpenSession && !Number.isNaN(startedMs) && Date.now() > startedMs
-          ? Math.floor((Date.now() - startedMs) / 60000)
+      const liveElapsedMins =
+        isOpen && uid === session?.user?.id && activeTimerTaskId
+          ? Math.min(MAX_SINGLE_SESSION_MINS, Math.floor(taskSeconds / 60))
           : 0;
 
-      const effectiveSessionMins = Math.max(savedMins, durationFromTimestampsMins, elapsedOpenMins);
-      perStudentSessionsMins[uid] = (perStudentSessionsMins[uid] || 0) + effectiveSessionMins;
-    });
-
-    const perStudentTasksMins: Record<string, number> = {};
-    tasks.forEach(t => {
-      const uid = t.student_id;
-      if (!uid) return;
-      const localSec = uid === session?.user?.id ? taskSecondsById[t.id] : undefined;
-      const mins =
-        localSec !== undefined
-          ? Math.floor(localSec / 60)
-          : Math.max(0, Math.floor(Number(t.time_spent) || 0));
-      perStudentTasksMins[uid] = (perStudentTasksMins[uid] || 0) + mins;
-    });
-
-    const allCandidateUids = new Set<string>([
-      ...Object.keys(map),
-      ...Object.keys(perStudentSessionsMins),
-      ...Object.keys(perStudentTasksMins)
-    ]);
-
-    allCandidateUids.forEach(uid => {
-      if (!map[uid]) {
-        const fromMembers = members.find(m => m.student_id === uid)?.student?.full_name;
-        const fromLb = leaderboard.find((l: any) => l.student_id === uid)?.student_name;
-        const displayName =
-          fromMembers ||
-          (fromLb && fromLb !== "طالب" ? fromLb : null) ||
-          (uid === session?.user?.id ? (profile?.full_name || "أنت") : "طالب");
-        map[uid] = { name: displayName, totalMins: 0 };
-      }
-      const sMins = perStudentSessionsMins[uid] || 0;
-      const tMins = perStudentTasksMins[uid] || 0;
-      map[uid].totalMins = Math.max(sMins, tMins);
+      const effectiveMins = Math.max(savedMins, liveElapsedMins);
+      map[uid].totalMins += effectiveMins;
     });
 
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, currentStudyDayKey, session, profile, tasks, taskSecondsById, activeTimerTaskId, activeLiveSessionId, members, leaderboard]);
+  }, [liveSessions, currentStudyDayKey, session, profile, activeTimerTaskId, taskSeconds, members, leaderboard]);
 
   const currentlyStudying = useMemo(() => {
     const activeMap = new Map<string, { id: string; name: string; totalDayMins: number; currentSessionMins: number }>();
