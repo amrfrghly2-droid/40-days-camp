@@ -618,12 +618,14 @@ export default function Home() {
       });
 
       const bonusTotals: Record<string, number> = {};
+      let bonusFetchOk = false;
       try {
         const bonusRes = await supabase
           .from("bonus_points")
           .select("student_id, points")
           .eq("camp_id", c.data.id);
         if (!bonusRes.error && Array.isArray(bonusRes.data)) {
+          bonusFetchOk = true;
           bonusRes.data.forEach((b: any) => {
             if (b?.student_id) {
               bonusTotals[b.student_id] = (bonusTotals[b.student_id] || 0) + (Number(b.points) || 0);
@@ -631,7 +633,9 @@ export default function Home() {
           });
         }
       } catch (_e) {}
-      setBonusPointsByStudent(bonusTotals);
+      if (bonusFetchOk) {
+        setBonusPointsByStudent(bonusTotals);
+      }
 
       const enrichedLeaderboard = (lb.data || []).map((row: any) => {
         const sid = row?.student_id;
@@ -1345,6 +1349,17 @@ export default function Home() {
         ...prev,
         [studentId]: (prev[studentId] || 0) + ptsVal
       }));
+      setLeaderboard(prev => {
+        const exists = prev.some((row: any) => row.student_id === studentId);
+        if (exists) {
+          return prev.map((row: any) =>
+            row.student_id === studentId
+              ? { ...row, total_points: (Number(row.total_points) || 0) + ptsVal }
+              : row
+          );
+        }
+        return [...prev, { student_id: studentId, student_name: studentName, total_points: ptsVal }];
+      });
 
       try {
         await supabase.from("notifications").insert([{
