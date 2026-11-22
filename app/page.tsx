@@ -572,9 +572,10 @@ export default function Home() {
     persistPomoState({ running: false, mode: targetMode, seconds: secs, endAt: null });
   };
 
-  async function loadAll(userId: string) {
+  async function loadAll(userId: string, showFullLoading = true) {
     if (!supabase) return;
-    setLoading(true);
+    if (showFullLoading) setLoading(true);
+    try {
     const p = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
     setProfile(p.data as Profile | null);
     const c = await supabase.from("camps").select("*").order("created_at", { ascending: false }).limit(1).maybeSingle();
@@ -697,7 +698,11 @@ export default function Home() {
         setScheduleRequests(myReqs.data || []);
       }
     }
-    setLoading(false);
+    } catch (err: any) {
+      setMessage("تنبيه أثناء تحديث البيانات: " + (err?.message || "يرجى المحاولة مرة أخرى"));
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -825,7 +830,7 @@ export default function Home() {
   }
 
   async function refresh() {
-    if (session) await loadAll(session.user.id);
+    if (session) await loadAll(session.user.id, false);
   }
 
   async function markAllNotificationsRead() {
@@ -1336,18 +1341,24 @@ export default function Home() {
         return;
       }
 
-      await supabase.from("notifications").insert([{
-        user_id: studentId,
-        title: ptsVal > 0 ? `🎉 تمت إضافة ${ptsVal} نقطة جديدة إلى رصيدك!` : `تنبيه بخصوص تعديل النقاط (${ptsVal})`,
-        body: reasonVal
-          ? `تمت إضافة ${ptsVal} نقطة من الدكتور بسبب: ${reasonVal}`
-          : `تمت إضافة ${ptsVal} نقطة يدوية إلى رصيدك من الدكتور.`
-      }]);
+      setBonusPointsByStudent(prev => ({
+        ...prev,
+        [studentId]: (prev[studentId] || 0) + ptsVal
+      }));
 
-      setManualBonusPointsMap(prev => ({ ...prev, [studentId]: "" }));
+      try {
+        await supabase.from("notifications").insert([{
+          user_id: studentId,
+          title: ptsVal > 0 ? `🎉 تمت إضافة ${ptsVal} نقطة جديدة إلى رصيدك!` : `تنبيه بخصوص تعديل النقاط (${ptsVal})`,
+          body: reasonVal
+            ? `تمت إضافة ${ptsVal} نقطة من الدكتور بسبب: ${reasonVal}`
+            : `تمت إضافة ${ptsVal} نقطة يدوية إلى رصيدك من الدكتور.`
+        }]);
+      } catch (_notifErr) {}
+
       setManualBonusReasonMap(prev => ({ ...prev, [studentId]: "" }));
       setMessage(`تم تسجيل ${ptsVal} نقطة إجمالية لمهام اليوم للطالب ${studentName} بنجاح!`);
-      await refresh();
+      void refresh();
     } finally {
       setManualBonusBusyId(null);
     }
