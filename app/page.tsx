@@ -229,6 +229,18 @@ export default function Home() {
   const [achDoctorNote, setAchDoctorNote] = useState<string>("");
   const [achSending, setAchSending] = useState<boolean>(false);
 
+  // Task schedule tabs & creation schedule bucket ("today" | "tomorrow" | "week" | "completed")
+  const [taskFilterTab, setTaskFilterTab] = useState<"today" | "tomorrow" | "week" | "completed">("today");
+  const [myTaskSchedule, setMyTaskSchedule] = useState<"today" | "tomorrow" | "week">("today");
+
+  // Dual timer mode ("timer" = YPT stopwatch count-up, "pomodoro" = focus/break countdown)
+  const [timerEngineMode, setTimerEngineMode] = useState<"timer" | "pomodoro">("pomodoro");
+  const [pomoFocusMinutes, setPomoFocusMinutes] = useState<number>(60);
+  const [pomoBreakMinutes, setPomoBreakMinutes] = useState<number>(10);
+
+  // Sound / visual completion alert banner
+  const [sessionAlertText, setSessionAlertText] = useState<string>("");
+
   const quotes = [
     "يا بطل، افتكر إن حلم الطب وأوائل الجمهورية يستاهل كل دقيقة تعب!",
     "مفيش حاجة اسمها متراكمات مستحيلة، قسمها أجزاء صغيرة وابدأ بأول درس.",
@@ -709,6 +721,37 @@ export default function Home() {
     }
   }
 
+
+  useEffect(() => {
+    if (!supabase || !session?.user?.id) return;
+    let lastAutoRefresh = 0;
+
+    const triggerQuietRefresh = () => {
+      const now = Date.now();
+      if (now - lastAutoRefresh < 12000) return;
+      if (document.visibilityState === "hidden") return;
+      lastAutoRefresh = now;
+      void loadAll(session.user.id, false);
+    };
+
+    const intervalId = window.setInterval(triggerQuietRefresh, 45 * 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        triggerQuietRefresh();
+      }
+    };
+    const onFocus = () => triggerQuietRefresh();
+
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [session?.user?.id]);
+
   useEffect(() => {
     if (!supabase || !session?.user?.id) return;
     const hasActiveTask = Boolean(activeTimerTaskId);
@@ -868,17 +911,44 @@ export default function Home() {
 
   async function createMyTask(e: FormEvent) {
     e.preventDefault();
-    if (!supabase || !camp || !session) return;
-    await supabase.from("tasks").insert([{
+    if (!supabase || !camp || !session || !myTaskTitle.trim()) return;
+    const targetDayKey =
+      myTaskSchedule === "tomorrow"
+        ? getStudyDayKey(new Date(Date.now() + 24 * 60 * 60 * 1000))
+        : currentStudyDayKey;
+
+    const basePayload: Record<string, any> = {
       camp_id: camp.id,
       student_id: session.user.id,
-      title: myTaskTitle,
+      created_by: session.user.id,
+      title: myTaskTitle.trim(),
       subject: myTaskSubject || "القرآن الكريم",
       points: 0,
+      is_required: false,
       is_active: true
-    }]);
+    };
+
+    const extendedPayload: Record<string, any> = {
+      ...basePayload,
+      task_bucket: myTaskSchedule,
+      due_date: targetDayKey
+    };
+
+    const { error: extErr } = await supabase.from("tasks").insert([extendedPayload]);
+    if (extErr) {
+      const { error: baseErr } = await supabase.from("tasks").insert([basePayload]);
+      if (baseErr) {
+        setMessage("تعذر إضافة المهمة: " + baseErr.message);
+        return;
+      }
+    }
+
     setMyTaskTitle("");
-    setMessage("تمت إضافة المهمة إلى جدولك بنجاح.");
+    setMessage(
+      myTaskSchedule === "tomorrow"
+        ? "تمت إضافة المهمة إلى قائمة (غداً) وستنتقل تلقائياً إلى اليوم الساعة 5:00 فجراً."
+        : "تمت إضافة المهمة إلى جدولك بنجاح."
+    );
     await refresh();
   }
 
@@ -1110,10 +1180,19 @@ export default function Home() {
     setDocSendingReport(true);
     try {
       const titleToSave = docReportTitle.trim() || (docAiAction === "weekly_schedule" ? "جدولك الأسبوعي المعتمد" : `تقرير يومي · ${currentStudyDayKey}`);
+      const targetCampId = camp?.id || members.find(m => m.student_id === docTargetStudentId)?.camp_id;
       const { error: repError } = await supabase.from("student_reports").insert([{
+        camp_id: targetCampId,
         student_id: docTargetStudentId,
-        report_title: titleToSave,
-        report_body: docGeneratedText.trim()
+        report_type: docAiAction === "weekly_schedule" ? "weekly_schedule" : "daily_report",
+        title: titleToSave,
+        summary: docGeneratedText.trim(),
+        metrics: {
+          source: "doctor_ai",
+          date: currentStudyDayKey,
+          action: docAiAction
+        },
+        created_by: session?.user?.id || null
       }]);
       if (repError) {
         setMessage("تعذر إرسال التقرير: " + repError.message);
@@ -1122,6 +1201,7 @@ export default function Home() {
 
       await supabase.from("notifications").insert([{
         user_id: docTargetStudentId,
+        notification_type: docAiAction === "weekly_schedule" ? "weekly_schedule" : "daily_report",
         title: docAiAction === "weekly_schedule" ? "تم اعتماد جدولك الأسبوعي الجديد!" : "وصلتك تقرير يومي جديد من الدكتور!",
         body: "راجع قسم تقارير الأداء للاطلاع على: " + titleToSave
       }]);
@@ -1138,83 +1218,6 @@ export default function Home() {
     } finally {
       setDocSendingReport(false);
     }
-  }
-
-  function buildAutomaticStudentAchievementReport(studentId: string, customPoints?: number, customNote?: string) {
-    const memberRow = members.find(m => m.student_id === studentId);
-    const lbRow = leaderboard.find((l: any) => l.student_id === studentId);
-    const studentName = memberRow?.student?.full_name || lbRow?.student_name || "الطالب";
-
-    const stTasks = tasks.filter(t => t.student_id === studentId);
-    const stSubs = submissions.filter(s => s.student_id === studentId);
-
-    const isTaskDone = (t: Row) => {
-      const sub = stSubs.find(s => s.task_id === t.id);
-      return Boolean(t.completed) || sub?.status === "approved" || sub?.status === "submitted";
-    };
-
-    const doneTasks = stTasks.filter(t => isTaskDone(t));
-    const pendingTasks = stTasks.filter(t => !isTaskDone(t));
-
-    const todayRow = todayStats.find(([uid]) => uid === studentId)?.[1];
-    const focusMinsToday = todayRow ? todayRow.totalMins : 0;
-    const focusText = formatDurationHoursMins(focusMinsToday);
-
-    const pointsVal =
-      typeof customPoints === "number" && Number.isFinite(customPoints)
-        ? customPoints
-        : (bonusPointsByStudent[studentId] ?? Number(lbRow?.total_points) ?? 0);
-
-    const totalCount = stTasks.length;
-    const doneCount = doneTasks.length;
-
-    let completionSummary = "";
-    if (totalCount === 0) {
-      completionSummary = `لم يتم تسجيل مهام بعد اليوم، لكن سجلتِ وقت تركيز قدره ${focusText}.`;
-    } else if (doneCount === totalCount) {
-      completionSummary = `ما شاء الله! خلصتِ المهام بتاعتك كلها (${doneCount} من أصل ${totalCount}).`;
-    } else {
-      completionSummary = `أنجزتِ ${doneCount} ${doneCount === 1 ? "مهمة" : "مهام"} من أصل ${totalCount} ${totalCount === 1 ? "مهمة" : "مهام"}.`;
-    }
-
-    const autoEncouragement =
-      totalCount > 0 && doneCount === totalCount
-        ? `فخور جداً بالتزامك وإنهاء مهامك بالكامل اليوم يا ${studentName}، استمري بنفس الروح العالية نحو القمة!`
-        : doneCount > 0
-        ? `خطوة ممتازة يا ${studentName} على اللي أنجزتيه اليوم، واللي فاضل نكمله بهدوء وثبات من غير ضغط.`
-        : `بداية جديدة يا ${studentName}، كل دقيقة تركيز بتفرق؛ ابدئي بأول مهمة وربنا يفتح عليكِ.`;
-
-    const finalMessage = (customNote || "").trim() || autoEncouragement;
-
-    const doneListText =
-      doneTasks.length > 0
-        ? doneTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
-        : "• لا توجد مهام منجزة مسجلة بعد.";
-
-    const pendingListText =
-      pendingTasks.length > 0
-        ? pendingTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
-        : "• لا توجد مهام متأجلة — كل المهام منجزة!";
-
-    const title = `تقرير إنجاز ${studentName} (${currentStudyDayKey})`;
-    const body = [
-      `تقرير إنجاز ${studentName} — يوم ${currentStudyDayKey}`,
-      `━━━━━━━━━━━━━━━━━━━━`,
-      `📌 ملخص الإنجاز: ${completionSummary}`,
-      `⏱️ ساعات التركيز اليوم: ${focusText}`,
-      `⭐ النقاط: ${pointsVal} نقطة`,
-      ``,
-      `✅ المهام المنجزة (${doneTasks.length}):`,
-      doneListText,
-      ``,
-      `⏳ المهام المتأجلة / المتبقية (${pendingTasks.length}):`,
-      pendingListText,
-      ``,
-      `💬 رسالة لكِ:`,
-      finalMessage
-    ].join("\n");
-
-    return { studentName, title, body, pointsVal };
   }
 
   async function sendStudentAchievementReport(e: FormEvent) {
@@ -1238,10 +1241,18 @@ export default function Home() {
         }]);
       }
 
+      const targetAchCampId = camp?.id || members.find(m => m.student_id === achStudentId)?.camp_id;
       const { error: repErr } = await supabase.from("student_reports").insert([{
+        camp_id: targetAchCampId,
         student_id: achStudentId,
-        report_title: report.title,
-        report_body: report.body
+        report_type: "achievement_report",
+        title: report.title,
+        summary: report.body,
+        metrics: {
+          points: report.pointsVal,
+          date: currentStudyDayKey
+        },
+        created_by: session?.user?.id || null
       }]);
 
       if (repErr) {
@@ -1251,6 +1262,7 @@ export default function Home() {
 
       await supabase.from("notifications").insert([{
         user_id: achStudentId,
+        notification_type: "achievement_report",
         title: `📋 وصلكِ ${report.title}`,
         body: `راجعي قسم (تقارير الأداء) للاطلاع على تقرير إنجازك اليوم (${report.pointsVal} نقطة).`
       }]);
@@ -1287,6 +1299,7 @@ export default function Home() {
     if (!supabase || !replyText.trim()) return;
     const { error } = await supabase.from("notifications").insert([{
       user_id: studentId,
+      notification_type: "doctor_reply",
       title: "رد جديد من الدكتور على استفسارك",
       body: "رد الدكتور: " + replyText.trim()
     }]);
@@ -1364,6 +1377,7 @@ export default function Home() {
       try {
         await supabase.from("notifications").insert([{
           user_id: studentId,
+          notification_type: "bonus_points",
           title: ptsVal > 0 ? `🎉 تمت إضافة ${ptsVal} نقطة جديدة إلى رصيدك!` : `تنبيه بخصوص تعديل النقاط (${ptsVal})`,
           body: reasonVal
             ? `تمت إضافة ${ptsVal} نقطة من الدكتور بسبب: ${reasonVal}`
@@ -1647,16 +1661,37 @@ export default function Home() {
     }
   }
 
+  // Doctor-only actions: the database RLS policies remain the final security boundary.
   async function reviewSubmission(id: string, status: "approved" | "rejected") {
-    if (!supabase || !session) return;
-    await supabase.from("task_submissions").update({ status, reviewed_by: session.user.id }).eq("id", id);
+    if (!supabase || !session || profile?.role !== "doctor") {
+      setMessage("هذه العملية متاحة لمشرف المنصة فقط.");
+      return;
+    }
+    const { error } = await supabase
+      .from("task_submissions")
+      .update({ status, reviewed_by: session.user.id })
+      .eq("id", id);
+    if (error) {
+      setMessage("تعذر تحديث حالة الإنجاز: " + error.message);
+      return;
+    }
     setMessage(status === "approved" ? "تم اعتماد الإنجاز بنجاح." : "تم رفض الإنجاز.");
     await refresh();
   }
 
   async function reviewMember(id: string, status: "active" | "rejected") {
-    if (!supabase) return;
-    await supabase.from("camp_memberships").update({ status }).eq("id", id);
+    if (!supabase || profile?.role !== "doctor") {
+      setMessage("هذه العملية متاحة لمشرف المنصة فقط.");
+      return;
+    }
+    const { error } = await supabase
+      .from("camp_memberships")
+      .update({ status })
+      .eq("id", id);
+    if (error) {
+      setMessage("تعذر تحديث عضوية الطالب: " + error.message);
+      return;
+    }
     setMessage(status === "active" ? "تم قبول العضوية وتفعيل الحساب." : "تم رفض طلب الانضمام.");
     await refresh();
   }
@@ -1665,6 +1700,106 @@ export default function Home() {
   const activeMember = isDoctor || membership?.status === "active";
   const pending = membership?.status === "pending";
   const mySub = (id: string) => submissions.find(s => s.task_id === id);
+
+  function isTaskCompletedRow(t: Row): boolean {
+    const sub = submissions.find(s => s.task_id === t.id);
+    return Boolean(t.completed) || sub?.status === "approved" || sub?.status === "submitted";
+  }
+
+  function getTaskScheduleBucket(t: Row): "today" | "tomorrow" | "completed" {
+    if (isTaskCompletedRow(t)) return "completed";
+    const rawBucket = (t.task_bucket || t.schedule_bucket || t.bucket || t.due_bucket || "").toString().toLowerCase();
+    const scheduledDay = (t.due_date || t.scheduled_day || "").toString().slice(0, 10);
+    if (rawBucket === "tomorrow" || rawBucket === "غدا" || rawBucket === "غداً") {
+      if (scheduledDay && scheduledDay <= currentStudyDayKey) {
+        return "today";
+      }
+      return "tomorrow";
+    }
+    if (scheduledDay && scheduledDay > currentStudyDayKey) {
+      return "tomorrow";
+    }
+    return "today";
+  }
+
+
+  function buildAutomaticStudentAchievementReport(studentId: string, customPoints?: number, customNote?: string) {
+    const memberRow = members.find(m => m.student_id === studentId);
+    const lbRow = leaderboard.find((l: any) => l.student_id === studentId);
+    const studentName = memberRow?.student?.full_name || lbRow?.student_name || "الطالب";
+
+    const stTasks = tasks.filter(t => t.student_id === studentId);
+    const stSubs = submissions.filter(s => s.student_id === studentId);
+
+    const isTaskDone = (t: Row) => {
+      const sub = stSubs.find(s => s.task_id === t.id);
+      return Boolean(t.completed) || sub?.status === "approved" || sub?.status === "submitted";
+    };
+
+    const doneTasks = stTasks.filter(t => isTaskDone(t));
+    const pendingTasks = stTasks.filter(t => !isTaskDone(t));
+
+    const todayRow = todayStats.find(([uid]) => uid === studentId)?.[1];
+    const focusMinsToday = todayRow ? todayRow.totalMins : 0;
+    const focusText = formatDurationHoursMins(focusMinsToday);
+
+    const pointsVal =
+      typeof customPoints === "number" && Number.isFinite(customPoints)
+        ? customPoints
+        : (bonusPointsByStudent[studentId] ?? Number(lbRow?.total_points) ?? 0);
+
+    const totalCount = stTasks.length;
+    const doneCount = doneTasks.length;
+
+    let completionSummary = "";
+    if (totalCount === 0) {
+      completionSummary = `لم يتم تسجيل مهام بعد اليوم، لكن سجلتِ وقت تركيز قدره ${focusText}.`;
+    } else if (doneCount === totalCount) {
+      completionSummary = `ما شاء الله! خلصتِ المهام بتاعتك كلها (${doneCount} من أصل ${totalCount}).`;
+    } else {
+      completionSummary = `أنجزتِ ${doneCount} ${doneCount === 1 ? "مهمة" : "مهام"} من أصل ${totalCount} ${totalCount === 1 ? "مهمة" : "مهام"}.`;
+    }
+
+    const autoEncouragement =
+      totalCount > 0 && doneCount === totalCount
+        ? `فخور جداً بالتزامك وإنهاء مهامك بالكامل اليوم يا ${studentName}، استمري بنفس الروح العالية نحو القمة!`
+        : doneCount > 0
+        ? `خطوة ممتازة يا ${studentName} على اللي أنجزتيه اليوم، واللي فاضل نكمله بهدوء وثبات من غير ضغط.`
+        : `بداية جديدة يا ${studentName}، كل دقيقة تركيز بتفرق؛ ابدئي بأول مهمة وربنا يفتح عليكِ.`;
+
+    const finalMessage = (customNote || "").trim() || autoEncouragement;
+
+    const doneListText =
+      doneTasks.length > 0
+        ? doneTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
+        : "• لا توجد مهام منجزة مسجلة بعد.";
+
+    const pendingListText =
+      pendingTasks.length > 0
+        ? pendingTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
+        : "• لا توجد مهام متأجلة — كل المهام منجزة!";
+
+    const title = `تقرير إنجاز ${studentName} (${currentStudyDayKey})`;
+    const body = [
+      `تقرير إنجاز ${studentName} — يوم ${currentStudyDayKey}`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `📌 ملخص الإنجاز: ${completionSummary}`,
+      `⏱️ ساعات التركيز اليوم: ${focusText}`,
+      `⭐ النقاط: ${pointsVal} نقطة`,
+      ``,
+      `✅ المهام المنجزة (${doneTasks.length}):`,
+      doneListText,
+      ``,
+      `⏳ المهام المتأجلة / المتبقية (${pendingTasks.length}):`,
+      pendingListText,
+      ``,
+      `💬 رسالة لكِ:`,
+      finalMessage
+    ].join("\n");
+
+    return { studentName, title, body, pointsVal };
+  }
+
 
   const todayStats = useMemo(() => {
     const map: Record<string, { name: string; totalMins: number }> = {};
@@ -1936,6 +2071,7 @@ export default function Home() {
       if (supabase) {
         await supabase.from("notifications").insert([{
           user_id: studentId,
+          notification_type: "daily_medal",
           title: "🏅 وسام تكريم بطل اليوم من الدكتور!",
           body: `مبروك يا ${studentName}، تم تثبيت وسام تكريم اليوم باسمك تقديراً لالتزامك وإنجازك اليوم (${currentStudyDayKey}).`
         }]);
@@ -2101,6 +2237,7 @@ export default function Home() {
               {(isDoctor ? [
                 ["home", "الرئيسية"],
                 ["doctor_ai", "لوحة الـ AI (جداول وتقارير)"],
+                ["daily_report", "إرسال تقرير اليوم للطالب 📋"],
                 ["smart_analytics", "لوحة إحصائيات الطلاب والرسوم البيانية 📊"],
                 ["doctor_inbox", "صندوق رسائل الطلاب"],
                 ["requests", "طلبات الانضمام"],
@@ -2756,21 +2893,50 @@ export default function Home() {
                 {tab === "tasks" && !isDoctor && (
                   <section className="card">
                     <h2>جدول المهام ومؤقت المذاكرة (بلا حدود)</h2>
-                    <form className="form inlineForm" onSubmit={createMyTask} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
+                    <form className="form inlineForm" onSubmit={createMyTask} style={{ marginBottom: "18px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
                       <h3>أضف مهمة جديدة</h3>
                       <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: حفظ ورد القرآن / مذاكرة 3 فصول فيزياء" /></label>
-                      <label>المادة
-                        <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}>
-                          {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
-                        </select>
-                      </label>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px" }}>
+                        <label>المادة
+                          <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}>
+                            {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                          </select>
+                        </label>
+                        <label>موعد المهمة
+                          <select value={myTaskSchedule} onChange={e => setMyTaskSchedule(e.target.value as any)} style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}>
+                            <option value="today">مهام اليوم (من 5 الفجر)</option>
+                            <option value="tomorrow">مهام غداً (تنتقل تلقائياً 5 الفجر)</option>
+                          </select>
+                        </label>
+                      </div>
                       <button className="primary" style={{ marginTop: "10px" }}>إضافة المهمة لقائمتي</button>
                     </form>
 
-                    {tasks.filter(t => t.student_id === session.user.id || !t.student_id).length === 0 ? (
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "16px" }}>
+                      {[
+                        ["today", "مهام اليوم"],
+                        ["tomorrow", "مهام غداً"],
+                        ["completed", "المكتمل"]
+                      ].map(([key, lbl]) => {
+                        const mineAll = tasks.filter(t => t.student_id === session.user.id || !t.student_id);
+                        const cnt = mineAll.filter(t => getTaskScheduleBucket(t) === key).length;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            className={taskFilterTab === key ? "primary small" : "soft small"}
+                            onClick={() => setTaskFilterTab(key as any)}
+                          >
+                            {lbl} ({cnt})
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) === taskFilterTab).length === 0 ? (
                       <Empty>لم تضف أي مهام بعد.</Empty>
                     ) : (
-                      tasks.filter(t => t.student_id === session.user.id || !t.student_id).map(t => {
+                      tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) === taskFilterTab).map(t => {
                         const sub = mySub(t.id);
                         const isRunning = activeTimerTaskId === t.id;
                         const isEditing = editingTaskId === t.id;
@@ -3014,8 +3180,8 @@ export default function Home() {
                     ) : (
                       studentReports.map((r, i) => (
                         <div key={i} className="task">
-                          <b>{r.report_title || "تقرير أداء"}</b>
-                          <p style={{ whiteSpace: "pre-wrap", lineHeight: "1.8" }}>{r.report_body}</p>
+                          <b>{r.title || r.report_title || "تقرير أداء"}</b>
+                          <p style={{ whiteSpace: "pre-wrap", lineHeight: "1.8" }}>{r.summary || r.report_body || ""}</p>
                         </div>
                       ))
                     )}
@@ -3351,7 +3517,7 @@ export default function Home() {
                   </section>
                 )}
 
-                {isDoctor && (
+                {tab === "daily_report" && isDoctor && (
                     <section className="card" style={{ marginTop: "20px", border: "2px solid #0284c7", background: "#f8fafc" }}>
                       <h2 style={{ color: "#0f172a", marginTop: 0 }}>
                         📋 إرسال تقرير اليوم للطالب {achStudentId ? (members.find(m => m.student_id === achStudentId)?.student?.full_name || "") : "(اختر طالباً)"}
