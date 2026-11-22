@@ -1,4 +1,4 @@
-"use client";
+'use client';
 
 import { useEffect, useMemo, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
@@ -58,7 +58,21 @@ function getCairoDateParts(dateInput: string | Date) {
   }
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+function getStudyDayKey(dateInput: string | Date = new Date()): string {
+  const cairoParts = getCairoDateParts(dateInput);
+  const baseUtcMs = Date.UTC(
+    cairoParts.year,
+    cairoParts.month - 1,
+    cairoParts.day,
+    cairoParts.hour,
+    cairoParts.minute
+  );
+  // Study day starts at 05:00 AM Cairo time; 00:00 - 04:59 Cairo belongs to previous day.
+  const shifted = new Date(baseUtcMs - 5 * 60 * 60 * 1000);
+  return shifted.toISOString().slice(0, 10);
+}
+
+const today = () => getStudyDayKey(new Date());
 
 function formatDurationHoursMins(totalMinutesInput: number): string {
   const mins = Math.max(0, Math.floor(Number(totalMinutesInput) || 0));
@@ -237,17 +251,24 @@ export default function Home() {
     "التوحيد"
   ];
 
-  const getStudyDayKey = (dateInput: string | Date) => {
-    const d = new Date(dateInput);
-    if (Number.isNaN(d.getTime())) return today();
-    const shifted = new Date(d.getTime() - 5 * 60 * 60 * 1000);
-    return shifted.toISOString().slice(0, 10);
-  };
+  const [currentStudyDayKey, setCurrentStudyDayKey] = useState<string>(() => getStudyDayKey(new Date()));
 
-  const currentStudyDayKey = useMemo(() => {
-    const nowShifted = new Date(Date.now() - 5 * 60 * 60 * 1000);
-    return nowShifted.toISOString().slice(0, 10);
-  }, [liveSessions]);
+  useEffect(() => {
+    const updateDay = () => {
+      const nextKey = getStudyDayKey(new Date());
+      setCurrentStudyDayKey(prev => (prev === nextKey ? prev : nextKey));
+    };
+    updateDay();
+    const timer = window.setInterval(updateDay, 30 * 1000);
+    const onWake = () => updateDay();
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
+  }, []);
 
   useEffect(() => {
     const savedMapRaw = localStorage.getItem("qemma_task_seconds_map");
@@ -292,7 +313,7 @@ export default function Home() {
   const totalPoints = basePoints + ibadahBonus;
 
   const currentAzkarBanner = useMemo(() => {
-    const hour = new Date().getHours();
+    const hour = getCairoDateParts(new Date()).hour;
     if (hour >= 4 && hour < 12) {
       return {
         type: "sabah" as const,
@@ -1158,12 +1179,14 @@ export default function Home() {
 
     const doneListText =
       doneTasks.length > 0
-        ? doneTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
+        ? doneTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("
+")
         : "• لا توجد مهام منجزة مسجلة بعد.";
 
     const pendingListText =
       pendingTasks.length > 0
-        ? pendingTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
+        ? pendingTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("
+")
         : "• لا توجد مهام متأجلة — كل المهام منجزة!";
 
     const title = `تقرير إنجاز ${studentName} (${currentStudyDayKey})`;
@@ -1182,7 +1205,8 @@ export default function Home() {
       ``,
       `💬 رسالة لكِ:`,
       finalMessage
-    ].join("\n");
+    ].join("
+");
 
     return { studentName, title, body, pointsVal };
   }
@@ -1728,7 +1752,6 @@ export default function Home() {
 
     return Array.from(activeMap.values());
   }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds, todayStats]);
-
 
   const smartAnalytics = useMemo(() => {
     return members.map(m => {
@@ -3378,7 +3401,6 @@ export default function Home() {
                       </form>
                     </section>
                 )}
-
 
                 {tab === "reviews" && isDoctor && (
                   <section className="card">
