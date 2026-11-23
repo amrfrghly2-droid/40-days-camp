@@ -67,16 +67,21 @@ function getAuthoritativeNow(): Date {
 function getStudyDayKey(dateInput?: string | Date): string {
   const targetDate = dateInput !== undefined ? dateInput : getAuthoritativeNow();
   const cairoParts = getCairoDateParts(targetDate);
-  const baseUtcMs = Date.UTC(
-    cairoParts.year,
-    cairoParts.month - 1,
-    cairoParts.day,
-    cairoParts.hour,
-    cairoParts.minute
-  );
   // Study day starts at 05:00 AM Cairo time; 00:00 - 04:59 Cairo belongs to previous day.
-  const shifted = new Date(baseUtcMs - 5 * 60 * 60 * 1000);
-  return shifted.toISOString().slice(0, 10);
+  let year = cairoParts.year;
+  let month = cairoParts.month;
+  let day = cairoParts.day;
+  let hour = cairoParts.hour - 5;
+
+  if (hour < 0) {
+    hour += 24;
+    const prevDate = new Date(Date.UTC(year, month - 1, day - 1));
+    year = prevDate.getUTCFullYear();
+    month = prevDate.getUTCMonth() + 1;
+    day = prevDate.getUTCDate();
+  }
+
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 const today = () => getStudyDayKey(getAuthoritativeNow());
@@ -314,18 +319,42 @@ export default function Home() {
     localStorage.setItem("qemma_task_seconds_map", JSON.stringify(nextMap));
   };
 
+  const syncIbadahToSupabase = async (nextIbadah: typeof ibadah, targetDayKey: string) => {
+    if (!supabase || !session?.user?.id) return;
+    try {
+      await supabase.from("ibadah_logs").upsert(
+        {
+          camp_id: camp?.id || null,
+          student_id: session.user.id,
+          study_day: targetDayKey,
+          fajr: Boolean(nextIbadah.fajr),
+          dhuhr: Boolean(nextIbadah.dhuhr),
+          asr: Boolean(nextIbadah.asr),
+          maghrib: Boolean(nextIbadah.maghrib),
+          isha: Boolean(nextIbadah.isha),
+          azkar_sabah: Boolean(nextIbadah.azkarSabah),
+          azkar_masaa: Boolean(nextIbadah.azkarMasaa),
+          quran: Boolean(nextIbadah.quran),
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: "student_id,study_day" }
+      );
+    } catch (_e) {}
+  };
+
   useEffect(() => {
+    let cancelled = false;
     const dayKey = `qemma_ibadah_${currentStudyDayKey}`;
     const emptyIbadah = {
       fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false, azkarSabah: false, azkarMasaa: false, quran: false
     };
+
     try {
       Object.keys(localStorage).forEach((k) => {
-        if (k.startsWith("qemma_ibadah_") && k !== dayKey) {
+        if ((k.startsWith("qemma_ibadah_") && k !== dayKey) || k === "qemma_ibadah") {
           localStorage.removeItem(k);
         }
       });
-      localStorage.removeItem("qemma_ibadah");
       const savedIbadah = localStorage.getItem(dayKey);
       if (savedIbadah) {
         setIbadah({ ...emptyIbadah, ...JSON.parse(savedIbadah) });
@@ -335,7 +364,44 @@ export default function Home() {
     } catch (_e) {
       setIbadah(emptyIbadah);
     }
-  }, [currentStudyDayKey]);
+
+    const loadDbIbadah = async () => {
+      if (!supabase || !session?.user?.id) return;
+      try {
+        const { data, error } = await supabase
+          .from("ibadah_logs")
+          .select("*")
+          .eq("student_id", session.user.id)
+          .eq("study_day", currentStudyDayKey)
+          .maybeSingle();
+
+        if (cancelled || error) return;
+
+        if (data) {
+          const fromDb = {
+            fajr: Boolean(data.fajr),
+            dhuhr: Boolean(data.dhuhr),
+            asr: Boolean(data.asr),
+            maghrib: Boolean(data.maghrib),
+            isha: Boolean(data.isha),
+            azkarSabah: Boolean(data.azkar_sabah),
+            azkarMasaa: Boolean(data.azkar_masaa),
+            quran: Boolean(data.quran)
+          };
+          setIbadah(fromDb);
+          localStorage.setItem(dayKey, JSON.stringify(fromDb));
+        } else {
+          setIbadah(emptyIbadah);
+          localStorage.removeItem(dayKey);
+        }
+      } catch (_e) {}
+    };
+
+    void loadDbIbadah();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStudyDayKey, session?.user?.id]);
 
   useEffect(() => {
     return () => {
@@ -349,6 +415,7 @@ export default function Home() {
     const updated = { ...ibadah, [key]: !ibadah[key] };
     setIbadah(updated);
     localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updated));
+    void syncIbadahToSupabase(updated, currentStudyDayKey);
   };
 
   const basePoints = useMemo(() => {
@@ -387,6 +454,7 @@ export default function Home() {
       const updated = { ...ibadah, [key]: true };
       setIbadah(updated);
       localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updated));
+      void syncIbadahToSupabase(updated, currentStudyDayKey);
     }
     setAzkarModalType(null);
     setMessage(
@@ -2272,6 +2340,7 @@ export default function Home() {
       const updatedIbadah = { ...ibadah, quran: true };
       setIbadah(updatedIbadah);
       localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updatedIbadah));
+      void syncIbadahToSupabase(updatedIbadah, currentStudyDayKey);
     }
     setMessage(`ما شاء الله! تم تسجيل ورد اليوم، والورد القادم تلقائياً هو: ${nextLabel}`);
   };
