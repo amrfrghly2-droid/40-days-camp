@@ -277,6 +277,43 @@ export default function Home() {
   ]);
   const [platformSyncNotes, setPlatformSyncNotes] = useState<string>("");
   const [copiedAiPayload, setCopiedAiPayload] = useState<boolean>(false);
+  const [sendingDailyPayload, setSendingDailyPayload] = useState<boolean>(false);
+  const [copiedInboxNoteId, setCopiedInboxNoteId] = useState<string | null>(null);
+
+  async function sendStructuredDailyReportToDoctor() {
+    if (!supabase || !session?.user?.id) return;
+    setSendingDailyPayload(true);
+    try {
+      const studentDisplayName = profile?.full_name || "طالب";
+      const reportTitle = `تقرير اليوم وخطة الغد — ${studentDisplayName} (${currentStudyDayKey})`;
+      const { error } = await supabase.from("student_private_notes").insert([{
+        camp_id: camp?.id || null,
+        student_id: session.user.id,
+        note_title: reportTitle,
+        note_body: aiCopyPayloadText
+      }]);
+      if (error) {
+        setMessage("تعذر إرسال تقرير اليوم للدكتور: " + error.message);
+        return;
+      }
+      setMessage("تم إرسال تقرير اليوم وخطة الغد للدكتور بنجاح! سيظهر عند الدكتور مع زر النسخ للـ AI.");
+      await refresh();
+    } finally {
+      setSendingDailyPayload(false);
+    }
+  }
+
+  async function handleCopyInboxNoteForAi(noteId: string, noteTitle: string, noteBody: string) {
+    const fullText = `${noteTitle}\n\n${noteBody}`;
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setCopiedInboxNoteId(noteId);
+      setMessage("تم نسخ رسالة الطالب بالكامل — جاهزة للصق في الـ AI!");
+      window.setTimeout(() => setCopiedInboxNoteId(prev => (prev === noteId ? null : prev)), 2500);
+    } catch (_e) {
+      setMessage("تعذر النسخ التلقائي؛ يرجى تحديد النص ونسخه يدوياً.");
+    }
+  }
 
   const quotes = [
     "يا بطل، افتكر إن حلم الطب وأوائل الجمهورية يستاهل كل دقيقة تعب!",
@@ -1419,11 +1456,13 @@ export default function Home() {
 
   const aiCopyPayloadText = useMemo(() => {
     const studentDisplayName = profile?.full_name || "طالب";
+    const effectiveFocusMins = currentStudentFocusMinsToday;
+    const effectiveCompletedCount = currentStudentCompletedTasksCount;
     const platformSummaryLines = [
       `- اسم الطالب: ${studentDisplayName}`,
       `- يوم المذاكرة (توقيت القاهرة من 5 فجراً): ${currentStudyDayKey}`,
-      `- ساعات التركيز المسجلة اليوم على المنصة: ${formatDurationHoursMins(currentStudentFocusMinsToday)} (${currentStudentFocusMinsToday} دقيقة)`,
-      `- المهام المعتمدة/المكتملة على المنصة: ${currentStudentCompletedTasksCount}`,
+      `- ساعات التركيز المسجلة اليوم على المنصة: ${formatDurationHoursMins(effectiveFocusMins)} (${effectiveFocusMins} دقيقة)`,
+      `- المهام المعتمدة/المكتملة على المنصة: ${effectiveCompletedCount}`,
       `- مجموع النقاط الحالي: ${totalPoints} نقطة`
     ];
     if (platformSyncNotes.trim()) {
@@ -3195,13 +3234,14 @@ export default function Home() {
                       </div>
                     </div>
 
-                    {/* Structured Today Achievement + Tomorrow Plan + AI Copy Generator */}
+                  
+                    {/* Structured Today Achievement + Tomorrow Plan (Student fills & sends to Doctor) */}
                     <div style={{ background: "#1e293b", border: "1px solid #38bdf8", padding: "22px", borderRadius: "16px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
                         <div>
-                          <h3 style={{ color: "#38bdf8", margin: 0 }}>تسجيل إنجاز اليوم وخطة الغد (جاهز للنسخ للـ AI)</h3>
+                          <h3 style={{ color: "#38bdf8", margin: 0 }}>تسجيل إنجاز اليوم وخطة الغد وإرسالها للدكتور</h3>
                           <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "#94a3b8" }}>
-                            سجّل ما ذاكرته وحللته اليوم مع الكتب وعدد الأسئلة/الأجزاء، واكتب خطة بكرة بوضوح، ثم انسخ النص بنقرة واحدة للدكتور.
+                            سجّل ما ذاكرته وحللته اليوم مع الكتب وعدد الأسئلة/الأجزاء، واكتب خطة بكرة بوضوح، ثم اضغط (إرسال تقرير اليوم للدكتور).
                           </p>
                         </div>
                         <button
@@ -3366,14 +3406,15 @@ export default function Home() {
 
                       <div style={{ background: "#0f172a", border: "1px solid #475569", borderRadius: "12px", padding: "14px" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" }}>
-                          <b style={{ color: "#f8fafc", fontSize: "0.9rem" }}>النص المنسّق الجاهز للنسخ للدكتور / نموذج الـ AI:</b>
+                          <b style={{ color: "#f8fafc", fontSize: "0.9rem" }}>معاينة تقرير اليوم وخطة الغد قبل الإرسال:</b>
                           <button
                             type="button"
                             className="primary small"
-                            style={{ background: copiedAiPayload ? "#10b981" : "#38bdf8", color: "#0f172a", fontWeight: "bold" }}
-                            onClick={handleCopyAiPayload}
+                            disabled={sendingDailyPayload}
+                            style={{ background: "#10b981", color: "#ffffff", fontWeight: "bold", padding: "8px 16px" }}
+                            onClick={sendStructuredDailyReportToDoctor}
                           >
-                            {copiedAiPayload ? "✅ تم النسخ!" : "📋 نسخ البيانات للـ AI"}
+                            {sendingDailyPayload ? "جارٍ الإرسال للدكتور..." : "📤 إرسال تقرير اليوم للدكتور"}
                           </button>
                         </div>
                         <pre
@@ -3406,11 +3447,27 @@ export default function Home() {
                       <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                         {studentNotes.map(note => (
                           <div key={note.id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "16px", borderRadius: "12px" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
                               <b style={{ color: "#101b36", fontSize: "1.02rem" }}>{note.note_title}</b>
-                              <span style={{ color: "#059669", fontWeight: "bold", fontSize: "0.9rem" }}>{note.student?.full_name || "طالب"}</span>
+                              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                <span style={{ color: "#059669", fontWeight: "bold", fontSize: "0.9rem" }}>{note.student?.full_name || "طالب"}</span>
+                                <button
+                                  type="button"
+                                  className="primary small"
+                                  style={{
+                                    background: copiedInboxNoteId === note.id ? "#10b981" : "#0284c7",
+                                    color: "#ffffff",
+                                    fontWeight: "bold"
+                                  }}
+                                  onClick={() => handleCopyInboxNoteForAi(note.id, note.note_title || "", note.note_body || "")}
+                                >
+                                  {copiedInboxNoteId === note.id ? "✅ تم النسخ للـ AI!" : "📋 نسخ للـ AI"}
+                                </button>
+                              </div>
                             </div>
-                            <p style={{ margin: "5px 0 12px", fontSize: "0.95rem", color: "#334155" }}>{note.note_body}</p>
+                            <pre style={{ margin: "5px 0 12px", fontSize: "0.92rem", color: "#1e293b", whiteSpace: "pre-wrap", lineHeight: "1.75", background: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0", fontFamily: "inherit" }}>
+                              {note.note_body}
+                            </pre>
 
                             {replyingToStudentId === note.id ? (
                               <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", background: "#fff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
