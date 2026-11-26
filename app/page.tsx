@@ -1404,8 +1404,7 @@ export default function Home() {
       ``,
       `[خطة الغد]`,
       ...tomorrowLines
-    ].join("
-");
+    ].join("\n");
   }, [
     profile?.full_name,
     currentStudyDayKey,
@@ -2136,14 +2135,12 @@ export default function Home() {
 
     const doneListText =
       doneTasks.length > 0
-        ? doneTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("
-")
+        ? doneTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
         : "• لا توجد مهام منجزة مسجلة بعد.";
 
     const pendingListText =
       pendingTasks.length > 0
-        ? pendingTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("
-")
+        ? pendingTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
         : "• لا توجد مهام متأجلة — كل المهام منجزة!";
 
     const title = `تقرير إنجاز ${studentName} (${currentStudyDayKey})`;
@@ -2162,8 +2159,7 @@ export default function Home() {
       ``,
       `💬 رسالة لكِ:`,
       finalMessage
-    ].join("
-");
+    ].join("\n");
 
     return { studentName, title, body, pointsVal };
   }
