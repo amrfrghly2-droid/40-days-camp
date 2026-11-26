@@ -14,6 +14,21 @@ type ConfirmState = {
   onConfirm: () => Promise<void> | void;
 } | null;
 
+type TodayAchievementRow = {
+  id: string;
+  subject: string;
+  activityType: string;
+  sourceBook: string;
+  completedCount: string;
+};
+
+type TomorrowPlanRow = {
+  id: string;
+  subject: string;
+  sourceBook: string;
+  planDetails: string;
+};
+
 function getCairoDateParts(dateInput: string | Date) {
   const d = new Date(dateInput);
   if (Number.isNaN(d.getTime())) {
@@ -253,6 +268,16 @@ export default function Home() {
   // Sound / visual completion alert banner
   const [sessionAlertText, setSessionAlertText] = useState<string>("");
 
+  // Structured Today Achievement & Tomorrow Plan Builder + AI Copy Payload
+  const [todayAchievementRows, setTodayAchievementRows] = useState<TodayAchievementRow[]>([
+    { id: "ach-row-1", subject: "القرآن الكريم", activityType: "حفظ ومراجعة", sourceBook: "", completedCount: "" }
+  ]);
+  const [tomorrowPlanRows, setTomorrowPlanRows] = useState<TomorrowPlanRow[]>([
+    { id: "plan-row-1", subject: "الفيزياء", sourceBook: "", planDetails: "" }
+  ]);
+  const [platformSyncNotes, setPlatformSyncNotes] = useState<string>("");
+  const [copiedAiPayload, setCopiedAiPayload] = useState<boolean>(false);
+
   const quotes = [
     "يا بطل، افتكر إن حلم الطب وأوائل الجمهورية يستاهل كل دقيقة تعب!",
     "مفيش حاجة اسمها متراكمات مستحيلة، قسمها أجزاء صغيرة وابدأ بأول درس.",
@@ -274,6 +299,8 @@ export default function Home() {
     "التفسير",
     "التوحيد"
   ];
+
+  const activityTypes = ["شرح", "حفظ", "مراجعة", "حل", "حفظ ومراجعة", "شرح وحل"];
 
   const [currentStudyDayKey, setCurrentStudyDayKey] = useState<string>(() => getStudyDayKey(getAuthoritativeNow()));
 
@@ -301,6 +328,42 @@ export default function Home() {
       document.removeEventListener("visibilitychange", onWake);
     };
   }, [session?.user?.id]);
+
+  // Auto-save draft for Today Achievement + Tomorrow Plan per study day
+  useEffect(() => {
+    const uid = session?.user?.id || "guest";
+    const draftKey = `qemma_structured_report_draft_${uid}_${currentStudyDayKey}`;
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.todayAchievementRows) && parsed.todayAchievementRows.length > 0) {
+          setTodayAchievementRows(parsed.todayAchievementRows);
+        }
+        if (Array.isArray(parsed.tomorrowPlanRows) && parsed.tomorrowPlanRows.length > 0) {
+          setTomorrowPlanRows(parsed.tomorrowPlanRows);
+        }
+        if (typeof parsed.platformSyncNotes === "string") {
+          setPlatformSyncNotes(parsed.platformSyncNotes);
+        }
+      }
+    } catch (_e) {}
+  }, [session?.user?.id, currentStudyDayKey]);
+
+  useEffect(() => {
+    const uid = session?.user?.id || "guest";
+    const draftKey = `qemma_structured_report_draft_${uid}_${currentStudyDayKey}`;
+    try {
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          todayAchievementRows,
+          tomorrowPlanRows,
+          platformSyncNotes
+        })
+      );
+    } catch (_e) {}
+  }, [todayAchievementRows, tomorrowPlanRows, platformSyncNotes, session?.user?.id, currentStudyDayKey]);
 
   useEffect(() => {
     const savedMapRaw = localStorage.getItem("qemma_task_seconds_map");
@@ -1222,6 +1285,149 @@ export default function Home() {
     }
   }
 
+  // Helpers for Today Achievement & Tomorrow Plan rows + AI Copy Payload
+  function addAchievementRow() {
+    setTodayAchievementRows(prev => [
+      ...prev,
+      {
+        id: `ach-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        subject: "الفيزياء",
+        activityType: "حل",
+        sourceBook: "",
+        completedCount: ""
+      }
+    ]);
+  }
+
+  function updateAchievementRow(id: string, field: keyof TodayAchievementRow, val: string) {
+    setTodayAchievementRows(prev => prev.map(row => (row.id === id ? { ...row, [field]: val } : row)));
+  }
+
+  function removeAchievementRow(id: string) {
+    setTodayAchievementRows(prev => (prev.length > 1 ? prev.filter(row => row.id !== id) : prev));
+  }
+
+  function addTomorrowPlanRow() {
+    setTomorrowPlanRows(prev => [
+      ...prev,
+      {
+        id: `plan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        subject: "الكيمياء",
+        sourceBook: "",
+        planDetails: ""
+      }
+    ]);
+  }
+
+  function updateTomorrowPlanRow(id: string, field: keyof TomorrowPlanRow, val: string) {
+    setTomorrowPlanRows(prev => prev.map(row => (row.id === id ? { ...row, [field]: val } : row)));
+  }
+
+  function removeTomorrowPlanRow(id: string) {
+    setTomorrowPlanRows(prev => (prev.length > 1 ? prev.filter(row => row.id !== id) : prev));
+  }
+
+  function importCompletedTasksIntoAchievement() {
+    const mine = tasks.filter(t => t.student_id === session?.user?.id || !t.student_id);
+    const done = mine.filter(t => isTaskCompletedRow(t) && getTaskScheduleBucket(t) !== "expired");
+    if (done.length === 0) {
+      setMessage("لا توجد مهام مكتملة اليوم لاستيرادها تلقائياً.");
+      return;
+    }
+    const imported: TodayAchievementRow[] = done.map((t, idx) => ({
+      id: `imp-${t.id || idx}-${Date.now()}`,
+      subject: t.subject || "القرآن الكريم",
+      activityType: "مذاكرة / إنجاز",
+      sourceBook: t.title || "",
+      completedCount: t.time_spent ? formatDurationHoursMins(t.time_spent) : "مهمة مكتملة"
+    }));
+    setTodayAchievementRows(imported);
+    setMessage(`تم استيراد ${imported.length} مهام مكتملة إلى قسم [إنجاز اليوم] — يمكنك إضافة الكتب وعدد الأسئلة بدقة.`);
+  }
+
+  const currentStudentFocusMinsToday = useMemo(() => {
+    const uid = session?.user?.id;
+    if (!uid) return 0;
+    const found = todayStats.find(([id]) => id === uid)?.[1];
+    return found ? found.totalMins : 0;
+  }, [todayStats, session?.user?.id]);
+
+  const currentStudentCompletedTasksCount = useMemo(() => {
+    const uid = session?.user?.id;
+    if (!uid) return 0;
+    return tasks.filter(t => (t.student_id === uid || !t.student_id) && isTaskCompletedRow(t)).length;
+  }, [tasks, session?.user?.id, submissions]);
+
+  const aiCopyPayloadText = useMemo(() => {
+    const studentDisplayName = profile?.full_name || "طالب";
+    const platformSummaryLines = [
+      `- اسم الطالب: ${studentDisplayName}`,
+      `- يوم المذاكرة (توقيت القاهرة من 5 فجراً): ${currentStudyDayKey}`,
+      `- ساعات التركيز المسجلة اليوم على المنصة: ${formatDurationHoursMins(currentStudentFocusMinsToday)} (${currentStudentFocusMinsToday} دقيقة)`,
+      `- المهام المعتمدة/المكتملة على المنصة: ${currentStudentCompletedTasksCount}`,
+      `- مجموع النقاط الحالي: ${totalPoints} نقطة`
+    ];
+    if (platformSyncNotes.trim()) {
+      platformSummaryLines.push(`- ملاحظات المنصة/التنبيهات: ${platformSyncNotes.trim()}`);
+    }
+
+    const validAchievements = todayAchievementRows.filter(
+      r => r.sourceBook.trim() || r.completedCount.trim()
+    );
+    const achievementLines =
+      validAchievements.length > 0
+        ? validAchievements.map(r => {
+            const bookPart = r.sourceBook.trim() ? `المصدر/الكتاب: ${r.sourceBook.trim()}` : "المصدر/الكتاب: غير محدد";
+            const countPart = r.completedCount.trim() ? `الكمية/الأسئلة/الأجزاء: ${r.completedCount.trim()}` : "الكمية/الأسئلة: غير محددة";
+            return `- ${r.subject} | النوع: ${r.activityType} | ${bookPart} | ${countPart}`;
+          })
+        : ["- لم يدوّن الطالب تفاصيل إضافية بعد."];
+
+    const validTomorrow = tomorrowPlanRows.filter(
+      r => r.planDetails.trim() || r.sourceBook.trim()
+    );
+    const tomorrowLines =
+      validTomorrow.length > 0
+        ? validTomorrow.map(r => {
+            const bookPart = r.sourceBook.trim() ? `الكتاب/المصدر: ${r.sourceBook.trim()}` : "الكتاب/المصدر: غير محدد";
+            const detailPart = r.planDetails.trim() ? `المطلوب: ${r.planDetails.trim()}` : "المطلوب: غير محدد";
+            return `- ${r.subject} | ${bookPart} | ${detailPart}`;
+          })
+        : ["- لم يدوّن الطالب خطة الغد بعد."];
+
+    return [
+      `1. بيانات المنصة والمتابعة:`,
+      ...platformSummaryLines,
+      ``,
+      `[إنجاز اليوم]`,
+      ...achievementLines,
+      ``,
+      `[خطة الغد]`,
+      ...tomorrowLines
+    ].join("
+");
+  }, [
+    profile?.full_name,
+    currentStudyDayKey,
+    currentStudentFocusMinsToday,
+    currentStudentCompletedTasksCount,
+    totalPoints,
+    platformSyncNotes,
+    todayAchievementRows,
+    tomorrowPlanRows
+  ]);
+
+  async function handleCopyAiPayload() {
+    try {
+      await navigator.clipboard.writeText(aiCopyPayloadText);
+      setCopiedAiPayload(true);
+      setMessage("تم نسخ بيانات المنصة و[إنجاز اليوم] و[خطة الغد] جاهزة للصق في نموذج الذكاء الاصطناعي!");
+      window.setTimeout(() => setCopiedAiPayload(false), 2500);
+    } catch (_e) {
+      setMessage("تعذر النسخ التلقائي؛ يمكنك تحديد النص من الصندوق ونسخه يدوياً.");
+    }
+  }
+
   async function submitWeeklyScheduleRequest(e: FormEvent) {
     e.preventDefault();
     if (!supabase || !camp || !session) return;
@@ -1930,12 +2136,14 @@ export default function Home() {
 
     const doneListText =
       doneTasks.length > 0
-        ? doneTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
+        ? doneTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("
+")
         : "• لا توجد مهام منجزة مسجلة بعد.";
 
     const pendingListText =
       pendingTasks.length > 0
-        ? pendingTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
+        ? pendingTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("
+")
         : "• لا توجد مهام متأجلة — كل المهام منجزة!";
 
     const title = `تقرير إنجاز ${studentName} (${currentStudyDayKey})`;
@@ -1954,7 +2162,8 @@ export default function Home() {
       ``,
       `💬 رسالة لكِ:`,
       finalMessage
-    ].join("\n");
+    ].join("
+");
 
     return { studentName, title, body, pointsVal };
   }
@@ -2966,7 +3175,7 @@ export default function Home() {
                       </div>
                     </div>
 
-                    <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "22px", borderRadius: "16px" }}>
+                    <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "22px", borderRadius: "16px", marginBottom: "24px" }}>
                       <h3 style={{ color: "#38bdf8", marginTop: 0, marginBottom: "18px" }}>مؤشرات التقدم والرسوم البيانية للمواد:</h3>
                       <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
                         <div>
@@ -2988,6 +3197,205 @@ export default function Home() {
                             <div style={{ width: `${(Object.values(ibadah).filter(Boolean).length / 8) * 100}%`, background: "linear-gradient(90deg, #3b82f6, #60a5fa)", height: "100%", borderRadius: "7px" }}></div>
                           </div>
                         </div>
+                      </div>
+                    </div>
+
+                    {/* Structured Today Achievement + Tomorrow Plan + AI Copy Generator */}
+                    <div style={{ background: "#1e293b", border: "1px solid #38bdf8", padding: "22px", borderRadius: "16px" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+                        <div>
+                          <h3 style={{ color: "#38bdf8", margin: 0 }}>تسجيل إنجاز اليوم وخطة الغد (جاهز للنسخ للـ AI)</h3>
+                          <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "#94a3b8" }}>
+                            سجّل ما ذاكرته وحللته اليوم مع الكتب وعدد الأسئلة/الأجزاء، واكتب خطة بكرة بوضوح، ثم انسخ النص بنقرة واحدة للدكتور.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="soft small"
+                          style={{ background: "#0f172a", color: "#38bdf8", border: "1px solid #38bdf8" }}
+                          onClick={importCompletedTasksIntoAchievement}
+                        >
+                          استيراد المهام المكتملة اليوم
+                        </button>
+                      </div>
+
+                      <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "12px", padding: "14px", marginBottom: "16px" }}>
+                        <div style={{ fontSize: "0.85rem", fontWeight: "bold", color: "#fbbf24", marginBottom: "8px" }}>
+                          1. بيانات المنصة والمتابعة التلقائية
+                        </div>
+                        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", fontSize: "0.84rem", color: "#cbd5e1", marginBottom: "10px" }}>
+                          <span>⏱️ ساعات التركيز اليوم: <b>{formatDurationHoursMins(currentStudentFocusMinsToday)}</b></span>
+                          <span>✅ المهام المكتملة: <b>{currentStudentCompletedTasksCount}</b></span>
+                          <span>⭐ النقاط: <b>{totalPoints}</b></span>
+                        </div>
+                        <label style={{ fontSize: "0.82rem", color: "#94a3b8", display: "block" }}>
+                          ملاحظات إضافية حول المنصة أو تأخر مادة هذا الأسبوع (اختياري)
+                          <input
+                            value={platformSyncNotes}
+                            onChange={e => setPlatformSyncNotes(e.target.value)}
+                            placeholder="مثال: لم أفتح الفقه أو البلاغة منذ 3 أيام / التايمر توقف 20 دقيقة"
+                            style={{ marginTop: "4px", width: "100%", background: "#1e293b", color: "#fff", border: "1px solid #475569", borderRadius: "8px", padding: "8px 10px" }}
+                          />
+                        </label>
+                      </div>
+
+                      <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "12px", padding: "14px", marginBottom: "16px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+                          <span style={{ fontSize: "0.88rem", fontWeight: "bold", color: "#34d399" }}>
+                            2. [إنجاز اليوم] — المواد، الشغل، الكتب، وعدد الأسئلة/الأجزاء
+                          </span>
+                          <button type="button" className="primary small" style={{ background: "#10b981", color: "#fff" }} onClick={addAchievementRow}>
+                            + إضافة مادة منجزة
+                          </button>
+                        </div>
+
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {todayAchievementRows.map(row => (
+                            <div
+                              key={row.id}
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                                gap: "8px",
+                                background: "#1e293b",
+                                padding: "10px",
+                                borderRadius: "10px",
+                                border: "1px solid #334155",
+                                alignItems: "center"
+                              }}
+                            >
+                              <select
+                                value={row.subject}
+                                onChange={e => updateAchievementRow(row.id, "subject", e.target.value)}
+                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              >
+                                {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                              </select>
+
+                              <select
+                                value={row.activityType}
+                                onChange={e => updateAchievementRow(row.id, "activityType", e.target.value)}
+                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              >
+                                {activityTypes.map(act => <option key={act} value={act}>{act}</option>)}
+                              </select>
+
+                              <input
+                                value={row.sourceBook}
+                                onChange={e => updateAchievementRow(row.id, "sourceBook", e.target.value)}
+                                placeholder="الكتاب أو المصدر (مثال: كتاب الامتحان)"
+                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              />
+
+                              <input
+                                value={row.completedCount}
+                                onChange={e => updateAchievementRow(row.id, "completedCount", e.target.value)}
+                                placeholder="عدد الأسئلة أو الأجزاء (مثال: 45 سؤال / وجهان)"
+                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              />
+
+                              {todayAchievementRows.length > 1 && (
+                                <button
+                                  type="button"
+                                  className="danger small"
+                                  onClick={() => removeAchievementRow(row.id)}
+                                >
+                                  حذف الصف
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "12px", padding: "14px", marginBottom: "16px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+                          <span style={{ fontSize: "0.88rem", fontWeight: "bold", color: "#38bdf8" }}>
+                            3. [خطة الغد] — المهام المخططة لغداً (استكمال أو مواد جديدة/مؤجلة)
+                          </span>
+                          <button type="button" className="primary small" style={{ background: "#0284c7", color: "#fff" }} onClick={addTomorrowPlanRow}>
+                            + إضافة مهمة لخطة الغد
+                          </button>
+                        </div>
+
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {tomorrowPlanRows.map(row => (
+                            <div
+                              key={row.id}
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                                gap: "8px",
+                                background: "#1e293b",
+                                padding: "10px",
+                                borderRadius: "10px",
+                                border: "1px solid #334155",
+                                alignItems: "center"
+                              }}
+                            >
+                              <select
+                                value={row.subject}
+                                onChange={e => updateTomorrowPlanRow(row.id, "subject", e.target.value)}
+                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              >
+                                {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                              </select>
+
+                              <input
+                                value={row.sourceBook}
+                                onChange={e => updateTomorrowPlanRow(row.id, "sourceBook", e.target.value)}
+                                placeholder="الكتاب أو المصدر (اختياري)"
+                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              />
+
+                              <input
+                                value={row.planDetails}
+                                onChange={e => updateTomorrowPlanRow(row.id, "planDetails", e.target.value)}
+                                placeholder="المطلوب تنفيذه غداً تحديداً"
+                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              />
+
+                              {tomorrowPlanRows.length > 1 && (
+                                <button
+                                  type="button"
+                                  className="danger small"
+                                  onClick={() => removeTomorrowPlanRow(row.id)}
+                                >
+                                  حذف الصف
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div style={{ background: "#0f172a", border: "1px solid #475569", borderRadius: "12px", padding: "14px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" }}>
+                          <b style={{ color: "#f8fafc", fontSize: "0.9rem" }}>النص المنسّق الجاهز للنسخ للدكتور / نموذج الـ AI:</b>
+                          <button
+                            type="button"
+                            className="primary small"
+                            style={{ background: copiedAiPayload ? "#10b981" : "#38bdf8", color: "#0f172a", fontWeight: "bold" }}
+                            onClick={handleCopyAiPayload}
+                          >
+                            {copiedAiPayload ? "✅ تم النسخ!" : "📋 نسخ البيانات للـ AI"}
+                          </button>
+                        </div>
+                        <pre
+                          style={{
+                            margin: 0,
+                            whiteSpace: "pre-wrap",
+                            lineHeight: "1.75",
+                            fontSize: "0.84rem",
+                            color: "#e2e8f0",
+                            background: "#1e293b",
+                            padding: "12px",
+                            borderRadius: "8px",
+                            fontFamily: "inherit"
+                          }}
+                        >
+                          {aiCopyPayloadText}
+                        </pre>
                       </div>
                     </div>
                   </section>
