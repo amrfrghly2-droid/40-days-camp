@@ -1345,6 +1345,65 @@ export default function Home() {
     setMessage(`تم استيراد ${imported.length} مهام مكتملة إلى قسم [إنجاز اليوم] — يمكنك إضافة الكتب وعدد الأسئلة بدقة.`);
   }
 
+  const todayStats = useMemo(() => {
+    const map: Record<string, { name: string; totalMins: number }> = {};
+    const seenSessionKeys = new Set<string>();
+    const MAX_SINGLE_SESSION_MINS = 8 * 60;
+
+    liveSessions.forEach(s => {
+      const refTime = s.started_at || s.ended_at || s.created_at;
+      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
+      if (!sessDay || sessDay !== currentStudyDayKey) return;
+      const uid = s.student_id;
+      if (!uid) return;
+
+      // Ignore orphan unclosed sessions older than 3 hours
+      const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
+      const isOpen = s.status === "active" && !s.ended_at;
+      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 3 * 60 * 60 * 1000) {
+        return;
+      }
+
+      // Deduplicate rapid/identical session rows
+      const dedupKey = `${uid}|${sessDay}|${Math.floor(Number(s.focus_minutes) || 0)}|${(s.session_note || "").trim()}`;
+      if (s.id && seenSessionKeys.has(`id:${s.id}`)) return;
+      if (s.id) seenSessionKeys.add(`id:${s.id}`);
+      if (seenSessionKeys.has(dedupKey) && (!s.ended_at || Number(s.focus_minutes) === 0)) {
+        return;
+      }
+      seenSessionKeys.add(dedupKey);
+
+      const resolveName = () => {
+        if (s.student?.full_name && s.student.full_name !== "طالب") return s.student.full_name;
+        const fromMembers = members.find(m => m.student_id === uid)?.student?.full_name;
+        if (fromMembers) return fromMembers;
+        const fromLb = leaderboard.find((l: any) => l.student_id === uid)?.student_name;
+        if (fromLb && fromLb !== "طالب") return fromLb;
+        if (uid === session?.user?.id) return profile?.full_name || "أنت";
+        return "طالب";
+      };
+
+      if (!map[uid]) {
+        map[uid] = { name: resolveName(), totalMins: 0 };
+      }
+
+      const rawFocus = Number(s.focus_minutes);
+      const savedMins = Number.isFinite(rawFocus) && rawFocus > 0
+        ? Math.min(MAX_SINGLE_SESSION_MINS, Math.floor(rawFocus))
+        : 0;
+
+      const liveElapsedMins =
+        isOpen && uid === session?.user?.id && activeTimerTaskId
+          ? Math.min(MAX_SINGLE_SESSION_MINS, Math.floor(taskSeconds / 60))
+          : 0;
+
+      const effectiveMins = Math.max(savedMins, liveElapsedMins);
+      map[uid].totalMins += effectiveMins;
+    });
+
+    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions, currentStudyDayKey, session, profile, activeTimerTaskId, taskSeconds, members, leaderboard]);
+
   const currentStudentFocusMinsToday = useMemo(() => {
     const uid = session?.user?.id;
     if (!uid) return 0;
@@ -2163,66 +2222,6 @@ export default function Home() {
 
     return { studentName, title, body, pointsVal };
   }
-
-
-  const todayStats = useMemo(() => {
-    const map: Record<string, { name: string; totalMins: number }> = {};
-    const seenSessionKeys = new Set<string>();
-    const MAX_SINGLE_SESSION_MINS = 8 * 60;
-
-    liveSessions.forEach(s => {
-      const refTime = s.started_at || s.ended_at || s.created_at;
-      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
-      if (!sessDay || sessDay !== currentStudyDayKey) return;
-      const uid = s.student_id;
-      if (!uid) return;
-
-      // Ignore orphan unclosed sessions older than 3 hours
-      const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
-      const isOpen = s.status === "active" && !s.ended_at;
-      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 3 * 60 * 60 * 1000) {
-        return;
-      }
-
-      // Deduplicate rapid/identical session rows
-      const dedupKey = `${uid}|${sessDay}|${Math.floor(Number(s.focus_minutes) || 0)}|${(s.session_note || "").trim()}`;
-      if (s.id && seenSessionKeys.has(`id:${s.id}`)) return;
-      if (s.id) seenSessionKeys.add(`id:${s.id}`);
-      if (seenSessionKeys.has(dedupKey) && (!s.ended_at || Number(s.focus_minutes) === 0)) {
-        return;
-      }
-      seenSessionKeys.add(dedupKey);
-
-      const resolveName = () => {
-        if (s.student?.full_name && s.student.full_name !== "طالب") return s.student.full_name;
-        const fromMembers = members.find(m => m.student_id === uid)?.student?.full_name;
-        if (fromMembers) return fromMembers;
-        const fromLb = leaderboard.find((l: any) => l.student_id === uid)?.student_name;
-        if (fromLb && fromLb !== "طالب") return fromLb;
-        if (uid === session?.user?.id) return profile?.full_name || "أنت";
-        return "طالب";
-      };
-
-      if (!map[uid]) {
-        map[uid] = { name: resolveName(), totalMins: 0 };
-      }
-
-      const rawFocus = Number(s.focus_minutes);
-      const savedMins = Number.isFinite(rawFocus) && rawFocus > 0
-        ? Math.min(MAX_SINGLE_SESSION_MINS, Math.floor(rawFocus))
-        : 0;
-
-      const liveElapsedMins =
-        isOpen && uid === session?.user?.id && activeTimerTaskId
-          ? Math.min(MAX_SINGLE_SESSION_MINS, Math.floor(taskSeconds / 60))
-          : 0;
-
-      const effectiveMins = Math.max(savedMins, liveElapsedMins);
-      map[uid].totalMins += effectiveMins;
-    });
-
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, currentStudyDayKey, session, profile, activeTimerTaskId, taskSeconds, members, leaderboard]);
 
   const currentlyStudying = useMemo(() => {
     const activeMap = new Map<string, { id: string; name: string; totalDayMins: number; currentSessionMins: number }>();
