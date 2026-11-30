@@ -822,27 +822,40 @@ export default function Home() {
     void syncServerClock();
     const p = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
     setProfile(p.data as Profile | null);
-    const c = await supabase.from("camps").select("*").order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (c.data) setCamp(c.data as Camp);
-    if (c.data && p.data?.role === "student") {
-      const m = await supabase.from("camp_memberships").select("*").eq("camp_id", c.data.id).eq("student_id", userId).maybeSingle();
+    const campsRes = await supabase
+      .from("camps")
+      .select("*")
+      .order("created_at", { ascending: false });
+    const allCamps = (campsRes.data || []) as Camp[];
+    const selectedCamp = allCamps.find((item) => item.status === "active") || allCamps[0] || null;
+    if (selectedCamp) setCamp(selectedCamp);
+    if (selectedCamp && p.data?.role === "student") {
+      const m = await supabase
+        .from("camp_memberships")
+        .select("*")
+        .eq("camp_id", selectedCamp.id)
+        .eq("student_id", userId)
+        .maybeSingle();
+      if (m.error) {
+        setMessage("تعذر قراءة حالة عضويتك: " + m.error.message);
+      }
       setMembership(m.data);
     }
-    if (c.data) {
+    if (selectedCamp) {
       const [t, a, lb, notif, rep, discRaw, liveRaw, profilesRes] = await Promise.all([
-        supabase.from("tasks").select("*").eq("camp_id", c.data.id).order("created_at", { ascending: false }),
+        supabase.from("tasks").select("*").eq("camp_id", selectedCamp.id).order("created_at", { ascending: false }),
         supabase.from("announcements").select("*").eq("is_published", true).order("created_at", { ascending: false }),
-        supabase.rpc("get_camp_leaderboard", { p_camp_id: c.data.id }),
+        supabase.rpc("get_camp_leaderboard", { p_camp_id: selectedCamp.id }),
         supabase.from("notifications").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
         supabase.from("student_reports").select("*").eq("student_id", userId),
-        supabase.from("discussions").select("*").eq("camp_id", c.data.id).order("created_at", { ascending: false }),
-        supabase.from("study_sessions").select("*").eq("camp_id", c.data.id).order("started_at", { ascending: false }),
+        supabase.from("discussions").select("*").eq("camp_id", selectedCamp.id).order("created_at", { ascending: false }),
+        supabase.from("study_sessions").select("*").eq("camp_id", selectedCamp.id).order("started_at", { ascending: false }),
         supabase.from("profiles").select("id, full_name")
       ]);
 
       let allSessionsRows: any[] = Array.isArray(liveRaw.data) ? [...liveRaw.data] : [];
       try {
-        const rpcSess = await supabase.rpc("get_camp_study_sessions", { p_camp_id: c.data.id });
+        const rpcSess = await supabase.rpc("get_camp_study_sessions", { p_camp_id: selectedCamp.id });
         if (!rpcSess.error && Array.isArray(rpcSess.data) && rpcSess.data.length > allSessionsRows.length) {
           allSessionsRows = rpcSess.data;
         }
@@ -850,7 +863,7 @@ export default function Home() {
 
       let allTasksRows: any[] = Array.isArray(t.data) ? [...t.data] : [];
       try {
-        const rpcTasks = await supabase.rpc("get_camp_tasks", { p_camp_id: c.data.id });
+        const rpcTasks = await supabase.rpc("get_camp_tasks", { p_camp_id: selectedCamp.id });
         if (!rpcTasks.error && Array.isArray(rpcTasks.data) && rpcTasks.data.length > allTasksRows.length) {
           allTasksRows = rpcTasks.data;
         }
@@ -867,7 +880,7 @@ export default function Home() {
         const bonusRes = await supabase
           .from("bonus_points")
           .select("student_id, points")
-          .eq("camp_id", c.data.id);
+          .eq("camp_id", selectedCamp.id);
         if (!bonusRes.error && Array.isArray(bonusRes.data)) {
           bonusFetchOk = true;
           bonusRes.data.forEach((b: any) => {
@@ -919,13 +932,36 @@ export default function Home() {
 
       if (p.data?.role === "doctor") {
         const [m, subs, allRep, notesRaw, reqsRaw] = await Promise.all([
-          supabase.from("camp_memberships").select("*, student:profiles!camp_memberships_student_id_fkey(id,full_name)").eq("camp_id", c.data.id),
+          supabase.from("camp_memberships").select("*, student:profiles!camp_memberships_student_id_fkey(id,full_name)").eq("camp_id", selectedCamp.id),
           supabase.from("task_submissions").select("*, task:tasks!task_submissions_task_id_fkey(title,subject,points,proof_image_url), student:profiles!task_submissions_student_id_fkey(full_name)"),
           supabase.from("student_reports").select("*, student:profiles!student_reports_student_id_fkey(full_name)"),
           supabase.from("student_private_notes").select("*").order("created_at", { ascending: false }),
           supabase.from("weekly_schedule_requests").select("*").order("created_at", { ascending: false })
         ]);
-        setMembers(m.data || []);
+        if (m.error) {
+          const fallbackMembers = await supabase
+            .from("camp_memberships")
+            .select("*")
+            .eq("camp_id", selectedCamp.id);
+          if (fallbackMembers.error) {
+            setMessage("تعذر تحميل طلبات الانضمام: " + fallbackMembers.error.message);
+            setMembers([]);
+          } else {
+            setMembers(
+              (fallbackMembers.data || []).map((row: any) => ({
+                ...row,
+                student: { id: row.student_id, full_name: nameMap[row.student_id] || "طالب" }
+              }))
+            );
+          }
+        } else {
+          setMembers(
+            (m.data || []).map((row: any) => ({
+              ...row,
+              student: row.student || { id: row.student_id, full_name: nameMap[row.student_id] || "طالب" }
+            }))
+          );
+        }
         setSubmissions(subs.data || []);
         setStudentReports(allRep.data || []);
         setStudentNotes(
@@ -1148,10 +1184,30 @@ export default function Home() {
   }
 
   async function applyToCamp() {
-    if (!supabase || !camp || !session) return;
-    await supabase.rpc("request_camp_join", { p_camp_id: camp.id, p_application_note: null });
-    setMessage("تم إرسال طلب الانضمام للمنصة بنجاح.");
-    await refresh();
+    if (!supabase || !session) {
+      setMessage("يرجى تسجيل الدخول أولاً.");
+      return;
+    }
+    const targetCampId = camp?.id;
+    if (!targetCampId) {
+      setMessage("لا يوجد معسكر متاح حالياً لإرسال الطلب إليه.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc("request_camp_join", {
+        p_camp_id: targetCampId,
+        p_application_note: null
+      });
+      if (error) {
+        setMessage("تعذر إرسال طلب الانضمام: " + error.message);
+        return;
+      }
+      setMessage("تم إرسال طلب الانضمام للمنصة بنجاح.");
+      await loadAll(session.user.id, false);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function createMyTask(e: FormEvent) {
@@ -2134,7 +2190,11 @@ export default function Home() {
     }
     const { error } = await supabase
       .from("camp_memberships")
-      .update({ status })
+      .update({
+        status,
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: session?.user?.id || null
+      })
       .eq("id", id);
     if (error) {
       setMessage("تعذر تحديث عضوية الطالب: " + error.message);
