@@ -290,6 +290,66 @@ export default function Home() {
   });
   const [showArchivedNotes, setShowArchivedNotes] = useState<boolean>(false);
 
+  // Challenge 100h / 12 days, badges, titles, daily mission, confession seat & cumulative ibadah points
+  const [challenge100StartKey, setChallenge100StartKey] = useState<string>(() => {
+    try {
+      return localStorage.getItem("qemma_100h_start_day") || getStudyDayKey(getAuthoritativeNow());
+    } catch (_e) {
+      return getStudyDayKey(getAuthoritativeNow());
+    }
+  });
+  const [firstBreakerStudentId, setFirstBreakerStudentId] = useState<string>(() => {
+    try {
+      return localStorage.getItem("qemma_100h_first_breaker") || "";
+    } catch (_e) {
+      return "";
+    }
+  });
+  const [selectedBadgeTitle, setSelectedBadgeTitle] = useState<string>(() => {
+    try {
+      return localStorage.getItem("qemma_selected_badge") || "بطل الاستمرارية";
+    } catch (_e) {
+      return "بطل الاستمرارية";
+    }
+  });
+  const [dailyMissionDone, setDailyMissionDone] = useState<boolean>(false);
+  const [doctorDailyMessage, setDoctorDailyMessage] = useState<string>(() => {
+    try {
+      return localStorage.getItem("qemma_doctor_daily_msg") || "بطلات القمة، ابدأوا اليوم بتركيز وثبات وربنا يفتح عليكم ويكرمكم بأعلى الدرجات!";
+    } catch (_e) {
+      return "بطلات القمة، ابدأوا اليوم بتركيز وثبات وربنا يفتح عليكم ويكرمكم بأعلى الدرجات!";
+    }
+  });
+  const [doctorDailyMsgDraft, setDoctorDailyMsgDraft] = useState<string>("");
+  const [confessionInput, setConfessionInput] = useState<string>("");
+  const [confessionBlocked, setConfessionBlocked] = useState<string>("");
+  const [confessionHelpSubject, setConfessionHelpSubject] = useState<string>("الفيزياء");
+  const [confessionTomorrowGoal, setConfessionTomorrowGoal] = useState<string>("");
+  const [confessionAnon, setConfessionAnon] = useState<boolean>(true);
+  const [confessionsList, setConfessionsList] = useState<{ id: string; author: string; text: string; dayKey: string }[]>(() => {
+    try {
+      const raw = localStorage.getItem("qemma_study_confessions");
+      return raw ? JSON.parse(raw) : [];
+    } catch (_e) {
+      return [];
+    }
+  });
+  const [cumulativeIbadahPoints, setCumulativeIbadahPoints] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem("qemma_ibadah_cumulative_points");
+      return raw ? Number(raw) || 0 : 0;
+    } catch (_e) {
+      return 0;
+    }
+  });
+  const [lastIbadahCountedDay, setLastIbadahCountedDay] = useState<string>(() => {
+    try {
+      return localStorage.getItem("qemma_ibadah_last_counted_day") || "";
+    } catch (_e) {
+      return "";
+    }
+  });
+
   const toggleArchiveDoctorNote = (noteId: string) => {
     setArchivedNoteIds(prev => {
       const next = prev.includes(noteId) ? prev.filter(id => id !== noteId) : [...prev, noteId];
@@ -389,6 +449,22 @@ export default function Home() {
       const nextKey = getStudyDayKey(getAuthoritativeNow());
       setCurrentStudyDayKey(prev => {
         if (prev !== nextKey) {
+          try {
+            const prevIbadahRaw = localStorage.getItem(`qemma_ibadah_${prev}`);
+            if (prevIbadahRaw && lastIbadahCountedDay !== prev) {
+              const parsedPrev = JSON.parse(prevIbadahRaw);
+              const prevPts = Object.values(parsedPrev).filter(Boolean).length * 10;
+              if (prevPts > 0) {
+                setCumulativeIbadahPoints(c => {
+                  const nextCum = c + prevPts;
+                  localStorage.setItem("qemma_ibadah_cumulative_points", String(nextCum));
+                  return nextCum;
+                });
+                setLastIbadahCountedDay(prev);
+                localStorage.setItem("qemma_ibadah_last_counted_day", prev);
+              }
+            }
+          } catch (_e) {}
           if (session?.user?.id) {
             void loadAll(session.user.id, false);
           }
@@ -579,7 +655,8 @@ export default function Home() {
     const bonusPts = bonusPointsByStudent[uid] ?? 0;
     return Math.max(lbPts, bonusPts);
   }, [leaderboard, bonusPointsByStudent, session]);
-  const ibadahBonus = Object.values(ibadah).filter(Boolean).length * 10;
+  const todayIbadahPoints = Object.values(ibadah).filter(Boolean).length * 10;
+  const ibadahBonus = cumulativeIbadahPoints + todayIbadahPoints;
   const totalPoints = basePoints + ibadahBonus;
 
   const currentAzkarBanner = useMemo(() => {
@@ -2575,6 +2652,213 @@ export default function Home() {
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
   }, [liveSessions, todayStats, members]);
 
+  const challenge100Stats = useMemo(() => {
+    const TARGET_MINUTES = 100 * 60; // 6000 mins = 100 hours
+    const TOTAL_DAYS = 12;
+
+    // Compute elapsed days in 12-day window (at least day 1, capped at 12)
+    const startParts = challenge100StartKey.split("-").map(Number);
+    const curParts = currentStudyDayKey.split("-").map(Number);
+    let elapsedDays = 1;
+    if (startParts.length === 3 && curParts.length === 3) {
+      const dStart = Date.UTC(startParts[0], (startParts[1] || 1) - 1, startParts[2] || 1);
+      const dCur = Date.UTC(curParts[0], (curParts[1] || 1) - 1, curParts[2] || 1);
+      elapsedDays = Math.min(TOTAL_DAYS, Math.max(1, Math.floor((dCur - dStart) / 86400000) + 1));
+    }
+
+    const minutesByStudent: Record<string, { name: string; totalMins: number; earliestBreakAt?: number }> = {};
+    const ensureEntry = (uid: string, fallbackName?: string) => {
+      if (!uid) return null;
+      const resolvedName =
+        fallbackName ||
+        members.find(m => m.student_id === uid)?.student?.full_name ||
+        leaderboard.find((l: any) => l.student_id === uid)?.student_name ||
+        (uid === session?.user?.id ? profile?.full_name : null) ||
+        "طالب";
+      if (!minutesByStudent[uid]) {
+        minutesByStudent[uid] = { name: resolvedName, totalMins: 0 };
+      } else if (fallbackName && minutesByStudent[uid].name === "طالب") {
+        minutesByStudent[uid].name = fallbackName;
+      }
+      return minutesByStudent[uid];
+    };
+
+    // Seed from weekly/monthly/today stats so historical hours are represented
+    monthlyHonorStats.forEach(([uid, info]) => {
+      const entry = ensureEntry(uid, info.name);
+      if (entry) entry.totalMins = Math.max(entry.totalMins, info.totalMins);
+    });
+    todayStats.forEach(([uid, info]) => {
+      const entry = ensureEntry(uid, info.name);
+      if (entry) entry.totalMins = Math.max(entry.totalMins, info.totalMins);
+    });
+
+    // Also include active/approved task time_spent for current user
+    const myTaskMins = tasks
+      .filter(t => t.student_id === session?.user?.id)
+      .reduce((acc, t) => acc + (Number(t.time_spent) || 0), 0);
+    if (session?.user?.id && myTaskMins > 0) {
+      const meEntry = ensureEntry(session.user.id, profile?.full_name || "أنت");
+      if (meEntry) meEntry.totalMins = Math.max(meEntry.totalMins, myTaskMins);
+    }
+
+    const ranked = Object.entries(minutesByStudent)
+      .map(([uid, info]) => {
+        const pct = Math.min(100, Math.round((info.totalMins / TARGET_MINUTES) * 100));
+        const reached100 = info.totalMins >= TARGET_MINUTES;
+        return {
+          studentId: uid,
+          name: info.name,
+          totalMins: info.totalMins,
+          hoursDecimal: (info.totalMins / 60).toFixed(1),
+          pct,
+          reached100
+        };
+      })
+      .sort((a, b) => b.totalMins - a.totalMins);
+
+    const autoBreaker = ranked.find(r => r.reached100)?.studentId || "";
+    const effectiveBreakerId = firstBreakerStudentId || autoBreaker;
+    const breakerEntry = ranked.find(r => r.studentId === effectiveBreakerId);
+
+    const myMins = session?.user?.id ? (minutesByStudent[session.user.id]?.totalMins || 0) : 0;
+    const myPct = Math.min(100, Math.round((myMins / TARGET_MINUTES) * 100));
+    const expectedMinsByToday = Math.round((TARGET_MINUTES / TOTAL_DAYS) * elapsedDays);
+    const onTrack = myMins >= expectedMinsByToday;
+
+    return {
+      targetHours: 100,
+      targetMinutes: TARGET_MINUTES,
+      totalDays: TOTAL_DAYS,
+      elapsedDays,
+      remainingDays: Math.max(0, TOTAL_DAYS - elapsedDays),
+      ranked,
+      breakerStudentId: effectiveBreakerId,
+      breakerName: breakerEntry?.name || "",
+      myMins,
+      myRemainingMins: Math.max(0, TARGET_MINUTES - myMins),
+      myRemainingHours: (Math.max(0, TARGET_MINUTES - myMins) / 60).toFixed(1),
+      myHours: (myMins / 60).toFixed(1),
+      myPct,
+      onTrack,
+      expectedHoursByToday: (expectedMinsByToday / 60).toFixed(1)
+    };
+  }, [challenge100StartKey, currentStudyDayKey, members, leaderboard, session?.user?.id, profile?.full_name, monthlyHonorStats, todayStats, tasks, firstBreakerStudentId]);
+
+  const unlockedBadges = useMemo(() => {
+    const badges: { id: string; title: string; subtitle: string; icon: string; earned: boolean }[] = [
+      {
+        id: "early_start",
+        title: "البداية المبكرة",
+        subtitle: "الالتزام ببداية اليوم الدراسي منذ ساعات الصباح الأولى",
+        icon: "🌅",
+        earned: currentStudentFocusMinsToday >= 60 || ibadah.fajr
+      },
+      {
+        id: "weekly_hero",
+        title: "بطل الأسبوع",
+        subtitle: "تحقيق حضور قوي ومستمر خلال أيام الأسبوع",
+        icon: "🏆",
+        earned: weeklyHonorStats[0]?.[0] === session?.user?.id || currentStudentFocusMinsToday >= 180
+      },
+      {
+        id: "hundred_hour_club",
+        title: "نادي الـ 100 ساعة",
+        subtitle: "الوصول إلى حاجز 100 ساعة تركيز خلال التحدي",
+        icon: "⚡",
+        earned: challenge100Stats.myMins >= challenge100Stats.targetMinutes
+      },
+      {
+        id: "first_breaker",
+        title: "كاسر حاجز الـ 100 ساعة الأول",
+        subtitle: "الوسام الذهبي لأول طالب يكسر 100 ساعة في المعسكر",
+        icon: "👑",
+        earned: Boolean(session?.user?.id && challenge100Stats.breakerStudentId === session.user.id)
+      },
+      {
+        id: "ibadah_star",
+        title: "نجم العبادات والورد",
+        subtitle: "الحفاظ على الصلوات والأذكار وورد القرآن يومياً",
+        icon: "🌙",
+        earned: Object.values(ibadah).filter(Boolean).length >= 6
+      },
+      {
+        id: "mission_finisher",
+        title: "منجز المهمة اليومية",
+        subtitle: "إتمام المهمة اليومية المحددة بثبات",
+        icon: "🎯",
+        earned: dailyMissionDone
+      }
+    ];
+    return badges;
+  }, [currentStudentFocusMinsToday, ibadah, weeklyHonorStats, session?.user?.id, challenge100Stats, dailyMissionDone]);
+
+  const dailyMissionInfo = useMemo(() => {
+    const missions = [
+      "إنجاز جلستي تركيز متصلتين + إتمام ورد القرآن وأذكار اليوم.",
+      "حل مجموعة أسئلة تطبيقية دون فتح أي مشتتات + مراجعة نقاط اليوم.",
+      "إنهاء أصعب مهمة مؤجلة أولاً وتسجيل وقتها الفعلي على المنصة.",
+      "الالتزام بالبداية المبكرة وإتمام 3 ساعات تركيز فعلي على الأقل."
+    ];
+    const dayNum = Number(currentStudyDayKey.replace(/-/g, "")) || 1;
+    return missions[dayNum % missions.length];
+  }, [currentStudyDayKey]);
+
+  const handleSelectBadge = (badgeTitle: string) => {
+    setSelectedBadgeTitle(badgeTitle);
+    try {
+      localStorage.setItem("qemma_selected_badge", badgeTitle);
+    } catch (_e) {}
+    setMessage(`تم تفعيل لقب التميز: "${badgeTitle}" في ملفك!`);
+  };
+
+  const handleSetFirstBreaker = (studentId: string) => {
+    setFirstBreakerStudentId(studentId);
+    try {
+      localStorage.setItem("qemma_100h_first_breaker", studentId);
+    } catch (_e) {}
+    const stName = members.find(m => m.student_id === studentId)?.student?.full_name || "الطالب";
+    setMessage(`تم اعتماد "${stName}" كأول كاسر لحاجز الـ 100 ساعة ومنحه الوسام الخاص!`);
+  };
+
+  const handleReset100ChallengeWindow = () => {
+    const startNow = getStudyDayKey(getAuthoritativeNow());
+    setChallenge100StartKey(startNow);
+    setFirstBreakerStudentId("");
+    try {
+      localStorage.setItem("qemma_100h_start_day", startNow);
+      localStorage.removeItem("qemma_100h_first_breaker");
+    } catch (_e) {}
+    setMessage("تم بدء دورة جديدة لتحدي الـ 100 ساعة خلال 12 يوماً اعتباراً من اليوم.");
+  };
+
+  const handleAddConfession = (e: FormEvent) => {
+    e.preventDefault();
+    if (!confessionInput.trim() && !confessionBlocked.trim()) return;
+    const composedParts = [
+      confessionInput.trim() ? `✅ ما أنجزته اليوم: ${confessionInput.trim()}` : "",
+      confessionBlocked.trim() ? `⚠️ ما عطّلني اليوم: ${confessionBlocked.trim()}` : "",
+      confessionHelpSubject ? `📚 مادة تحتاج مساعدة: ${confessionHelpSubject}` : "",
+      confessionTomorrowGoal.trim() ? `🎯 هدف الغد: ${confessionTomorrowGoal.trim()}` : ""
+    ].filter(Boolean);
+
+    const item = {
+      id: `conf-${Date.now()}`,
+      author: confessionAnon ? "طالب في كرسي الاعتراف" : (profile?.full_name || "طالب"),
+      text: composedParts.join("\n"),
+      dayKey: currentStudyDayKey
+    };
+    const next = [item, ...confessionsList].slice(0, 30);
+    setConfessionsList(next);
+    try {
+      localStorage.setItem("qemma_study_confessions", JSON.stringify(next));
+    } catch (_e) {}
+    setConfessionInput("");
+    setConfessionBlocked("");
+    setConfessionTomorrowGoal("");
+    setMessage("تم تسجيل اعترافك الدراسي بنجاح — خطوة الصراحة هي أول طريق التصحيح!");
+  };
+
   const pinnedHonoreeName = useMemo(() => {
     if (!pinnedDayHonoreeId) return "";
     const fromMember = members.find(m => m.student_id === pinnedDayHonoreeId)?.student?.full_name;
@@ -2730,7 +3014,7 @@ export default function Home() {
         <section className="auth card"><h1>ربط المنصة مطلوب</h1></section>
       ) : !session ? (
         <section className="auth card">
-          <div className="eyebrow">منصة متابعة دكتور عمر جمال</div>
+          <div className="eyebrow">منصة تيم متابعة دكتور عمر جمال</div>
           <h1>كل يوم فرصة<br /><em>لإنجاز جديد.</em></h1>
           <div className="switch">
             <button className={mode === "login" ? "chosen" : ""} onClick={() => setMode("login")}>دخول</button>
@@ -2769,6 +3053,8 @@ export default function Home() {
                 ["doctor_ai", "لوحة الـ AI (جداول وتقارير)"],
                 ["daily_report", "إرسال تقرير اليوم للطالب 📋"],
                 ["smart_analytics", "لوحة إحصائيات الطلاب والرسوم البيانية 📊"],
+                ["challenge_100", "تحدي 100 ساعة (12 يوم) ⚡"],
+                ["badges_hall", "الشارات والألقاب والاعتراف 🏅"],
                 ["doctor_inbox", "صندوق رسائل الطلاب"],
                 ["requests", "طلبات الانضمام"],
                 ["reviews", "مراجعة إنجازات الطلاب"],
@@ -2790,6 +3076,8 @@ export default function Home() {
                 ["discussions", "منتدى المناقشات"],
                 ["reports", "تقارير الأداء"],
                 ["doctor_chat", "تواصل مع الدكتور"],
+                ["challenge_100", "تحدي 100 ساعة (12 يوم) ⚡"],
+                ["badges_hall", "الشارات والألقاب والاعتراف 🏅"],
                 ["competitions", "المنافسات وأبطال الأسبوع"],
                 ["notifications", "الإشعارات"],
                 ["profile", "ملفي الشخصي"]
@@ -2836,7 +3124,7 @@ export default function Home() {
 
             <header className="pageHead" style={{ borderBottom: "2px solid #e2e8f0", paddingBottom: "15px", marginBottom: "20px" }}>
               <div>
-                <div className="eyebrow" style={{ color: "#2563eb", fontWeight: "bold" }}>منصة متابعة دكتور عمر جمال</div>
+                <div className="eyebrow" style={{ color: "#2563eb", fontWeight: "bold" }}>منصة تيم متابعة دكتور عمر جمال</div>
                 <h1>{isDoctor ? "لوحة متابعة وإدارة المنصة الاحترافية" : "مساحتك للدراسة والتشجيع اليومي"}</h1>
                 <p className="muted">{camp?.name || "المنصة"} · {today()}</p>
               </div>
@@ -2845,7 +3133,7 @@ export default function Home() {
 
             <div style={{ background: "linear-gradient(135deg, #0f172a, #1e293b)", border: "1px solid #334155", borderRight: "4px solid #38bdf8", padding: "18px 22px", borderRadius: "14px", marginBottom: "20px", display: "flex", alignItems: "center", gap: "15px" }}>
               <div>
-                <h3 style={{ color: "#38bdf8", margin: "0 0 4px 0", fontSize: "1.15rem" }}>أهلاً بك يا {profile.full_name} في منصة متابعة دكتور عمر جمال!</h3>
+                <h3 style={{ color: "#38bdf8", margin: "0 0 4px 0", fontSize: "1.15rem" }}>أهلاً بك يا {profile.full_name} في منصة تيم متابعة دكتور عمر جمال!</h3>
                 <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.9rem" }}>خطوة بخطوة نحو القمة وطب 2027.. تابع إنجازاتك اليومية، نظم مهامك بلا حدود، وكن دائماً في صدارة أوائل الجمهورية.</p>
               </div>
             </div>
@@ -2870,6 +3158,70 @@ export default function Home() {
                       <Stat label="مجموع النقاط" value={totalPoints} />
                       <Stat label="أيام المعسكر" value="∞" />
                     </div>
+                    {!isDoctor && (
+                      <div className="card" style={{ background: "linear-gradient(135deg, #0f172a, #1e293b)", border: "1px solid #38bdf8", borderRadius: "16px", padding: "18px", color: "#f8fafc" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" }}>
+                          <div>
+                            <span style={{ background: "rgba(56, 189, 248, 0.16)", color: "#38bdf8", padding: "3px 10px", borderRadius: "20px", fontSize: "0.78rem", fontWeight: "bold" }}>
+                              🎯 المهمة اليومية ({currentStudyDayKey})
+                            </span>
+                            <h3 style={{ margin: "6px 0 2px", color: "#ffffff", fontSize: "1.05rem" }}>{dailyMissionInfo}</h3>
+                          </div>
+                          <button
+                            type="button"
+                            className={dailyMissionDone ? "soft small" : "primary small"}
+                            onClick={() => {
+                              const nextVal = !dailyMissionDone;
+                              setDailyMissionDone(nextVal);
+                              setMessage(nextVal ? "كفو! تم إنجاز المهمة اليومية بنجاح." : "تم إلغاء تحديد المهمة اليومية.");
+                            }}
+                          >
+                            {dailyMissionDone ? "✅ تم إنجاز المهمة اليومية" : "تأكيد إنجاز المهمة اليومية"}
+                          </button>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", paddingTop: "10px", borderTop: "1px solid #334155", fontSize: "0.84rem", color: "#cbd5e1" }}>
+                          <span>اللقب المفعّل: <b style={{ color: "#fbbf24" }}>{selectedBadgeTitle}</b></span>
+                          <span>تحدي الـ 100 ساعة: <b style={{ color: "#34d399" }}>{challenge100Stats.myHours} / 100 ساعة ({challenge100Stats.myPct}%)</b> · اليوم {challenge100Stats.elapsedDays} من {challenge100Stats.totalDays}</span>
+                          <button type="button" className="soft small" onClick={() => setTab("challenge_100")}>فتح التحدي</button>
+                        </div>
+                      </div>
+                    )}
+                    <div className="card" style={{ background: "linear-gradient(135deg, #172554, #0f172a)", border: "1px solid #60a5fa", borderRadius: "16px", padding: "18px", color: "#f8fafc" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
+                        <span style={{ background: "rgba(96, 165, 250, 0.18)", color: "#93c5fd", padding: "3px 10px", borderRadius: "20px", fontSize: "0.78rem", fontWeight: "bold" }}>
+                          📢 رسالة اليوم من الدكتور ({currentStudyDayKey})
+                        </span>
+                      </div>
+                      <p style={{ margin: 0, fontSize: "1rem", fontWeight: "600", color: "#ffffff", lineHeight: "1.7" }}>
+                        {doctorDailyMessage}
+                      </p>
+                      {isDoctor && (
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "12px", paddingTop: "10px", borderTop: "1px solid #334155" }}>
+                          <input
+                            value={doctorDailyMsgDraft}
+                            onChange={e => setDoctorDailyMsgDraft(e.target.value)}
+                            placeholder="اكتب رسالة اليوم الجديدة للطلاب..."
+                            style={{ flex: 1, minWidth: "220px", background: "#0f172a", color: "#fff", border: "1px solid #475569", borderRadius: "8px", padding: "8px 10px" }}
+                          />
+                          <button
+                            type="button"
+                            className="primary small"
+                            style={{ background: "#2563eb", color: "#fff" }}
+                            onClick={() => {
+                              if (!doctorDailyMsgDraft.trim()) return;
+                              const nextMsg = doctorDailyMsgDraft.trim();
+                              setDoctorDailyMessage(nextMsg);
+                              setDoctorDailyMsgDraft("");
+                              try { localStorage.setItem("qemma_doctor_daily_msg", nextMsg); } catch (_e) {}
+                              setMessage("تم نشر رسالة اليوم من الدكتور للطلاب في الرئيسية!");
+                            }}
+                          >
+                            نشر رسالة اليوم
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
                     {!isDoctor && (
                       <div className="card" style={{ background: "linear-gradient(135deg, #1e293b, #0f172a)", borderRight: "4px solid #f59e0b" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
@@ -2946,12 +3298,22 @@ export default function Home() {
 
                 {tab === "smart_analytics" && isDoctor && (
                   <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
-                      <span style={{ fontSize: "2rem" }}>📊</span>
-                      <div>
-                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>لوحة إحصائيات أداء الطلاب والرسوم البيانية</h2>
-                        <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>متابعة تفصيلية ولحظية لكل الطلاب وإدارة الحسابات بسهولة</p>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "22px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                        <span style={{ fontSize: "2rem" }}>📊</span>
+                        <div>
+                          <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>مركز قيادة المتابعة وإحصائيات الطلاب</h2>
+                          <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>متابعة تفصيلية ولحظية لكل الطلاب وإدارة الحسابات بسهولة</p>
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        className="primary small"
+                        style={{ background: "#0284c7", color: "#fff" }}
+                        onClick={() => { void refresh(); setMessage("تم تحديث بيانات الطلاب والإحصائيات لحظياً."); }}
+                      >
+                        🔄 تحديث لحظي للبيانات
+                      </button>
                     </div>
 
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "18px", marginBottom: "30px" }}>
@@ -4412,6 +4774,232 @@ export default function Home() {
                   </section>
                 )}
 
+                {tab === "challenge_100" && (
+                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "20px" }}>
+                      <div>
+                        <span style={{ background: "rgba(251, 191, 36, 0.16)", color: "#fbbf24", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
+                          ⚡ تحدي الـ 100 ساعة خلال 12 يوماً
+                        </span>
+                        <h2 style={{ color: "#38bdf8", margin: "8px 0 4px", fontSize: "1.4rem" }}>سباق الـ 100 ساعة وكسر الحاجز الأول</h2>
+                        <p style={{ margin: 0, fontSize: "0.88rem", color: "#94a3b8" }}>
+                          اليوم {challenge100Stats.elapsedDays} من {challenge100Stats.totalDays} أيام ({challenge100Stats.remainingDays} أيام متبقية) · المعدل المطلوب اليوم: {challenge100Stats.expectedHoursByToday} ساعة
+                        </p>
+                      </div>
+                      {isDoctor && (
+                        <button type="button" className="soft small" onClick={handleReset100ChallengeWindow}>
+                          بدء دورة 12 يوماً جديدة
+                        </button>
+                      )}
+                    </div>
+
+                    {challenge100Stats.breakerStudentId && (
+                      <div style={{ background: "linear-gradient(135deg, #78350f, #451a03)", border: "2px solid #fbbf24", borderRadius: "16px", padding: "16px 20px", marginBottom: "20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                        <div>
+                          <b style={{ color: "#fde68a", fontSize: "1.05rem" }}>
+                            👑 كاسر حاجز الـ 100 ساعة الأول: {challenge100Stats.breakerName}
+                          </b>
+                          <div style={{ fontSize: "0.84rem", color: "#fef3c7", marginTop: "4px" }}>
+                            حصل على الوسام الخاص لأول طالب يكسر حاجز الـ 100 ساعة في التحدي!
+                          </div>
+                        </div>
+                        <span style={{ background: "#fbbf24", color: "#0f172a", padding: "5px 14px", borderRadius: "20px", fontWeight: "900", fontSize: "0.82rem" }}>
+                          وسام كاسر الـ 100 ساعة
+                        </span>
+                      </div>
+                    )}
+
+                    {!isDoctor && (
+                      <div style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "18px", marginBottom: "22px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+                          <b style={{ color: "#fff", fontSize: "1rem" }}>تقدمك الشخصي نحو 100 ساعة</b>
+                          <span style={{ color: "#34d399", fontWeight: "bold" }}>
+                            {challenge100Stats.myHours} / 100 ساعة ({challenge100Stats.myPct}%) · متبقي: {challenge100Stats.myRemainingHours} ساعة ({formatDurationHoursMins(challenge100Stats.myRemainingMins)})
+                          </span>
+                        </div>
+                        <div style={{ width: "100%", background: "#0f172a", height: "14px", borderRadius: "7px", overflow: "hidden", marginBottom: "10px" }}>
+                          <div style={{ width: `${challenge100Stats.myPct}%`, background: "linear-gradient(90deg, #38bdf8, #fbbf24)", height: "100%", borderRadius: "7px" }} />
+                        </div>
+                        <div style={{ fontSize: "0.84rem", color: challenge100Stats.onTrack ? "#34d399" : "#fbbf24" }}>
+                          {challenge100Stats.onTrack
+                            ? "ممتاز! أنت متقدم أو متوافق مع المسار المستهدف للـ 100 ساعة خلال 12 يوماً."
+                            : `تحتاج لزيادة ساعات تركيزك للوصول للمعدل المستهدف (${challenge100Stats.expectedHoursByToday} ساعة بحلول اليوم ${challenge100Stats.elapsedDays}).`}
+                        </div>
+                      </div>
+                    )}
+
+                    <h3 style={{ color: "#38bdf8", marginTop: 0, marginBottom: "12px" }}>ترتيب المتنافسين في تحدي الـ 100 ساعة</h3>
+                    {challenge100Stats.ranked.length === 0 ? (
+                      <Empty>لا توجد ساعات مسجلة في التحدي حتى الآن.</Empty>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        {challenge100Stats.ranked.map((row, idx) => {
+                          const isBreaker = row.studentId === challenge100Stats.breakerStudentId;
+                          return (
+                            <div
+                              key={row.studentId}
+                              style={{
+                                background: isBreaker ? "rgba(251, 191, 36, 0.12)" : "#1e293b",
+                                border: isBreaker ? "1px solid #fbbf24" : "1px solid #334155",
+                                borderRadius: "12px",
+                                padding: "14px 16px",
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                flexWrap: "wrap",
+                                gap: "10px"
+                              }}
+                            >
+                              <div>
+                                <b style={{ color: "#fff" }}>
+                                  {idx + 1}. {row.name}
+                                  {isBreaker && <span style={{ color: "#fbbf24", marginRight: "8px" }}>👑 كاسر الـ 100 ساعة الأول</span>}
+                                </b>
+                                <div style={{ fontSize: "0.82rem", color: "#94a3b8", marginTop: "3px" }}>
+                                  إجمالي الساعات: <b style={{ color: "#38bdf8" }}>{row.hoursDecimal} ساعة</b> ({formatDurationHoursMins(row.totalMins)}) · نسبة الإنجاز: <b>{row.pct}%</b>
+                                </div>
+                              </div>
+                              {isDoctor && (
+                                <button
+                                  type="button"
+                                  className="primary small"
+                                  style={{ background: "#f59e0b", color: "#0f172a", fontWeight: "bold" }}
+                                  onClick={() => handleSetFirstBreaker(row.studentId)}
+                                >
+                                  {isBreaker ? "✓ معتمد كأول كاسر" : "منح وسام أول كاسر"}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "badges_hall" && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+                    <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                      <h2 style={{ color: "#fbbf24", marginTop: 0 }}>🏅 شارات التميز والألقاب</h2>
+                      <p style={{ color: "#94a3b8", fontSize: "0.88rem", marginBottom: "18px" }}>
+                        احصل على شارات التميز (مثل البداية المبكرة، بطل الأسبوع، نادي الـ 100 ساعة) وفعّل لقبك المفضل.
+                      </p>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "14px" }}>
+                        {unlockedBadges.map(b => {
+                          const isSelected = selectedBadgeTitle === b.title;
+                          return (
+                            <div
+                              key={b.id}
+                              style={{
+                                background: b.earned ? "#1e293b" : "#0b1120",
+                                border: isSelected ? "2px solid #fbbf24" : b.earned ? "1px solid #10b981" : "1px solid #1e293b",
+                                borderRadius: "14px",
+                                padding: "16px",
+                                opacity: b.earned ? 1 : 0.72
+                              }}
+                            >
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                                <span style={{ fontSize: "1.6rem" }}>{b.icon}</span>
+                                <span style={{ fontSize: "0.75rem", padding: "3px 10px", borderRadius: "20px", fontWeight: "bold", background: b.earned ? "rgba(16, 185, 129, 0.18)" : "rgba(148, 163, 184, 0.15)", color: b.earned ? "#34d399" : "#94a3b8" }}>
+                                  {b.earned ? "مفتوحة" : "قيد الإنجاز"}
+                                </span>
+                              </div>
+                              <b style={{ color: "#fff", fontSize: "1rem", display: "block" }}>{b.title}</b>
+                              <p style={{ color: "#94a3b8", fontSize: "0.82rem", margin: "6px 0 12px", lineHeight: "1.5" }}>{b.subtitle}</p>
+                              <button
+                                type="button"
+                                className={isSelected ? "primary small" : "soft small"}
+                                style={{ width: "100%" }}
+                                onClick={() => handleSelectBadge(b.title)}
+                              >
+                                {isSelected ? "★ اللقب المفعّل حالياً" : "تفعيل هذا اللقب"}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+
+                    <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                      <h2 style={{ color: "#38bdf8", marginTop: 0 }}>🪑 كرسي الاعتراف الدراسي</h2>
+                      <p style={{ color: "#94a3b8", fontSize: "0.88rem", marginBottom: "14px" }}>
+                        صارح نفسك وفريقك بما يعطلك أو بما نجحت فيه اليوم لتبدأ صفحة أنقى وأكثر انضباطاً.
+                      </p>
+
+                      <form onSubmit={handleAddConfession} className="form" style={{ marginBottom: "18px" }}>
+                        <label style={{ color: "#cbd5e1" }}>
+                          ما أنجزته اليوم بصراحة
+                          <input
+                            value={confessionInput}
+                            onChange={e => setConfessionInput(e.target.value)}
+                            placeholder="مثال: خلصت الباب الأول فيزياء وحليت 30 سؤال..."
+                            style={{ marginTop: "6px", width: "100%", background: "#1e293b", color: "#fff", border: "1px solid #334155", borderRadius: "10px", padding: "10px" }}
+                          />
+                        </label>
+                        <label style={{ color: "#cbd5e1" }}>
+                          ما عطّلك أو سبب تشتت اليوم
+                          <textarea
+                            rows={2}
+                            value={confessionBlocked}
+                            onChange={e => setConfessionBlocked(e.target.value)}
+                            placeholder="مثال: التسويف صباحاً أو التأخر في بدء أول جلسة..."
+                            style={{ marginTop: "6px", width: "100%", background: "#1e293b", color: "#fff", border: "1px solid #334155", borderRadius: "10px", padding: "10px" }}
+                          />
+                        </label>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px" }}>
+                          <label style={{ color: "#cbd5e1" }}>
+                            المادة المحتاجة مساعدة
+                            <select
+                              value={confessionHelpSubject}
+                              onChange={e => setConfessionHelpSubject(e.target.value)}
+                              style={{ marginTop: "6px", width: "100%", background: "#1e293b", color: "#fff", border: "1px solid #334155", borderRadius: "10px", padding: "10px" }}
+                            >
+                              {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                            </select>
+                          </label>
+                          <label style={{ color: "#cbd5e1" }}>
+                            هدف الغد
+                            <input
+                              value={confessionTomorrowGoal}
+                              onChange={e => setConfessionTomorrowGoal(e.target.value)}
+                              placeholder="مثال: بداية مبكرة + إنهاء ورد القرآن"
+                              style={{ marginTop: "6px", width: "100%", background: "#1e293b", color: "#fff", border: "1px solid #334155", borderRadius: "10px", padding: "10px" }}
+                            />
+                          </label>
+                        </div>
+                        <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.85rem", color: "#cbd5e1", cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={confessionAnon}
+                            onChange={e => setConfessionAnon(e.target.checked)}
+                          />
+                          إظهار الاعتراف باسم مستعار (كرسي الاعتراف)
+                        </label>
+                        <button type="submit" className="primary small" style={{ marginTop: "8px" }}>
+                          نشر على كرسي الاعتراف
+                        </button>
+                      </form>
+
+                      {confessionsList.length === 0 ? (
+                        <Empty>لا توجد اعترافات منشورة بعد — كن أول من يشارك بصراحة وشفافية.</Empty>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {confessionsList.map(cItem => (
+                            <div key={cItem.id} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "12px", padding: "14px" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px", fontSize: "0.82rem", color: "#94a3b8" }}>
+                                <b style={{ color: "#fbbf24" }}>{cItem.author}</b>
+                                <span>{cItem.dayKey}</span>
+                              </div>
+                              <p style={{ margin: 0, color: "#f1f5f9", fontSize: "0.92rem", lineHeight: "1.65", whiteSpace: "pre-wrap" }}>{cItem.text}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                )}
+
                 {tab === "announcements" && (
                   <section className="card">
                     <h2>الإعلانات والتوجيهات الرسمية</h2>
@@ -4632,7 +5220,7 @@ function Empty({ children }: { children: ReactNode }) { return <div className="e
 function Brand() {
   return (
     <div style={{ padding: "12px 14px", marginBottom: "14px", borderBottom: "1px solid rgba(148, 163, 184, 0.2)" }}>
-      <b style={{ display: "block", color: "#ffffff", fontSize: "0.95rem" }}>منصة متابعة دكتور عمر جمال</b>
+      <b style={{ display: "block", color: "#ffffff", fontSize: "0.95rem" }}>منصة تيم متابعة دكتور عمر جمال</b>
       <small style={{ color: "#94a3b8", fontSize: "0.78rem" }}>متابعة المهام والإنجازات</small>
     </div>
   );
