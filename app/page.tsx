@@ -280,6 +280,44 @@ export default function Home() {
   const [sendingDailyPayload, setSendingDailyPayload] = useState<boolean>(false);
   const [copiedInboxNoteId, setCopiedInboxNoteId] = useState<string | null>(null);
 
+  const [archivedNoteIds, setArchivedNoteIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem("qemma_doctor_archived_notes");
+      return saved ? JSON.parse(saved) : [];
+    } catch (_e) {
+      return [];
+    }
+  });
+  const [showArchivedNotes, setShowArchivedNotes] = useState<boolean>(false);
+
+  const toggleArchiveDoctorNote = (noteId: string) => {
+    setArchivedNoteIds(prev => {
+      const next = prev.includes(noteId) ? prev.filter(id => id !== noteId) : [...prev, noteId];
+      localStorage.setItem("qemma_doctor_archived_notes", JSON.stringify(next));
+      return next;
+    });
+  };
+
+  async function notifyDoctorAccount(notifType: string, title: string, body: string) {
+    if (!supabase) return;
+    try {
+      const { data: doctors } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("role", "doctor")
+        .limit(5);
+      if (doctors && doctors.length > 0) {
+        const rows = doctors.map((d: any) => ({
+          user_id: d.id,
+          notification_type: notifType,
+          title,
+          body
+        }));
+        await supabase.from("notifications").insert(rows);
+      }
+    } catch (_e) {}
+  }
+
   async function sendStructuredDailyReportToDoctor() {
     if (!supabase || !session?.user?.id) return;
     setSendingDailyPayload(true);
@@ -296,6 +334,11 @@ export default function Home() {
         setMessage("تعذر إرسال تقرير اليوم للدكتور: " + error.message);
         return;
       }
+      await notifyDoctorAccount(
+        "daily_report_submitted",
+        `📋 تقرير يوم جديد من ${studentDisplayName}`,
+        `أرسلت ${studentDisplayName} تقرير اليوم وخطة الغد (${currentStudyDayKey}).`
+      );
       setMessage("تم إرسال تقرير اليوم وخطة الغد للدكتور بنجاح! سيظهر عند الدكتور مع زر النسخ للـ AI.");
       await refresh();
     } finally {
@@ -518,13 +561,23 @@ export default function Home() {
     void syncIbadahToSupabase(updated, currentStudyDayKey);
   };
 
+  const resetTodayIbadah = async () => {
+    const emptyIbadah = {
+      fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false, azkarSabah: false, azkarMasaa: false, quran: false
+    };
+    setIbadah(emptyIbadah);
+    localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(emptyIbadah));
+    await syncIbadahToSupabase(emptyIbadah, currentStudyDayKey);
+    setMessage("تم تحديث جدول العبادات لبدء يوم جديد مع الحفاظ على رصيد نقاطك التراكمي!");
+  };
+
   const basePoints = useMemo(() => {
     const uid = session?.user?.id || "";
     if (!uid) return 0;
     const lbRow = leaderboard.find((r: any) => r.student_id === uid);
     const lbPts = Number(lbRow?.total_points) || 0;
     const bonusPts = bonusPointsByStudent[uid] ?? 0;
-    return lbPts > 0 ? lbPts : bonusPts;
+    return Math.max(lbPts, bonusPts);
   }, [leaderboard, bonusPointsByStudent, session]);
   const ibadahBonus = Object.values(ibadah).filter(Boolean).length * 10;
   const totalPoints = basePoints + ibadahBonus;
@@ -1599,6 +1652,12 @@ export default function Home() {
         setMessage("تعذر إرسال الطلب: " + error.message);
         return;
       }
+      const requesterName = profile?.full_name || "طالبة";
+      await notifyDoctorAccount(
+        "schedule_request",
+        `📅 طلب جدول أسبوعي من ${requesterName}`,
+        `المواد: ${reqSubjects} — الساعات المتاحة: ${reqHours}`
+      );
       setReqSubjects("");
       setReqHours("");
       setReqBacklogs("");
@@ -1793,6 +1852,12 @@ export default function Home() {
       setMessage("تعذر إرسال الرسالة للدكتور: " + error.message);
       return;
     }
+    const senderName = profile?.full_name || "طالبة";
+    await notifyDoctorAccount(
+      "student_question",
+      `💬 استفسار جديد من ${senderName}`,
+      `${doctorMsgTitle.trim()}: ${doctorMsgBody.trim().slice(0, 120)}`
+    );
     setDoctorMsgTitle("");
     setDoctorMsgBody("");
     setMessage("تم إرسال رسالتك للدكتور بنجاح!");
@@ -3499,54 +3564,94 @@ export default function Home() {
 
                 {tab === "doctor_inbox" && isDoctor && (
                   <section className="card">
-                    <h2>صندوق استفسارات ورسائل الطلاب (مع إمكانية الرد الفوري)</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>الرسائل الخاصة التي أرسلها الطلاب لإرسال الردود لتظهر فوراً في إشعاراتهم:</p>
-                    {studentNotes.length === 0 ? (
-                      <Empty>لا توجد رسائل أو استفسارات من الطلاب حالياً.</Empty>
-                    ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                        {studentNotes.map(note => (
-                          <div key={note.id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "16px", borderRadius: "12px" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                              <b style={{ color: "#101b36", fontSize: "1.02rem" }}>{note.note_title}</b>
-                              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                <span style={{ color: "#059669", fontWeight: "bold", fontSize: "0.9rem" }}>{note.student?.full_name || "طالب"}</span>
-                                <button
-                                  type="button"
-                                  className="primary small"
-                                  style={{
-                                    background: copiedInboxNoteId === note.id ? "#10b981" : "#0284c7",
-                                    color: "#ffffff",
-                                    fontWeight: "bold"
-                                  }}
-                                  onClick={() => handleCopyInboxNoteForAi(note.id, note.note_title || "", note.note_body || "")}
-                                >
-                                  {copiedInboxNoteId === note.id ? "✅ تم النسخ للـ AI!" : "📋 نسخ للـ AI"}
-                                </button>
-                              </div>
-                            </div>
-                            <pre style={{ margin: "5px 0 12px", fontSize: "0.92rem", color: "#1e293b", whiteSpace: "pre-wrap", lineHeight: "1.75", background: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0", fontFamily: "inherit" }}>
-                              {note.note_body}
-                            </pre>
-
-                            {replyingToStudentId === note.id ? (
-                              <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", background: "#fff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
-                                <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>اكتب ردك للطالب (سيصله في الإشعارات):</label>
-                                <textarea value={replyText} onChange={e => setReplyText(e.target.value)} placeholder="اكتب الرد هنا..." style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1" }} />
-                                <div style={{ display: "flex", gap: "8px" }}>
-                                  <button className="primary small" onClick={() => sendReplyToStudent(note.student_id, note.student?.full_name || "الطالب")}>إرسال الرد الفوري</button>
-                                  <button className="soft small" onClick={() => setReplyingToStudentId(null)}>إلغاء</button>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "8px" }}>
+                      <h2 style={{ margin: 0 }}>صندوق استفسارات وتقارير الطلاب (مع إمكانية الرد الفوري)</h2>
+                      {archivedNoteIds.length > 0 && (
+                        <button
+                          type="button"
+                          className="soft small"
+                          onClick={() => setShowArchivedNotes(prev => !prev)}
+                        >
+                          {showArchivedNotes ? "إخفاء المؤرشفة" : `عرض المؤرشفة (${archivedNoteIds.length})`}
+                        </button>
+                      )}
+                    </div>
+                    <p className="muted" style={{ marginBottom: "15px" }}>
+                      بعد مراجعة التقرير أو الرد اضغط «✅ تمت المراجعة / إخفاء» لإزالته من القائمة النشطة وعدم تراكم الرسائل:
+                    </p>
+                    {(() => {
+                      const visibleNotes = studentNotes.filter(n =>
+                        showArchivedNotes ? true : !archivedNoteIds.includes(n.id)
+                      );
+                      if (visibleNotes.length === 0) {
+                        return <Empty>لا توجد تقارير أو رسائل جديدة بانتظار المراجعة حالياً.</Empty>;
+                      }
+                      return (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                          {visibleNotes.map(note => {
+                            const isArchived = archivedNoteIds.includes(note.id);
+                            return (
+                              <div key={note.id} style={{ background: isArchived ? "#f1f5f9" : "#f8fafc", border: "1px solid #e2e8f0", padding: "16px", borderRadius: "12px", opacity: isArchived ? 0.78 : 1 }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
+                                  <b style={{ color: "#101b36", fontSize: "1.02rem" }}>{note.note_title}</b>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                                    <span style={{ color: "#059669", fontWeight: "bold", fontSize: "0.9rem" }}>{note.student?.full_name || "طالب"}</span>
+                                    <button
+                                      type="button"
+                                      className="primary small"
+                                      style={{
+                                        background: copiedInboxNoteId === note.id ? "#10b981" : "#0284c7",
+                                        color: "#ffffff",
+                                        fontWeight: "bold"
+                                      }}
+                                      onClick={() => handleCopyInboxNoteForAi(note.id, note.note_title || "", note.note_body || "")}
+                                    >
+                                      {copiedInboxNoteId === note.id ? "✅ تم النسخ للـ AI!" : "📋 نسخ للـ AI"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="soft small"
+                                      style={{ background: isArchived ? "#e2e8f0" : "#dcfce7", color: isArchived ? "#334155" : "#166534", fontWeight: "bold" }}
+                                      onClick={() => toggleArchiveDoctorNote(note.id)}
+                                    >
+                                      {isArchived ? "↩️ استعادة للقائمة" : "✅ تمت المراجعة / إخفاء"}
+                                    </button>
+                                  </div>
                                 </div>
+                                <pre style={{ margin: "5px 0 12px", fontSize: "0.92rem", color: "#1e293b", whiteSpace: "pre-wrap", lineHeight: "1.75", background: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0", fontFamily: "inherit" }}>
+                                  {note.note_body}
+                                </pre>
+
+                                {replyingToStudentId === note.id ? (
+                                  <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", background: "#fff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+                                    <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>اكتب ردك للطالب (سيصله في الإشعارات):</label>
+                                    <textarea value={replyText} onChange={e => setReplyText(e.target.value)} placeholder="اكتب الرد هنا..." style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1" }} />
+                                    <div style={{ display: "flex", gap: "8px" }}>
+                                      <button
+                                        className="primary small"
+                                        onClick={async () => {
+                                          await sendReplyToStudent(note.student_id, note.student?.full_name || "الطالب");
+                                          if (!archivedNoteIds.includes(note.id)) {
+                                            toggleArchiveDoctorNote(note.id);
+                                          }
+                                        }}
+                                      >
+                                        إرسال الرد وإنهاء
+                                      </button>
+                                      <button className="soft small" onClick={() => setReplyingToStudentId(null)}>إلغاء</button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <button className="soft small" onClick={() => { setReplyingToStudentId(note.id); setReplyText(""); }}>
+                                    الرد على هذه الرسالة
+                                  </button>
+                                )}
                               </div>
-                            ) : (
-                              <button className="soft small" onClick={() => { setReplyingToStudentId(note.id); setReplyText(""); }}>
-                                الرد على هذه الرسالة
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </section>
                 )}
 
@@ -4089,7 +4194,12 @@ export default function Home() {
 
                 {tab === "ibadah" && !isDoctor && (
                   <section className="card">
-                    <h2>جدول العبادات اليومي والأذكار (+10 نقاط لكل عبادة)</h2>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
+                      <h2 style={{ margin: 0 }}>جدول العبادات اليومي والأذكار (+10 نقاط لكل عبادة)</h2>
+                      <button type="button" className="soft small" onClick={resetTodayIbadah}>
+                        🔄 تحديث جدول العبادات لليوم الجديد
+                      </button>
+                    </div>
 
                     <div style={{ background: "#0f172a", border: "1px solid #10b981", borderRadius: "14px", padding: "16px", marginBottom: "18px", color: "#f8fafc" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
