@@ -1904,12 +1904,13 @@ ${noteBody}`;
       ``,
       `[إنجاز اليوم]`,
       ...achievementLines,
-    "",
-      "[خطة الغد]",
-      ...tomorrowLines,
-    ].join("\n"), [
-      profile?.full_name,
-      currentStudyDayKey,
+      ``,
+      `[خطة الغد]`,
+      ...tomorrowLines
+    ].join("\n");
+  }, [
+    profile?.full_name,
+    currentStudyDayKey,
     currentStudentFocusMinsToday,
     currentStudentCompletedTasksCount,
     totalPoints,
@@ -2625,14 +2626,12 @@ ${noteBody}`;
 
     const doneListText =
       doneTasks.length > 0
-        ? doneTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("
-")
+        ? doneTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
         : "• لا توجد مهام منجزة مسجلة بعد.";
 
     const pendingListText =
       pendingTasks.length > 0
-        ? pendingTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("
-")
+        ? pendingTasks.map(t => `• ${t.title}${t.subject ? ` (${t.subject})` : ""}`).join("\n")
         : "• لا توجد مهام متأجلة — كل المهام منجزة!";
 
     const title = `تقرير إنجاز ${studentName} (${currentStudyDayKey})`;
@@ -2651,8 +2650,7 @@ ${noteBody}`;
       ``,
       `💬 رسالة لكِ:`,
       finalMessage
-    ].join("
-");
+    ].join("\n");
 
     return { studentName, title, body, pointsVal };
   }
@@ -3065,8 +3063,7 @@ ${noteBody}`;
     const item = {
       id: `conf-${Date.now()}`,
       author: confessionAnon ? "طالبة في كرسي الاعتراف" : (profile?.full_name || "طالبة"),
-      text: composedParts.join("
-"),
+      text: composedParts.join("\n"),
       dayKey: currentStudyDayKey
     };
     const next = [item, ...confessionsList].slice(0, 30);
