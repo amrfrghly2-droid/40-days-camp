@@ -2683,14 +2683,40 @@ export default function Home() {
       return minutesByStudent[uid];
     };
 
-    // Seed from weekly/monthly/today stats so historical hours are represented
-    monthlyHonorStats.forEach(([uid, info]) => {
-      const entry = ensureEntry(uid, info.name);
-      if (entry) entry.totalMins = Math.max(entry.totalMins, info.totalMins);
+    // Strictly include only sessions from the active 12-day challenge window (starting from challenge100StartKey at 05:00 AM Cairo)
+    const seenChallengeSessionIds = new Set<string>();
+    const MAX_CHALLENGE_SESSION_MINS = 8 * 60;
+
+    liveSessions.forEach(s => {
+      const refTime = s.started_at || s.ended_at || s.created_at;
+      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
+      if (!sessDay || sessDay < challenge100StartKey) return;
+
+      const uid = s.student_id;
+      if (!uid) return;
+      if (s.id && seenChallengeSessionIds.has(s.id)) return;
+      if (s.id) seenChallengeSessionIds.add(s.id);
+
+      const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
+      const isOpen = s.status === "active" && !s.ended_at;
+      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 3 * 60 * 60 * 1000) {
+        return;
+      }
+
+      const rawFocus = Number(s.focus_minutes) || 0;
+      const safeMins = rawFocus > 0 ? Math.min(MAX_CHALLENGE_SESSION_MINS, Math.floor(rawFocus)) : 0;
+      const entry = ensureEntry(uid, s.student?.full_name);
+      if (entry) {
+        entry.totalMins += safeMins;
+      }
     });
+
+    // Include today's active timer / todayStats for current session
     todayStats.forEach(([uid, info]) => {
       const entry = ensureEntry(uid, info.name);
-      if (entry) entry.totalMins = Math.max(entry.totalMins, info.totalMins);
+      if (entry) {
+        entry.totalMins = Math.max(entry.totalMins, info.totalMins);
+      }
     });
 
     // Also include active/approved task time_spent for current user
