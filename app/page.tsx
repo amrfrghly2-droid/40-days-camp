@@ -2945,6 +2945,7 @@ ${noteBody}`;
     const onTrack = myMins >= expectedMinsByToday;
 
     return {
+      challenge100StartKey,
       targetHours: 100,
       targetMinutes: TARGET_MINUTES,
       totalDays: TOTAL_DAYS,
