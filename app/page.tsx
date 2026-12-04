@@ -293,9 +293,9 @@ export default function Home() {
   // Challenge 100h / 12 days, badges, titles, daily mission, confession seat & cumulative ibadah points
   const [challenge100StartKey, setChallenge100StartKey] = useState<string>(() => {
     try {
-      return localStorage.getItem("qemma_100h_start_day") || getStudyDayKey(getAuthoritativeNow());
+      return localStorage.getItem("qemma_100h_start_day") || "2026-12-04";
     } catch (_e) {
-      return getStudyDayKey(getAuthoritativeNow());
+      return "2026-12-04";
     }
   });
   const [firstBreakerStudentId, setFirstBreakerStudentId] = useState<string>(() => {
@@ -4786,11 +4786,26 @@ export default function Home() {
                           اليوم {challenge100Stats.elapsedDays} من {challenge100Stats.totalDays} أيام ({challenge100Stats.remainingDays} أيام متبقية) · المعدل المطلوب اليوم: {challenge100Stats.expectedHoursByToday} ساعة
                         </p>
                       </div>
-                      {isDoctor && (
-                        <button type="button" className="soft small" onClick={handleReset100ChallengeWindow}>
-                          بدء دورة 12 يوماً جديدة
-                        </button>
-                      )}
+                      <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                        <label style={{ fontSize: "0.8rem", color: "#cbd5e1", display: "flex", alignItems: "center", gap: "6px" }}>
+                          <span>تاريخ البدء:</span>
+                          <input
+                            type="date"
+                            value={challenge100StartKey}
+                            onChange={e => {
+                              const val = e.target.value || "2026-12-04";
+                              setChallenge100StartKey(val);
+                              try { localStorage.setItem("qemma_100h_start_day", val); } catch (_err) {}
+                            }}
+                            style={{ padding: "5px 8px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.8rem" }}
+                          />
+                        </label>
+                        {isDoctor && (
+                          <button type="button" className="soft small" onClick={handleReset100ChallengeWindow}>
+                            بدء دورة 12 يوماً جديدة
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {challenge100Stats.breakerStudentId && (
