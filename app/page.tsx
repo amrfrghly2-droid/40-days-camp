@@ -2807,6 +2807,7 @@ export default function Home() {
     const seenChallengeSessionIds = new Set<string>();
     const MAX_CHALLENGE_SESSION_MINS = 8 * 60;
 
+    const approvedSessionMinsByStudent: Record<string, number> = {};
     liveSessions.forEach(s => {
       const refTime = s.started_at || s.ended_at || s.created_at;
       const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
@@ -2817,34 +2818,40 @@ export default function Home() {
       if (s.id && seenChallengeSessionIds.has(s.id)) return;
       if (s.id) seenChallengeSessionIds.add(s.id);
 
-      const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
-      const isOpen = s.status === "active" && !s.ended_at;
-      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 3 * 60 * 60 * 1000) {
-        return;
-      }
+      const approvedMins = getSessionApprovedMinutes(s);
+      if (approvedMins <= 0) return;
 
-      const rawFocus = Number(s.focus_minutes) || 0;
-      const safeMins = rawFocus > 0 ? Math.min(MAX_CHALLENGE_SESSION_MINS, Math.floor(rawFocus)) : 0;
-      const entry = ensureEntry(uid, s.student?.full_name);
-      if (entry) {
-        entry.totalMins += safeMins;
+      const safeMins = Math.min(MAX_CHALLENGE_SESSION_MINS, Math.floor(approvedMins));
+      ensureEntry(uid, s.student?.full_name);
+      approvedSessionMinsByStudent[uid] = (approvedSessionMinsByStudent[uid] || 0) + safeMins;
+    });
+
+    const approvedTaskMinsByStudentChallenge: Record<string, number> = {};
+    tasks.forEach(t => {
+      if (!t?.student_id) return;
+      const tDay = (t.due_date || t.scheduled_day || (t.created_at ? getStudyDayKey(t.created_at) : "")).toString().slice(0, 10);
+      if (tDay && tDay < challenge100StartKey) return;
+      const appMins = getTaskApprovedMinutes(t);
+      if (appMins > 0) {
+        ensureEntry(t.student_id);
+        approvedTaskMinsByStudentChallenge[t.student_id] =
+          (approvedTaskMinsByStudentChallenge[t.student_id] || 0) + Math.min(MAX_CHALLENGE_SESSION_MINS, appMins);
       }
     });
 
-    todayStats.forEach(([uid, info]) => {
-      const entry = ensureEntry(uid, info.name);
+    const allTrackedUids = new Set([
+      ...Object.keys(approvedSessionMinsByStudent),
+      ...Object.keys(approvedTaskMinsByStudentChallenge)
+    ]);
+    allTrackedUids.forEach(uid => {
+      const entry = ensureEntry(uid);
       if (entry) {
-        entry.totalMins = Math.max(entry.totalMins, info.totalMins);
+        entry.totalMins = Math.max(
+          approvedSessionMinsByStudent[uid] || 0,
+          approvedTaskMinsByStudentChallenge[uid] || 0
+        );
       }
     });
-
-    const myTaskMins = tasks
-      .filter(t => t.student_id === session?.user?.id)
-      .reduce((acc, t) => acc + (Number(t.time_spent) || 0), 0);
-    if (session?.user?.id && myTaskMins > 0) {
-      const meEntry = ensureEntry(session.user.id, profile?.full_name || "أنت");
-      if (meEntry) meEntry.totalMins = Math.max(meEntry.totalMins, myTaskMins);
-    }
 
     const ranked = Object.entries(minutesByStudent)
       .map(([uid, info]) => {
@@ -2887,7 +2894,7 @@ export default function Home() {
       onTrack,
       expectedHoursByToday: (expectedMinsByToday / 60).toFixed(1)
     };
-  }, [challenge100StartKey, currentStudyDayKey, members, leaderboard, session?.user?.id, profile?.full_name, liveSessions, todayStats, tasks, firstBreakerStudentId]);
+  }, [challenge100StartKey, currentStudyDayKey, members, leaderboard, session?.user?.id, profile?.full_name, liveSessions, tasks, firstBreakerStudentId, approvedSessionMinsMap, approvedTaskHoursMap, submissions]);
 
   const unlockedBadges = useMemo(() => {
     const badges: { id: string; title: string; subtitle: string; icon: string; earned: boolean }[] = [
