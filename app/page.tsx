@@ -890,6 +890,7 @@ export default function Home() {
 
       if (supabase && camp?.id && session?.user?.id && pomoMode === "focus" && !activeTimerTaskId) {
         const nowIso = new Date().toISOString();
+        await closePreviousActiveSessions(camp.id, session.user.id, nowIso);
         const { data: insertedPomo } = await supabase
           .from("study_sessions")
           .insert({
@@ -2137,6 +2138,46 @@ export default function Home() {
     setTaskSeconds(0);
   }
 
+  async function closePreviousActiveSessions(campId: string, studentId: string, cutoffIso: string) {
+    if (!supabase || !campId || !studentId) return;
+    try {
+      const { data: openRows } = await supabase
+        .from("study_sessions")
+        .select("id, started_at, focus_minutes, session_note")
+        .eq("camp_id", campId)
+        .eq("student_id", studentId)
+        .eq("status", "active");
+
+      const rows = Array.isArray(openRows) ? openRows : [];
+      const cutoffMs = new Date(cutoffIso).getTime();
+
+      for (const row of rows) {
+        const startMs = row.started_at ? new Date(row.started_at).getTime() : NaN;
+        const elapsedMins =
+          !Number.isNaN(startMs) && !Number.isNaN(cutoffMs) && cutoffMs > startMs
+            ? Math.min(8 * 60, Math.floor((cutoffMs - startMs) / 60000))
+            : 0;
+        const prevFocus = Number(row.focus_minutes) || 0;
+        // Keep previously saved focus_minutes if already positive; otherwise use real elapsed minutes (never inflate)
+        const finalMins = prevFocus > 0 ? prevFocus : elapsedMins;
+        const cleanNote = (row.session_note || "جلسة تركيز")
+          .replace(/^جاري المذاكرة الآن:\s*/i, "")
+          .trim();
+
+        await supabase
+          .from("study_sessions")
+          .update({
+            status: "completed",
+            ended_at: cutoffIso,
+            last_ping_at: cutoffIso,
+            focus_minutes: finalMins,
+            session_note: `${cleanNote} (مغلقة تلقائياً عند بدء جلسة جديدة · ${formatDurationHoursMins(finalMins)})`
+          })
+          .eq("id", row.id);
+      }
+    } catch (_err) {}
+  }
+
   async function toggleTaskTimer(taskId: string, currentSpent: number) {
     if (!supabase || !session || timerActionBusy) return;
     setTimerActionBusy(true);
@@ -2159,15 +2200,8 @@ export default function Home() {
       let createdSessionId: string | null = null;
 
       if (camp?.id) {
-        // Close any stale active sessions for this student before opening a new one
-        await supabase
-          .from("study_sessions")
-          .update({ status: "paused", ended_at: new Date(startedAt).toISOString() })
-          .eq("camp_id", camp.id)
-          .eq("student_id", session.user.id)
-          .eq("status", "active");
-
         const startIso = new Date(startedAt).toISOString();
+        await closePreviousActiveSessions(camp.id, session.user.id, startIso);
         const { data: insertedSession } = await supabase
           .from("study_sessions")
           .insert({
