@@ -29,6 +29,10 @@ type TomorrowPlanRow = {
   planDetails: string;
 };
 
+const MAX_SINGLE_SESSION_MINS = 8 * 60; // 480 دقيقة كحد أقصى للجلسة الواحدة لمنع تضخم العداد
+const MAX_OPEN_SESSION_AGE_MS = 3 * 60 * 60 * 1000; // 3 ساعات لأي جلسة مفتوحة بلا إغلاق
+const MAX_LIVE_STUDYING_AGE_MS = 2 * 60 * 60 * 1000; // ساعتان للظهور في قائمة المذاكرين الآن
+
 function getCairoDateParts(dateInput: string | Date) {
   const d = new Date(dateInput);
   if (Number.isNaN(d.getTime())) {
@@ -79,17 +83,16 @@ function getAuthoritativeNow(): Date {
   return new Date(Date.now() + serverClockOffsetMs);
 }
 
+// يوم المذاكرة يبدأ الساعة 5:00 فجراً بتوقيت القاهرة (00:00 - 04:59 يتبع اليوم السابق)
 function getStudyDayKey(dateInput?: string | Date): string {
   const targetDate = dateInput !== undefined ? dateInput : getAuthoritativeNow();
   const cairoParts = getCairoDateParts(targetDate);
-  // Study day starts at 05:00 AM Cairo time; 00:00 - 04:59 Cairo belongs to previous day.
   let year = cairoParts.year;
   let month = cairoParts.month;
   let day = cairoParts.day;
-  let hour = cairoParts.hour - 5;
+  const shiftedHour = cairoParts.hour - 5;
 
-  if (hour < 0) {
-    hour += 24;
+  if (shiftedHour < 0) {
     const prevDate = new Date(Date.UTC(year, month - 1, day - 1));
     year = prevDate.getUTCFullYear();
     month = prevDate.getUTCMonth() + 1;
@@ -99,7 +102,68 @@ function getStudyDayKey(dateInput?: string | Date): string {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-const today = () => getStudyDayKey(getAuthoritativeNow());
+// تحديد مفتاح يوم المذاكرة الفعلي للجلسة بدقة من الطابع الزمني بتوقيت القاهرة أولاً
+function resolveSessionStudyDay(sessionRow: Row): string {
+  const refTime = sessionRow.started_at || sessionRow.ended_at || sessionRow.created_at;
+  const computedFromTime = refTime ? getStudyDayKey(refTime) : "";
+  const rawDay = typeof sessionRow.study_day === "string" ? sessionRow.study_day.slice(0, 10) : "";
+
+  if (computedFromTime) {
+    return computedFromTime;
+  }
+  return rawDay || "";
+}
+
+function isValidSessionRow(sessionRow: Row, nowMs: number): boolean {
+  if (!sessionRow || !sessionRow.student_id) return false;
+  const startedMs = sessionRow.started_at ? new Date(sessionRow.started_at).getTime() : NaN;
+  const isOpen = sessionRow.status === "active" && !sessionRow.ended_at;
+
+  // تجاهل الجلسات المفتوحة المعلقة التي مر عليها أكثر من 3 ساعات دون إغلاق
+  if (isOpen && !Number.isNaN(startedMs) && (nowMs - startedMs) > MAX_OPEN_SESSION_AGE_MS) {
+    return false;
+  }
+
+  // تجاهل الطوابع الزمنية المستقبلية غير المنطقية
+  if (!Number.isNaN(startedMs) && startedMs > nowMs + 5 * 60 * 1000) {
+    return false;
+  }
+
+  const mins = Number(sessionRow.focus_minutes) || 0;
+  const sec = Number(sessionRow.accumulated_seconds) || 0;
+  if (mins <= 0 && sec <= 0 && !isOpen) {
+    return false;
+  }
+
+  return true;
+}
+
+function getSessionMinutesAccurate(
+  sessionRow: Row,
+  nowMs: number,
+  isCurrentUserActiveTask: boolean,
+  activeTaskSeconds: number
+): number {
+  const isOpen = sessionRow.status === "active" && !sessionRow.ended_at;
+  const rawFocus = Number(sessionRow.focus_minutes);
+  const rawSec = Number(sessionRow.accumulated_seconds);
+
+  let savedMins = 0;
+  if (Number.isFinite(rawFocus) && rawFocus > 0) {
+    savedMins = Math.floor(rawFocus);
+  } else if (Number.isFinite(rawSec) && rawSec > 0) {
+    savedMins = Math.floor(rawSec / 60);
+  }
+
+  savedMins = Math.min(MAX_SINGLE_SESSION_MINS, Math.max(0, savedMins));
+
+  const liveElapsedMins =
+    isOpen && isCurrentUserActiveTask
+      ? Math.min(MAX_SINGLE_SESSION_MINS, Math.floor(activeTaskSeconds / 60))
+      : 0;
+
+  return Math.max(savedMins, liveElapsedMins);
+}
 
 function formatDurationHoursMins(totalMinutesInput: number): string {
   const mins = Math.max(0, Math.floor(Number(totalMinutesInput) || 0));
@@ -132,83 +196,6 @@ function formatClockFromSeconds(totalSecInput: number): string {
   }
   return `${mins}د ${String(remSec).padStart(2, "0")}ث`;
 }
-
-const MAX_SINGLE_SESSION_SECONDS = 120 * 60; // حد أقصى 120 دقيقة للجلسة الواحدة
-const MAX_SINGLE_SESSION_MINUTES = 120;
-
-const SECTION_GUIDES: Record<string, {
-  title: string;
-  whatYouDo: string;
-  howToUseRight: string;
-  howToReachDoctor: string;
-}> = {
-  home: {
-    title: "الرئيسية ومساحة التشجيع",
-    whatYouDo: "هنا بتشوفي ملخص يومك، المهمة اليومية، رسالة الدكتور، وتنبيهات العبادات والخطوة الجاية من غير تشتت.",
-    howToUseRight: "ابدئي بمهمتك اليومية، راجعي تذكير الصلاة أو الأذكار لو ظهر، وادخلي جدول المهام تشغلي المؤقت على مهمة محددة.",
-    howToReachDoctor: "لو عندك سؤال خاص أو محتاجه توجيه سريع، ادخلي على (تواصل مع الدكتور) أو (طلب جدول أسبوعي من الدكتور)."
-  },
-  tasks: {
-    title: "جدول المهام والمؤقت المرتبط بالمهمة",
-    whatYouDo: "هنا بتضيفي مهامك حسب المادة والموعد، وتشغلي المؤقت الخاص بكل مهمة بعينها عشان وقتك يتحسب بدقة.",
-    howToUseRight: "سجلي المهمة والمادة الأول، وبعدين شغلي المؤقت من جوه المهمة نفسها. المؤقت بيمنع تشغيل جلستين مع بعض وبيقفل تلقائي بعد 120 دقيقة عشان محدش يسيبه مفتوح بالغلط.",
-    howToReachDoctor: "بعد ما تخلصي المهمة، روحي لـ (إثبات الإنجاز) وارفعي صورة اللي ذاكرتيه عشان الدكتور يراجع ويعتمد الساعات."
-  },
-  submission: {
-    title: "إثبات الإنجاز واعتماد الساعات",
-    whatYouDo: "هنا بتبعتي إثبات مذاكرتك لكل مهمة خلصتيها عشان الدكتور يعتمد الإنجاز والساعات وتدخل في الترتيب والأوسمة.",
-    howToUseRight: "صوّري صفحة حل أو ملخص أو ملاحظات واضحة للي ذاكرتيه فعلاً، وارفعيه على المهمة الصحيحة عشان الاعتماد يمشي بسرعة.",
-    howToReachDoctor: "بمجرد إرسال الإثبات بيوصل للدكتور في المراجعة، ولو في توضيح مهم تقدري تبعتي له رسالة في (تواصل مع الدكتور)."
-  },
-  subject_progress: {
-    title: "لوحة إنجاز المواد الدراسية",
-    whatYouDo: "هنا بتتابعي نسبة إنجازك وعدد المهام المنجزة ووقت التركيز في كل مادة لوحدها.",
-    howToUseRight: "وزعي مهامك على المواد الأساسية والشرعية والقرآن، وركزي على المواد اللي نسبتها أقل عشان تمشي في المنهج بتوازن.",
-    howToReachDoctor: "لو مادة واقعة منك أو محتاجة خطة تعويض، استخدمي (خطة إنقاذ التراكمات) أو اطلبي جدول من الدكتور."
-  },
-  analytics_dashboard: {
-    title: "تقرير الأداء وإحصائيات الإنجاز",
-    whatYouDo: "هنا بتشوفي مؤشرات أدائك، نقاطك، وساعاتك المعتمدة، وبتجهزي تقرير إنجاز اليوم وخطة الغد للدكتور.",
-    howToUseRight: "اكتبي الكتب وعدد الأسئلة أو الأجزاء بدقة في [إنجاز اليوم] و[خطة الغد]، وبعدين اضغطي إرسال تقرير اليوم للدكتور.",
-    howToReachDoctor: "زر (إرسال تقرير اليوم للدكتور) بيبعت التقرير مباشرة لصندوق الدكتور عشان يراجعه ويعتمد ساعاتك وإنجازك."
-  },
-  backlog_plan: {
-    title: "خطة إنقاذ التراكمات",
-    whatYouDo: "هنا بتقسمي أي دروس أو محاضرات متراكمة على عدد الأيام المتاحة بشكل واقعي من غير توتر.",
-    howToUseRight: "اكتبي المادة وعدد الدروس المتراكمة والأيام المتاحة، وخدي الناتج اليومي وحوليه لمهام صغيرة في جدول المهام.",
-    howToReachDoctor: "لو التراكمات كبيرة ومحتاجة ترتيب مع باقي الجدول، ابعتي طلب جدول أسبوعي للدكتور بالتفاصيل."
-  },
-  ibadah: {
-    title: "جدول العبادات وورد القرآن",
-    whatYouDo: "هنا بتتابعي صلواتك الخمس، أذكار الصباح والمساء، وورد القرآن اليومي وتجمعي نقاط البركة.",
-    howToUseRight: "سجلي العبادة أول بأول في وقتها عشان تستفيدي من التذكيرات اليومية وتكملي وردك خطوة بخطوة.",
-    howToReachDoctor: "العبادات للمتابعة الشخصية والبركة، ولو عندك استفسار عام أو مشكلة ضغط تقدري توصلي للدكتور من (تواصل مع الدكتور)."
-  },
-  live_room: {
-    title: "غرفة المذاكرة وساعة التركيز",
-    whatYouDo: "هنا بتشوفي مين بيذاكر دلوقتي وسجل جلسات اليوم المعتمدة بعد مراجعة الدكتور.",
-    howToUseRight: "تشغيل المذاكرة الأساسي بيكون من جوه المهمة نفسها (وبحد أقصى 120 دقيقة للجلسة)، والترتيب بيعتمد على الساعات المعتمدة.",
-    howToReachDoctor: "لو لاحظتي أي خطأ في حساب الوقت أو محتاجة مراجعة جلسة، تواصلي مع الدكتور مباشرة."
-  },
-  discussions: {
-    title: "منتدى المناقشات",
-    whatYouDo: "هنا بتسألي وتناقشي مسائل أو نقاط دراسية وتتبادلي الأفكار مع زميلاتك والدكتور.",
-    howToUseRight: "اكتبي عنوان واضح وسؤالك محدد بدل سؤال عام مبهم عشان الإجابة تكون سريعة ومفيدة للكل.",
-    howToReachDoctor: "الأسئلة العامة بتظهر في المنتدى، أما الاستفسارات الخاصة فابعتيها من (تواصل مع الدكتور)."
-  },
-  doctor_chat: {
-    title: "تواصل مع الدكتور",
-    whatYouDo: "هنا بتبعتي رسالة أو استفسار خاص للدكتور في أي حاجة تخص مذاكرتك أو متابعتك.",
-    howToUseRight: "وضحي في العنوان والمحتوى سؤالك أو مشكلتك باختصار ووضوح عشان يوصلك رد دقيق.",
-    howToReachDoctor: "إرسال الرسالة هنا بيوصل مباشرة لصندوق رسائل الدكتور والرد بيظهر لك في الإشعارات."
-  },
-  competitions: {
-    title: "المنافسات وأوسمة التكريم",
-    whatYouDo: "هنا بتشوفي أبطال اليوم والأسبوع والشهر ولوحة الشرف بناءً على الساعات والإنجازات المعتمدة.",
-    howToUseRight: "ركزي على الاستمرارية والالتزام بالوقت الحقيقي من داخل المهام واعتماد إثبات الإنجاز.",
-    howToReachDoctor: "الدكتور بيراجع الإنجازات ويعتمد الساعات وبيقدر يثبت وسام تكريم اليوم للأكثر التزاماً."
-  }
-};
 
 export default function Home() {
   const [session, setSession] = useState<any>(null);
@@ -261,12 +248,16 @@ export default function Home() {
   const [activeLiveSessionId, setActiveLiveSessionId] = useState<string | null>(null);
   const [taskSeconds, setTaskSeconds] = useState(0);
   const [taskSecondsById, setTaskSecondsById] = useState<Record<string, number>>({});
-  const [quoteIndex, setQuoteIndex] = useState(0);
 
   const [backlogSubject, setBacklogSubject] = useState("");
   const [backlogLessons, setBacklogLessons] = useState("");
   const [backlogDays, setBacklogDays] = useState("");
   const [backlogPlan, setBacklogPlan] = useState<{ subject: string; daily: number; lessons: number; days: number } | null>(null);
+
+  const [pomoSeconds, setPomoSeconds] = useState(60 * 60);
+  const [pomoRunning, setPomoRunning] = useState(false);
+  const [pomoMode, setPomoMode] = useState<"focus" | "break">("focus");
+  const [pomoEndAt, setPomoEndAt] = useState<number | null>(null);
 
   const [ibadah, setIbadah] = useState({
     fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false, azkarSabah: false, azkarMasaa: false, quran: false
@@ -327,11 +318,9 @@ export default function Home() {
   const [achDoctorNote, setAchDoctorNote] = useState<string>("");
   const [achSending, setAchSending] = useState<boolean>(false);
 
-  // Task schedule tabs & creation schedule bucket ("today" | "tomorrow" | "completed")
-  const [taskFilterTab, setTaskFilterTab] = useState<"today" | "tomorrow" | "completed">("today");
+  const [taskFilterTab, setTaskFilterTab] = useState<"today" | "tomorrow" | "week" | "completed">("today");
   const [myTaskSchedule, setMyTaskSchedule] = useState<"today" | "tomorrow">("today");
 
-  // Structured Today Achievement & Tomorrow Plan Builder + Payload
   const [todayAchievementRows, setTodayAchievementRows] = useState<TodayAchievementRow[]>([
     { id: "ach-row-1", subject: "القرآن الكريم", activityType: "حفظ ومراجعة", sourceBook: "", completedCount: "" }
   ]);
@@ -339,12 +328,13 @@ export default function Home() {
     { id: "plan-row-1", subject: "الفيزياء", sourceBook: "", planDetails: "" }
   ]);
   const [platformSyncNotes, setPlatformSyncNotes] = useState<string>("");
+  const [copiedAiPayload, setCopiedAiPayload] = useState<boolean>(false);
   const [sendingDailyPayload, setSendingDailyPayload] = useState<boolean>(false);
   const [copiedInboxNoteId, setCopiedInboxNoteId] = useState<string | null>(null);
 
   const [archivedNoteIds, setArchivedNoteIds] = useState<string[]>(() => {
     try {
-      const saved = typeof window !== "undefined" ? localStorage.getItem("qemma_doctor_archived_notes") : null;
+      const saved = localStorage.getItem("qemma_doctor_archived_notes");
       return saved ? JSON.parse(saved) : [];
     } catch (_e) {
       return [];
@@ -352,24 +342,24 @@ export default function Home() {
   });
   const [showArchivedNotes, setShowArchivedNotes] = useState<boolean>(false);
 
-  // Challenge 100h / 12 days, badges, titles, daily mission, confession seat & cumulative ibadah points
+  // بداية تحدي الـ 100 ساعة من الساعة 5:00 فجراً
   const [challenge100StartKey, setChallenge100StartKey] = useState<string>(() => {
     try {
-      return (typeof window !== "undefined" && localStorage.getItem("qemma_100h_start_day")) || "2026-12-04";
+      return localStorage.getItem("qemma_100h_start_day") || getStudyDayKey(getAuthoritativeNow());
     } catch (_e) {
-      return "2026-12-04";
+      return getStudyDayKey(getAuthoritativeNow());
     }
   });
   const [firstBreakerStudentId, setFirstBreakerStudentId] = useState<string>(() => {
     try {
-      return (typeof window !== "undefined" && localStorage.getItem("qemma_100h_first_breaker")) || "";
+      return localStorage.getItem("qemma_100h_first_breaker") || "";
     } catch (_e) {
       return "";
     }
   });
   const [selectedBadgeTitle, setSelectedBadgeTitle] = useState<string>(() => {
     try {
-      return (typeof window !== "undefined" && localStorage.getItem("qemma_selected_badge")) || "بطل الاستمرارية";
+      return localStorage.getItem("qemma_selected_badge") || "بطل الاستمرارية";
     } catch (_e) {
       return "بطل الاستمرارية";
     }
@@ -377,9 +367,9 @@ export default function Home() {
   const [dailyMissionDone, setDailyMissionDone] = useState<boolean>(false);
   const [doctorDailyMessage, setDoctorDailyMessage] = useState<string>(() => {
     try {
-      return (typeof window !== "undefined" && localStorage.getItem("qemma_doctor_daily_msg")) || "بطلات القمة، ابدأوا اليوم بتركيز وثبات وربنا يفتح عليكم ويكرمكم بأعلى الدرجات!";
+      return localStorage.getItem("qemma_doctor_daily_msg") || "أبطال القمة، ابدأوا اليوم بتركيز وثبات من 5 الفجر وربنا يفتح عليكم ويكرمكم بأعلى الدرجات!";
     } catch (_e) {
-      return "بطلات القمة، ابدأوا اليوم بتركيز وثبات وربنا يفتح عليكم ويكرمكم بأعلى الدرجات!";
+      return "أبطال القمة، ابدأوا اليوم بتركيز وثبات من 5 الفجر وربنا يفتح عليكم ويكرمكم بأعلى الدرجات!";
     }
   });
   const [doctorDailyMsgDraft, setDoctorDailyMsgDraft] = useState<string>("");
@@ -390,7 +380,7 @@ export default function Home() {
   const [confessionAnon, setConfessionAnon] = useState<boolean>(true);
   const [confessionsList, setConfessionsList] = useState<{ id: string; author: string; text: string; dayKey: string }[]>(() => {
     try {
-      const raw = typeof window !== "undefined" ? localStorage.getItem("qemma_study_confessions") : null;
+      const raw = localStorage.getItem("qemma_study_confessions");
       return raw ? JSON.parse(raw) : [];
     } catch (_e) {
       return [];
@@ -398,7 +388,7 @@ export default function Home() {
   });
   const [cumulativeIbadahPoints, setCumulativeIbadahPoints] = useState<number>(() => {
     try {
-      const raw = typeof window !== "undefined" ? localStorage.getItem("qemma_ibadah_cumulative_points") : null;
+      const raw = localStorage.getItem("qemma_ibadah_cumulative_points");
       return raw ? Number(raw) || 0 : 0;
     } catch (_e) {
       return 0;
@@ -406,7 +396,7 @@ export default function Home() {
   });
   const [lastIbadahCountedDay, setLastIbadahCountedDay] = useState<string>(() => {
     try {
-      return (typeof window !== "undefined" && localStorage.getItem("qemma_ibadah_last_counted_day")) || "";
+      return localStorage.getItem("qemma_ibadah_last_counted_day") || "";
     } catch (_e) {
       return "";
     }
@@ -415,9 +405,7 @@ export default function Home() {
   const toggleArchiveDoctorNote = (noteId: string) => {
     setArchivedNoteIds(prev => {
       const next = prev.includes(noteId) ? prev.filter(id => id !== noteId) : [...prev, noteId];
-      try {
-        localStorage.setItem("qemma_doctor_archived_notes", JSON.stringify(next));
-      } catch (_e) {}
+      localStorage.setItem("qemma_doctor_archived_notes", JSON.stringify(next));
       return next;
     });
   };
@@ -442,25 +430,6 @@ export default function Home() {
     } catch (_e) {}
   }
 
-  async function handleCopyInboxNoteForAi(noteId: string, noteTitle: string, noteBody: string) {
-    const fullText = `${noteTitle}\n\n${noteBody}`;
-    try {
-      await navigator.clipboard.writeText(fullText);
-      setCopiedInboxNoteId(noteId);
-      setMessage("تم نسخ رسالة الطالب بالكامل — جاهزة للصق في الـ AI!");
-      window.setTimeout(() => setCopiedInboxNoteId(prev => (prev === noteId ? null : prev)), 2500);
-    } catch (_e) {
-      setMessage("تعذر النسخ التلقائي؛ يرجى تحديد النص ونسخه يدوياً.");
-    }
-  }
-
-  const quotes = [
-    "يا بطل، افتكر إن حلم الطب وأوائل الجمهورية يستاهل كل دقيقة تعب!",
-    "مفيش حاجة اسمها متراكمات مستحيلة، قسمها أجزاء صغيرة وابدأ بأول درس.",
-    "الوقت اللي بتقضيه على مكتبك دلوقتي هو اللي هيرفع راسك وراس أهلك يوم النتيجة!",
-    "القمة استمرار في السعي لحد آخر لحظة."
-  ];
-
   const availableSubjects = [
     "القرآن الكريم",
     "الفيزياء",
@@ -479,7 +448,6 @@ export default function Home() {
   const activityTypes = ["شرح", "حفظ", "مراجعة", "حل", "حفظ ومراجعة", "شرح وحل"];
 
   const [currentStudyDayKey, setCurrentStudyDayKey] = useState<string>(() => getStudyDayKey(getAuthoritativeNow()));
-
   useEffect(() => {
     const updateDay = () => {
       const nextKey = getStudyDayKey(getAuthoritativeNow());
@@ -521,7 +489,6 @@ export default function Home() {
     };
   }, [session?.user?.id, lastIbadahCountedDay]);
 
-  // Auto-save draft for Today Achievement + Tomorrow Plan per study day
   useEffect(() => {
     const uid = session?.user?.id || "guest";
     const draftKey = `qemma_structured_report_draft_${uid}_${currentStudyDayKey}`;
@@ -571,9 +538,7 @@ export default function Home() {
 
   const persistTaskSecondsMap = (nextMap: Record<string, number>) => {
     setTaskSecondsById(nextMap);
-    try {
-      localStorage.setItem("qemma_task_seconds_map", JSON.stringify(nextMap));
-    } catch (_e) {}
+    localStorage.setItem("qemma_task_seconds_map", JSON.stringify(nextMap));
   };
 
   const syncIbadahToSupabase = async (nextIbadah: typeof ibadah, targetDayKey: string) => {
@@ -671,9 +636,7 @@ export default function Home() {
   const toggleIbadahKey = (key: keyof typeof ibadah) => {
     const updated = { ...ibadah, [key]: !ibadah[key] };
     setIbadah(updated);
-    try {
-      localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updated));
-    } catch (_e) {}
+    localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updated));
     void syncIbadahToSupabase(updated, currentStudyDayKey);
   };
 
@@ -682,9 +645,7 @@ export default function Home() {
       fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false, azkarSabah: false, azkarMasaa: false, quran: false
     };
     setIbadah(emptyIbadah);
-    try {
-      localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(emptyIbadah));
-    } catch (_e) {}
+    localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(emptyIbadah));
     await syncIbadahToSupabase(emptyIbadah, currentStudyDayKey);
     setMessage("تم تحديث جدول العبادات لبدء يوم جديد مع الحفاظ على رصيد نقاطك التراكمي!");
   };
@@ -725,9 +686,7 @@ export default function Home() {
     if (!ibadah[key]) {
       const updated = { ...ibadah, [key]: true };
       setIbadah(updated);
-      try {
-        localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updated));
-      } catch (_e) {}
+      localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updated));
       void syncIbadahToSupabase(updated, currentStudyDayKey);
     }
     setAzkarModalType(null);
@@ -774,93 +733,12 @@ export default function Home() {
       if (parsed?.taskId && parsed?.startedAt) {
         setActiveTimerTaskId(parsed.taskId);
         if (parsed.sessionId) setActiveLiveSessionId(parsed.sessionId);
-        const runSec = Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000));
+        const runSec = Math.min(8 * 3600, Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000)));
         const totalSec = (Number(parsed.baseSeconds) || 0) + runSec;
         setTaskSeconds(totalSec);
       }
     } catch (_e) {}
   }, []);
-
-  const [timerActionBusy, setTimerActionBusy] = useState(false);
-  const [tourModalOpen, setTourModalOpen] = useState(false);
-  const [tourStepIdx, setTourStepIdx] = useState(0);
-  const [approvedSessionMinsMap, setApprovedSessionMinsMap] = useState<Record<string, number>>(() => {
-    try {
-      const raw = typeof window !== "undefined" ? localStorage.getItem("qemma_doctor_approved_session_mins") : null;
-      return raw ? JSON.parse(raw) : {};
-    } catch (_e) {
-      return {};
-    }
-  });
-  const [approvingSessionId, setApprovingSessionId] = useState<string | null>(null);
-
-  async function finalizeExistingTimer(targetTaskId: string, fallbackSpentMins: number, sessionIdOverride?: string | null) {
-    if (!supabase || !session) return;
-    const savedTimer = localStorage.getItem("qemma_active_task_timer");
-    let baseSec = taskSecondsById[targetTaskId] ?? (Number(fallbackSpentMins) || 0) * 60;
-    let runSec = 0;
-    let savedSessionId = sessionIdOverride ?? activeLiveSessionId;
-    let sessionStartMs = Date.now();
-
-    if (savedTimer) {
-      try {
-        const parsed = JSON.parse(savedTimer);
-        if (parsed?.taskId === targetTaskId && parsed?.startedAt) {
-          sessionStartMs = Number(parsed.startedAt) || sessionStartMs;
-          if (typeof parsed.baseSeconds === "number") {
-            baseSec = Math.max(0, parsed.baseSeconds);
-          }
-          const rawRunSec = Math.max(0, Math.floor((Date.now() - sessionStartMs) / 1000));
-          runSec = Math.min(rawRunSec, MAX_SINGLE_SESSION_SECONDS);
-        }
-        if (parsed?.sessionId && !savedSessionId) {
-          savedSessionId = parsed.sessionId;
-        }
-      } catch (_e) {}
-    }
-
-    const totalAccumulatedSec = baseSec + runSec;
-    const updatedSecondsMap = {
-      ...taskSecondsById,
-      [targetTaskId]: totalAccumulatedSec
-    };
-    persistTaskSecondsMap(updatedSecondsMap);
-
-    const exactTaskMins = Math.floor(totalAccumulatedSec / 60);
-    const thisSessionMins = Math.max(0, Math.floor(runSec / 60));
-
-    await supabase.from("tasks").update({ time_spent: exactTaskMins }).eq("id", targetTaskId);
-
-    const activeTask = tasks.find(t => t.id === targetTaskId);
-    const nowIso = new Date().toISOString();
-    const sessionPayload = {
-      camp_id: camp?.id,
-      student_id: session.user.id,
-      subject: activeTask?.subject || "مهمة شخصية",
-      focus_minutes: thisSessionMins,
-      status: "paused",
-      ended_at: nowIso,
-      study_day: getStudyDayKey(new Date(sessionStartMs)),
-      last_ping_at: nowIso,
-      session_note: `${activeTask?.title || "إنجاز مهمة"} (مدة الجلسة: ${formatDurationHoursMins(thisSessionMins)})`
-    };
-
-    if (savedSessionId) {
-      await supabase.from("study_sessions").update(sessionPayload).eq("id", savedSessionId);
-    } else if (camp?.id && thisSessionMins > 0) {
-      await supabase.from("study_sessions").insert({
-        ...sessionPayload,
-        started_at: new Date(sessionStartMs).toISOString()
-      });
-    }
-
-    try {
-      localStorage.removeItem("qemma_active_task_timer");
-    } catch (_e) {}
-    setActiveTimerTaskId(null);
-    setActiveLiveSessionId(null);
-    setTaskSeconds(0);
-  }
 
   useEffect(() => {
     if (!activeTimerTaskId) return;
@@ -880,16 +758,8 @@ export default function Home() {
           }
         } catch (_e) {}
       }
-      const rawRunSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-      const cappedRunSec = Math.min(rawRunSec, MAX_SINGLE_SESSION_SECONDS);
-      setTaskSeconds(baseSec + cappedRunSec);
-      if (rawRunSec >= MAX_SINGLE_SESSION_SECONDS && !timerActionBusy) {
-        const currentTaskObj = tasks.find(t => t.id === activeTimerTaskId);
-        void finalizeExistingTimer(activeTimerTaskId, Number(currentTaskObj?.time_spent) || 0, activeLiveSessionId).then(() => {
-          setMessage("تم إغلاق الجلسة تلقائياً بعد 120 دقيقة وحفظ وقتك الفعلي بدقة — يلا خدي نفس وابدأي مهمة جديدة أو ابعتي إثبات الإنجاز للدكتور!");
-          void refresh();
-        });
-      }
+      const runSec = Math.min(8 * 3600, Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+      setTaskSeconds(baseSec + runSec);
     };
 
     syncElapsed();
@@ -903,7 +773,156 @@ export default function Home() {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
-  }, [activeTimerTaskId, taskSecondsById, timerActionBusy, tasks, activeLiveSessionId]);
+  }, [activeTimerTaskId, taskSecondsById]);
+
+  const persistPomoState = (next: {
+    running: boolean;
+    mode: "focus" | "break";
+    seconds: number;
+    endAt: number | null;
+  }) => {
+    localStorage.setItem("qemma_pomo_state", JSON.stringify(next));
+  };
+
+  useEffect(() => {
+    const savedPomo = localStorage.getItem("qemma_pomo_state");
+    if (!savedPomo) return;
+    try {
+      const parsed = JSON.parse(savedPomo) as {
+        running?: boolean;
+        mode?: "focus" | "break";
+        seconds?: number;
+        endAt?: number | null;
+      };
+      const modeVal: "focus" | "break" = parsed.mode === "break" ? "break" : "focus";
+      if (parsed.running && parsed.endAt) {
+        const remainingSec = Math.ceil((parsed.endAt - Date.now()) / 1000);
+        if (remainingSec > 0) {
+          setPomoMode(modeVal);
+          setPomoSeconds(remainingSec);
+          setPomoEndAt(parsed.endAt);
+          setPomoRunning(true);
+          return;
+        }
+        const nextMode: "focus" | "break" = modeVal === "focus" ? "break" : "focus";
+        const nextSecs = nextMode === "focus" ? 60 * 60 : 10 * 60;
+        setPomoMode(nextMode);
+        setPomoSeconds(nextSecs);
+        setPomoEndAt(null);
+        setPomoRunning(false);
+        persistPomoState({ running: false, mode: nextMode, seconds: nextSecs, endAt: null });
+        setMessage(
+          modeVal === "focus"
+            ? "عاش يا بطل! انتهت ساعة التركيز أثناء غيابك، خذ 10 دقائق استراحة."
+            : "انتهت الاستراحة! يلا نكمل ساعة تركيز جديدة."
+        );
+        return;
+      }
+      setPomoMode(modeVal);
+      if (typeof parsed.seconds === "number" && parsed.seconds > 0) {
+        setPomoSeconds(parsed.seconds);
+      }
+      setPomoRunning(false);
+      setPomoEndAt(null);
+    } catch (_e) {}
+  }, []);
+
+  useEffect(() => {
+    if (!pomoRunning) return;
+
+    const targetEnd = pomoEndAt ?? Date.now() + pomoSeconds * 1000;
+    if (!pomoEndAt) {
+      setPomoEndAt(targetEnd);
+      persistPomoState({ running: true, mode: pomoMode, seconds: pomoSeconds, endAt: targetEnd });
+    }
+
+    const syncPomo = () => {
+      const rem = Math.max(0, Math.ceil((targetEnd - Date.now()) / 1000));
+      if (rem > 0) {
+        setPomoSeconds(rem);
+        persistPomoState({ running: true, mode: pomoMode, seconds: rem, endAt: targetEnd });
+        return;
+      }
+
+      if (pomoMode === "focus") {
+        const breakSecs = 10 * 60;
+        const breakEnd = Date.now() + breakSecs * 1000;
+        setPomoMode("break");
+        setPomoSeconds(breakSecs);
+        setPomoEndAt(breakEnd);
+        persistPomoState({ running: true, mode: "break", seconds: breakSecs, endAt: breakEnd });
+        setMessage("عاش يا بطل! خلصت ساعة كاملة من التركيز، خذ 10 دقائق استراحة لتجديد طاقتك والأذكار.");
+      } else {
+        const focusSecs = 60 * 60;
+        const focusEnd = Date.now() + focusSecs * 1000;
+        setPomoMode("focus");
+        setPomoSeconds(focusSecs);
+        setPomoEndAt(focusEnd);
+        persistPomoState({ running: true, mode: "focus", seconds: focusSecs, endAt: focusEnd });
+        setMessage("انتهت الاستراحة! يلا بينا نكمل ساعة جديدة في رحلة القمة.");
+      }
+    };
+
+    syncPomo();
+    const id = window.setInterval(syncPomo, 1000);
+    const onWake = () => syncPomo();
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
+  }, [pomoRunning, pomoEndAt, pomoMode, pomoSeconds]);
+
+  const handleTogglePomo = async () => {
+    if (pomoRunning) {
+      const rem = pomoEndAt ? Math.max(0, Math.ceil((pomoEndAt - Date.now()) / 1000)) : pomoSeconds;
+      setPomoRunning(false);
+      setPomoEndAt(null);
+      setPomoSeconds(rem);
+      persistPomoState({ running: false, mode: pomoMode, seconds: rem, endAt: null });
+    } else {
+      const secs = pomoSeconds > 0 ? pomoSeconds : (pomoMode === "focus" ? 60 * 60 : 10 * 60);
+      const nextEnd = Date.now() + secs * 1000;
+      setPomoSeconds(secs);
+      setPomoEndAt(nextEnd);
+      setPomoRunning(true);
+      persistPomoState({ running: true, mode: pomoMode, seconds: secs, endAt: nextEnd });
+
+      if (supabase && camp?.id && session?.user?.id && pomoMode === "focus" && !activeTimerTaskId) {
+        const nowIso = new Date().toISOString();
+        const { data: insertedPomo } = await supabase
+          .from("study_sessions")
+          .insert({
+            camp_id: camp.id,
+            student_id: session.user.id,
+            subject: "جلسة تركيز (ساعة)",
+            focus_minutes: 0,
+            status: "active",
+            started_at: nowIso,
+            ended_at: nowIso,
+            study_day: getStudyDayKey(nowIso),
+            session_note: "بدأت ساعة التركيز الآن"
+          })
+          .select("id")
+          .maybeSingle();
+        if (insertedPomo?.id) {
+          setActiveLiveSessionId(insertedPomo.id);
+        }
+      }
+    }
+  };
+
+  const handleResetPomo = (targetMode: "focus" | "break") => {
+    const secs = targetMode === "focus" ? 60 * 60 : 10 * 60;
+    setPomoRunning(false);
+    setPomoMode(targetMode);
+    setPomoSeconds(secs);
+    setPomoEndAt(null);
+    persistPomoState({ running: false, mode: targetMode, seconds: secs, endAt: null });
+  };
 
   async function syncServerClock() {
     try {
@@ -1106,7 +1125,6 @@ export default function Home() {
       setLoading(false);
     }
   }
-
   useEffect(() => {
     if (!supabase || !session?.user?.id) return;
     let lastAutoRefresh = 0;
@@ -1148,64 +1166,88 @@ export default function Home() {
   }, [session?.user?.id]);
 
   useEffect(() => {
-    if (!supabase || !session?.user?.id || !activeTimerTaskId) return;
+    if (!supabase || !session?.user?.id) return;
+    const hasActiveTask = Boolean(activeTimerTaskId);
+    const hasActivePomo = Boolean(pomoRunning && pomoMode === "focus" && activeLiveSessionId && !activeTimerTaskId);
+    if (!hasActiveTask && !hasActivePomo) return;
 
     const syncHeartbeatToDb = async () => {
-      if (!supabase || !session?.user?.id || !activeTimerTaskId) return;
-      const savedTimer = localStorage.getItem("qemma_active_task_timer");
-      let totalSec = taskSeconds;
-      let sessId = activeLiveSessionId;
-      if (savedTimer) {
-        try {
-          const parsed = JSON.parse(savedTimer);
-          if (parsed?.taskId === activeTimerTaskId && parsed?.startedAt) {
-            const baseSec = typeof parsed.baseSeconds === "number" ? parsed.baseSeconds : 0;
-            const runSec = Math.min(MAX_SINGLE_SESSION_SECONDS, Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000)));
-            totalSec = baseSec + runSec;
-          }
-          if (parsed?.sessionId && !sessId) {
-            sessId = parsed.sessionId;
-          }
-        } catch (_e) {}
-      }
-      const totalMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(totalSec / 60)));
-      await supabase.from("tasks").update({ time_spent: totalMins }).eq("id", activeTimerTaskId);
+      if (!supabase || !session?.user?.id) return;
+      if (hasActiveTask && activeTimerTaskId) {
+        const savedTimer = localStorage.getItem("qemma_active_task_timer");
+        let totalSec = taskSeconds;
+        let sessId = activeLiveSessionId;
+        if (savedTimer) {
+          try {
+            const parsed = JSON.parse(savedTimer);
+            if (parsed?.taskId === activeTimerTaskId && parsed?.startedAt) {
+              const baseSec = typeof parsed.baseSeconds === "number" ? parsed.baseSeconds : 0;
+              const runSec = Math.min(8 * 3600, Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000)));
+              totalSec = baseSec + runSec;
+            }
+            if (parsed?.sessionId && !sessId) {
+              sessId = parsed.sessionId;
+            }
+          } catch (_e) {}
+        }
+        const totalMins = Math.min(MAX_SINGLE_SESSION_MINS, Math.max(0, Math.floor(totalSec / 60)));
+        await supabase.from("tasks").update({ time_spent: totalMins }).eq("id", activeTimerTaskId);
 
-      const activeTask = tasks.find(t => t.id === activeTimerTaskId);
-      const nowIso = new Date().toISOString();
-      if (sessId) {
+        const activeTask = tasks.find(t => t.id === activeTimerTaskId);
+        const nowIso = new Date().toISOString();
+        if (sessId) {
+          await supabase
+            .from("study_sessions")
+            .update({
+              focus_minutes: totalMins,
+              ended_at: nowIso,
+              status: "active",
+              study_day: getStudyDayKey(nowIso),
+              session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"} (${formatDurationHoursMins(totalMins)})`
+            })
+            .eq("id", sessId);
+        } else if (camp?.id) {
+          const { data: created } = await supabase
+            .from("study_sessions")
+            .insert({
+              camp_id: camp.id,
+              student_id: session.user.id,
+              subject: activeTask?.subject || "مهمة شخصية",
+              focus_minutes: totalMins,
+              status: "active",
+              started_at: nowIso,
+              ended_at: nowIso,
+              study_day: getStudyDayKey(nowIso),
+              session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
+            })
+            .select("id")
+            .maybeSingle();
+          if (created?.id) setActiveLiveSessionId(created.id);
+        }
+      } else if (hasActivePomo && activeLiveSessionId) {
+        const curSess = liveSessions.find(s => s.id === activeLiveSessionId);
+        const startMs = curSess?.started_at ? new Date(curSess.started_at).getTime() : NaN;
+        const elapsedMins = !Number.isNaN(startMs) && Date.now() > startMs
+          ? Math.min(MAX_SINGLE_SESSION_MINS, Math.floor((Date.now() - startMs) / 60000))
+          : 0;
+        const nextMins = Math.max(Number(curSess?.focus_minutes) || 0, elapsedMins);
+        const nowIso = new Date().toISOString();
         await supabase
           .from("study_sessions")
           .update({
-            focus_minutes: totalMins,
+            focus_minutes: nextMins,
             ended_at: nowIso,
             status: "active",
-            last_ping_at: nowIso,
-            session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"} (${formatDurationHoursMins(totalMins)})`
+            study_day: getStudyDayKey(nowIso),
+            session_note: `جلسة تركيز نشطة (${formatDurationHoursMins(nextMins)})`
           })
-          .eq("id", sessId);
-      } else if (camp?.id) {
-        const { data: created } = await supabase
-          .from("study_sessions")
-          .insert({
-            camp_id: camp.id,
-            student_id: session.user.id,
-            subject: activeTask?.subject || "مهمة شخصية",
-            focus_minutes: totalMins,
-            status: "active",
-            started_at: nowIso,
-            ended_at: nowIso,
-            session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
-          })
-          .select("id")
-          .maybeSingle();
-        if (created?.id) setActiveLiveSessionId(created.id);
+          .eq("id", activeLiveSessionId);
       }
     };
 
     const intervalId = window.setInterval(() => {
       void syncHeartbeatToDb();
-    }, 45 * 1000);
+    }, 2 * 60 * 1000);
 
     const onVisibilityOrFocus = () => {
       if (document.visibilityState === "visible") {
@@ -1220,7 +1262,7 @@ export default function Home() {
       window.removeEventListener("focus", onVisibilityOrFocus);
       document.removeEventListener("visibilitychange", onVisibilityOrFocus);
     };
-  }, [activeTimerTaskId, activeLiveSessionId, session?.user?.id, camp?.id, tasks, taskSeconds]);
+  }, [activeTimerTaskId, pomoRunning, pomoMode, activeLiveSessionId, session?.user?.id, camp?.id, tasks, taskSeconds, liveSessions]);
 
   async function authSubmit(e: FormEvent) {
     e.preventDefault();
@@ -1380,14 +1422,12 @@ export default function Home() {
   function requestDeleteMyTask(taskId: string, taskTitle: string) {
     setConfirmState({
       title: "تأكيد حذف المهمة",
-      description: `هل أنتِ متأكدة من حذف المهمة "${taskTitle}"؟`,
+      description: `هل أنت متأكد من حذف المهمة "${taskTitle}"؟`,
       confirmLabel: "حذف المهمة",
       onConfirm: async () => {
         if (!supabase) return;
         if (activeTimerTaskId === taskId) {
-          try {
-            localStorage.removeItem("qemma_active_task_timer");
-          } catch (_e) {}
+          localStorage.removeItem("qemma_active_task_timer");
           setActiveTimerTaskId(null);
           setActiveLiveSessionId(null);
           setTaskSeconds(0);
@@ -1473,7 +1513,6 @@ export default function Home() {
     }
   }
 
-  // Helpers for Today Achievement & Tomorrow Plan rows + Payload
   function addAchievementRow() {
     setTodayAchievementRows(prev => [
       ...prev,
@@ -1515,40 +1554,6 @@ export default function Home() {
     setTomorrowPlanRows(prev => (prev.length > 1 ? prev.filter(row => row.id !== id) : prev));
   }
 
-  function isTaskCompletedRow(t: Row): boolean {
-    const sub = submissions.find(s => s.task_id === t.id);
-    return Boolean(t.completed) || sub?.status === "approved" || sub?.status === "submitted";
-  }
-
-  function getTaskScheduleBucket(t: Row): "today" | "tomorrow" | "completed" | "expired" {
-    if (isTaskCompletedRow(t)) return "completed";
-    const rawBucket = (t.task_bucket || t.schedule_bucket || t.bucket || t.due_bucket || "").toString().toLowerCase();
-    const scheduledDay = (t.due_date || t.scheduled_day || "").toString().slice(0, 10);
-    const createdDay = t.created_at ? getStudyDayKey(t.created_at) : "";
-
-    if (rawBucket === "tomorrow" || rawBucket === "غدا" || rawBucket === "غداً") {
-      if (scheduledDay && scheduledDay === currentStudyDayKey) {
-        return "today";
-      }
-      if (scheduledDay && scheduledDay < currentStudyDayKey) {
-        return "expired";
-      }
-      return "tomorrow";
-    }
-
-    if (scheduledDay) {
-      if (scheduledDay > currentStudyDayKey) return "tomorrow";
-      if (scheduledDay < currentStudyDayKey) return "expired";
-      return "today";
-    }
-
-    if (createdDay && createdDay < currentStudyDayKey) {
-      return "expired";
-    }
-
-    return "today";
-  }
-
   function importCompletedTasksIntoAchievement() {
     const mine = tasks.filter(t => t.student_id === session?.user?.id || !t.student_id);
     const done = mine.filter(t => isTaskCompletedRow(t) && getTaskScheduleBucket(t) !== "expired");
@@ -1564,108 +1569,66 @@ export default function Home() {
       completedCount: t.time_spent ? formatDurationHoursMins(t.time_spent) : "مهمة مكتملة"
     }));
     setTodayAchievementRows(imported);
-    setMessage(`تم استيراد ${imported.length} مهام مكتملة إلى قسم [إنجاز اليوم] — يمكنك إضافة الكتب وعدد الأسئلة بدقة.`);
+    setMessage(`تم استيراد ${imported.length} مهام مكتملة إلى قسم [إنجاز اليوم].`);
   }
 
-  function getSessionApprovedMinutes(sessionRow: Row): number {
-    const sid = sessionRow?.id;
-    const rawMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(sessionRow?.focus_minutes) || 0)));
-    if (sessionRow?.approval_status === "approved") {
-      const dbApproved = Number(sessionRow?.approved_minutes);
-      return Number.isFinite(dbApproved) && dbApproved > 0 ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.floor(dbApproved)) : rawMins;
-    }
-    if (sid && approvedSessionMinsMap[sid] !== undefined) {
-      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Number(approvedSessionMinsMap[sid]) || 0));
-    }
-    const subApproved = submissions.some(
-      (s: any) => s.student_id === sessionRow?.student_id && s.status === "approved"
-    );
-    return subApproved ? rawMins : 0;
-  }
+  // دالة مركزية موحدة لتجميع دقائق الجلسات ضمن أي نطاق أيام (بدءاً من 5:00 فجراً بتوقيت القاهرة) مع منع التكرار والفلترة الكاملة
+  const aggregateSessionsByDayRange = useMemo(() => {
+    const nowMs = Date.now();
+    return (startDayInclusive: string, endDayInclusive: string) => {
+      const map: Record<string, { name: string; totalMins: number }> = {};
+      const seenIds = new Set<string>();
+      const seenFingerprints = new Set<string>();
 
-  async function handleDoctorApproveSession(sessionRow: Row, overrideMins?: number) {
-    if (!sessionRow?.id) return;
-    const rawMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(sessionRow.focus_minutes) || 0)));
-    const finalApprovedMins = typeof overrideMins === "number" && Number.isFinite(overrideMins)
-      ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(overrideMins)))
-      : rawMins;
+      liveSessions.forEach((s: any) => {
+        if (!isValidSessionRow(s, nowMs)) return;
 
-    setApprovingSessionId(sessionRow.id);
-    try {
-      const nextMap = { ...approvedSessionMinsMap, [sessionRow.id]: finalApprovedMins };
-      setApprovedSessionMinsMap(nextMap);
-      try {
-        localStorage.setItem("qemma_doctor_approved_session_mins", JSON.stringify(nextMap));
-      } catch (_e) {}
+        const sessDay = resolveSessionStudyDay(s);
+        if (!sessDay || sessDay < startDayInclusive || sessDay > endDayInclusive) return;
 
-      if (supabase && isDoctor) {
-        await supabase
-          .from("study_sessions")
-          .update({
-            approved_minutes: finalApprovedMins,
-            approval_status: "approved",
-            reviewed_at: new Date().toISOString()
-          })
-          .eq("id", sessionRow.id);
-      }
-      setMessage(`تم اعتماد ${formatDurationHoursMins(finalApprovedMins)} للطالبة ${sessionRow.student?.full_name || "الطالبة"} واحتسابها في الترتيب.`);
-      await refresh();
-    } finally {
-      setApprovingSessionId(null);
-    }
-  }
+        const uid = s.student_id;
+        if (s.id) {
+          const idKey = String(s.id);
+          if (seenIds.has(idKey)) return;
+          seenIds.add(idKey);
+        }
+
+        const isOpen = s.status === "active" && !s.ended_at;
+        const minsVal = getSessionMinutesAccurate(
+          s,
+          nowMs,
+          Boolean(isOpen && uid === session?.user?.id && activeTimerTaskId),
+          taskSeconds
+        );
+
+        const tsBucket = s.started_at ? String(s.started_at).slice(0, 16) : "";
+        const fingerprint = `${uid}|${sessDay}|${minsVal}|${tsBucket}|${(s.session_note || "").trim()}`;
+        if (seenFingerprints.has(fingerprint)) return;
+        seenFingerprints.add(fingerprint);
+
+        const resolveName = () => {
+          if (s.student?.full_name && s.student.full_name !== "طالب") return s.student.full_name;
+          const fromMembers = members.find(m => m.student_id === uid)?.student?.full_name;
+          if (fromMembers) return fromMembers;
+          const fromLb = leaderboard.find((l: any) => l.student_id === uid)?.student_name;
+          if (fromLb && fromLb !== "طالب") return fromLb;
+          if (uid === session?.user?.id) return profile?.full_name || "أنت";
+          return "طالب";
+        };
+
+        if (!map[uid]) {
+          map[uid] = { name: resolveName(), totalMins: 0 };
+        }
+        map[uid].totalMins += minsVal;
+      });
+
+      return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+    };
+  }, [liveSessions, session?.user?.id, activeTimerTaskId, taskSeconds, members, leaderboard, profile?.full_name]);
 
   const todayStats = useMemo(() => {
-    const map: Record<string, { name: string; totalMins: number }> = {};
-    const seenSessionKeys = new Set<string>();
-
-    liveSessions.forEach(s => {
-      const refTime = s.started_at || s.ended_at || s.created_at;
-      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
-      if (!sessDay || sessDay !== currentStudyDayKey) return;
-      const uid = s.student_id;
-      if (!uid) return;
-
-      const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
-      const isOpen = s.status === "active" && !s.ended_at;
-      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 3 * 60 * 60 * 1000) {
-        return;
-      }
-
-      const dedupKey = `${uid}|${sessDay}|${Math.floor(Number(s.focus_minutes) || 0)}|${(s.session_note || "").trim()}`;
-      if (s.id && seenSessionKeys.has(`id:${s.id}`)) return;
-      if (s.id) seenSessionKeys.add(`id:${s.id}`);
-      if (seenSessionKeys.has(dedupKey) && (!s.ended_at || Number(s.focus_minutes) === 0)) {
-        return;
-      }
-      seenSessionKeys.add(dedupKey);
-
-      const resolveName = () => {
-        if (s.student?.full_name && s.student.full_name !== "طالب") return s.student.full_name;
-        const fromMembers = members.find(m => m.student_id === uid)?.student?.full_name;
-        if (fromMembers) return fromMembers;
-        const fromLb = leaderboard.find((l: any) => l.student_id === uid)?.student_name;
-        if (fromLb && fromLb !== "طالب") return fromLb;
-        if (uid === session?.user?.id) return profile?.full_name || "أنت";
-        return "طالب";
-      };
-
-      if (!map[uid]) {
-        map[uid] = { name: resolveName(), totalMins: 0 };
-      }
-
-      const approvedSavedMins = getSessionApprovedMinutes(s);
-      const liveElapsedMins =
-        isOpen && uid === session?.user?.id && activeTimerTaskId
-          ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.floor(taskSeconds / 60))
-          : 0;
-
-      const effectiveMins = Math.max(approvedSavedMins, liveElapsedMins);
-      map[uid].totalMins += effectiveMins;
-    });
-
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, currentStudyDayKey, session, profile, activeTimerTaskId, taskSeconds, members, leaderboard, approvedSessionMinsMap, submissions]);
+    return aggregateSessionsByDayRange(currentStudyDayKey, currentStudyDayKey);
+  }, [aggregateSessionsByDayRange, currentStudyDayKey]);
 
   const currentStudentFocusMinsToday = useMemo(() => {
     const uid = session?.user?.id;
@@ -1759,12 +1722,24 @@ export default function Home() {
       await notifyDoctorAccount(
         "daily_report_submitted",
         `📋 تقرير يوم جديد من ${studentDisplayName}`,
-        `أرسلت ${studentDisplayName} تقرير اليوم وخطة الغد (${currentStudyDayKey}).`
+        `أرسل ${studentDisplayName} تقرير اليوم وخطة الغد (${currentStudyDayKey}).`
       );
-      setMessage("تم إرسال تقرير اليوم وخطة الغد للدكتور بنجاح! سيظهر عند الدكتور مع زر النسخ للـ AI.");
+      setMessage("تم إرسال تقرير اليوم وخطة الغد للدكتور بنجاح!");
       await refresh();
     } finally {
       setSendingDailyPayload(false);
+    }
+  }
+
+  async function handleCopyInboxNoteForAi(noteId: string, noteTitle: string, noteBody: string) {
+    const fullText = `${noteTitle}\n\n${noteBody}`;
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setCopiedInboxNoteId(noteId);
+      setMessage("تم نسخ رسالة الطالب بالكامل — جاهزة للصق في الـ AI!");
+      window.setTimeout(() => setCopiedInboxNoteId(prev => (prev === noteId ? null : prev)), 2500);
+    } catch (_e) {
+      setMessage("تعذر النسخ التلقائي؛ يرجى تحديد النص ونسخه يدوياً.");
     }
   }
 
@@ -1786,7 +1761,7 @@ export default function Home() {
         setMessage("تعذر إرسال الطلب: " + error.message);
         return;
       }
-      const requesterName = profile?.full_name || "طالبة";
+      const requesterName = profile?.full_name || "طالب";
       await notifyDoctorAccount(
         "schedule_request",
         `📅 طلب جدول أسبوعي من ${requesterName}`,
@@ -1817,16 +1792,13 @@ export default function Home() {
 
   function autofillStudentDayData(studentId: string) {
     setDocTargetStudentId(studentId);
-    const studentTasks = tasks.filter(t => t.student_id === studentId);
-    const todaySessions = liveSessions.filter(
-      s => s.student_id === studentId && s.started_at && getStudyDayKey(s.started_at) === currentStudyDayKey
-    );
-    const minsToday = todaySessions.reduce((acc, s) => acc + (Number(s.focus_minutes) || 0), 0);
+    const studentTasks = tasks.filter(t => t.student_id === studentId && getTaskScheduleBucket(t) === "today");
+    const minsToday = todayStats.find(([uid]) => uid === studentId)?.[1]?.totalMins || 0;
     const taskTitles = studentTasks.slice(0, 8).map(t => `${t.title} (${t.subject || "عام"})`).join(" - ");
 
     setDocSubjects(taskTitles || "مهام اليوم الدراسية");
     setDocHours(`${formatDurationHoursMins(minsToday)} مسجلة اليوم`);
-    setDocNotes(studentTasks.length > 0 ? `عدد المهام المسجلة: ${studentTasks.length}` : "متابعة يومية");
+    setDocNotes(studentTasks.length > 0 ? `عدد المهام المسجلة اليوم: ${studentTasks.length}` : "متابعة يومية");
     setDocReportTitle(`تقرير يومي | ${currentStudyDayKey}`);
   }
 
@@ -1836,9 +1808,7 @@ export default function Home() {
     setDocGeneratedText("");
     const targetMember = members.find(m => m.student_id === docTargetStudentId);
     const targetName = targetMember?.student?.full_name || "طالب";
-    const minsToday = liveSessions
-      .filter(s => s.student_id === docTargetStudentId && s.started_at && getStudyDayKey(s.started_at) === currentStudyDayKey)
-      .reduce((acc, s) => acc + (Number(s.focus_minutes) || 0), 0);
+    const minsToday = todayStats.find(([uid]) => uid === docTargetStudentId)?.[1]?.totalMins || 0;
 
     try {
       const res = await fetch("/api/doctor-ai", {
@@ -1899,7 +1869,7 @@ export default function Home() {
       await supabase.from("notifications").insert([{
         user_id: docTargetStudentId,
         notification_type: docAiAction === "weekly_schedule" ? "weekly_schedule" : "daily_report",
-        title: docAiAction === "weekly_schedule" ? "تم اعتماد جدولك الأسبوعي الجديد!" : "وصلتك تقرير يومي جديد من الدكتور!",
+        title: docAiAction === "weekly_schedule" ? "تم اعتماد جدولك الأسبوعي الجديد!" : "وصلك تقرير يومي جديد من الدكتور!",
         body: "راجع قسم تقارير الأداء للاطلاع على: " + titleToSave
       }]);
 
@@ -1920,7 +1890,7 @@ export default function Home() {
   async function sendStudentAchievementReport(e: FormEvent) {
     e.preventDefault();
     if (!supabase || !achStudentId) {
-      setMessage("من فضلك اختاري الطالبة أولاً.");
+      setMessage("من فضلك اختر الطالب أولاً.");
       return;
     }
     setAchSending(true);
@@ -1960,8 +1930,8 @@ export default function Home() {
       await supabase.from("notifications").insert([{
         user_id: achStudentId,
         notification_type: "achievement_report",
-        title: `📋 وصلكِ ${report.title}`,
-        body: `راجعي قسم (تقارير الأداء) للاطلاع على تقرير إنجازك اليوم (${report.pointsVal} نقطة).`
+        title: `📋 وصلك ${report.title}`,
+        body: `راجع قسم (تقارير الأداء) للاطلاع على تقرير إنجازك اليوم (${report.pointsVal} نقطة).`
       }]);
 
       setAchDoctorNote("");
@@ -1986,7 +1956,7 @@ export default function Home() {
       setMessage("تعذر إرسال الرسالة للدكتور: " + error.message);
       return;
     }
-    const senderName = profile?.full_name || "طالبة";
+    const senderName = profile?.full_name || "طالب";
     await notifyDoctorAccount(
       "student_question",
       `💬 استفسار جديد من ${senderName}`,
@@ -2057,7 +2027,7 @@ export default function Home() {
       }]);
 
       if (error) {
-        setMessage("تعذر إضافة النقاط: تأكد من إنشاء جدول bonus_points في Supabase (" + error.message + ")");
+        setMessage("تعذر إضافة النقاط: " + error.message);
         return;
       }
 
@@ -2124,43 +2094,73 @@ export default function Home() {
     }
   }
 
-  async function closePreviousActiveSessions(campId: string, studentId: string, cutoffIso: string) {
-    if (!supabase || !campId || !studentId) return;
-    try {
-      const { data: openRows } = await supabase
-        .from("study_sessions")
-        .select("id, started_at, focus_minutes, session_note")
-        .eq("camp_id", campId)
-        .eq("student_id", studentId)
-        .eq("status", "active");
+  const [timerActionBusy, setTimerActionBusy] = useState(false);
 
-      const rows = Array.isArray(openRows) ? openRows : [];
-      const cutoffMs = new Date(cutoffIso).getTime();
+  async function finalizeExistingTimer(targetTaskId: string, fallbackSpentMins: number, sessionIdOverride?: string | null) {
+    if (!supabase || !session) return;
+    const savedTimer = localStorage.getItem("qemma_active_task_timer");
+    let baseSec = taskSecondsById[targetTaskId] ?? (Number(fallbackSpentMins) || 0) * 60;
+    let runSec = 0;
+    let savedSessionId = sessionIdOverride ?? activeLiveSessionId;
+    let sessionStartMs = Date.now();
 
-      for (const row of rows) {
-        const startMs = row.started_at ? new Date(row.started_at).getTime() : NaN;
-        const elapsedMins =
-          !Number.isNaN(startMs) && !Number.isNaN(cutoffMs) && cutoffMs > startMs
-            ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.floor((cutoffMs - startMs) / 60000))
-            : 0;
-        const prevFocus = Number(row.focus_minutes) || 0;
-        const finalMins = Math.min(MAX_SINGLE_SESSION_MINUTES, prevFocus > 0 ? prevFocus : elapsedMins);
-        const cleanNote = (row.session_note || "جلسة تركيز")
-          .replace(/^جاري المذاكرة الآن:\s*/i, "")
-          .trim();
+    if (savedTimer) {
+      try {
+        const parsed = JSON.parse(savedTimer);
+        if (parsed?.taskId === targetTaskId && parsed?.startedAt) {
+          sessionStartMs = Number(parsed.startedAt) || sessionStartMs;
+          if (typeof parsed.baseSeconds === "number") {
+            baseSec = Math.max(0, parsed.baseSeconds);
+          }
+          const rawRunSec = Math.max(0, Math.floor((Date.now() - sessionStartMs) / 1000));
+          runSec = Math.min(rawRunSec, 8 * 3600);
+        }
+        if (parsed?.sessionId && !savedSessionId) {
+          savedSessionId = parsed.sessionId;
+        }
+      } catch (_e) {}
+    }
 
-        await supabase
-          .from("study_sessions")
-          .update({
-            status: "completed",
-            ended_at: cutoffIso,
-            last_ping_at: cutoffIso,
-            focus_minutes: finalMins,
-            session_note: `${cleanNote} (مغلقة تلقائياً عند بدء جلسة جديدة · ${formatDurationHoursMins(finalMins)})`
-          })
-          .eq("id", row.id);
-      }
-    } catch (_err) {}
+    const totalAccumulatedSec = baseSec + runSec;
+    const updatedSecondsMap = {
+      ...taskSecondsById,
+      [targetTaskId]: totalAccumulatedSec
+    };
+    persistTaskSecondsMap(updatedSecondsMap);
+
+    const exactTaskMins = Math.floor(totalAccumulatedSec / 60);
+    const thisSessionMins = Math.min(MAX_SINGLE_SESSION_MINS, Math.max(0, Math.floor(runSec / 60)));
+
+    await supabase.from("tasks").update({ time_spent: exactTaskMins }).eq("id", targetTaskId);
+
+    const activeTask = tasks.find(t => t.id === targetTaskId);
+    const nowIso = new Date().toISOString();
+    const sessionPayload = {
+      camp_id: camp?.id,
+      student_id: session.user.id,
+      subject: activeTask?.subject || "مهمة شخصية",
+      focus_minutes: thisSessionMins,
+      accumulated_seconds: Math.min(MAX_SINGLE_SESSION_MINS * 60, runSec),
+      status: "paused",
+      ended_at: nowIso,
+      study_day: getStudyDayKey(new Date(sessionStartMs)),
+      last_ping_at: nowIso,
+      session_note: `${activeTask?.title || "إنجاز مهمة"} (مدة الجلسة: ${formatDurationHoursMins(thisSessionMins)})`
+    };
+
+    if (savedSessionId) {
+      await supabase.from("study_sessions").update(sessionPayload).eq("id", savedSessionId);
+    } else if (camp?.id && thisSessionMins > 0) {
+      await supabase.from("study_sessions").insert({
+        ...sessionPayload,
+        started_at: new Date(sessionStartMs).toISOString()
+      });
+    }
+
+    localStorage.removeItem("qemma_active_task_timer");
+    setActiveTimerTaskId(null);
+    setActiveLiveSessionId(null);
+    setTaskSeconds(0);
   }
 
   async function toggleTaskTimer(taskId: string, currentSpent: number) {
@@ -2185,8 +2185,14 @@ export default function Home() {
       let createdSessionId: string | null = null;
 
       if (camp?.id) {
+        await supabase
+          .from("study_sessions")
+          .update({ status: "paused", ended_at: new Date(startedAt).toISOString() })
+          .eq("camp_id", camp.id)
+          .eq("student_id", session.user.id)
+          .eq("status", "active");
+
         const startIso = new Date(startedAt).toISOString();
-        await closePreviousActiveSessions(camp.id, session.user.id, startIso);
         const { data: insertedSession } = await supabase
           .from("study_sessions")
           .insert({
@@ -2194,6 +2200,7 @@ export default function Home() {
             student_id: session.user.id,
             subject: activeTask?.subject || "مهمة شخصية",
             focus_minutes: 0,
+            accumulated_seconds: 0,
             status: "active",
             started_at: startIso,
             study_day: getStudyDayKey(new Date(startedAt)),
@@ -2205,12 +2212,10 @@ export default function Home() {
         createdSessionId = insertedSession?.id || null;
       }
 
-      try {
-        localStorage.setItem(
-          "qemma_active_task_timer",
-          JSON.stringify({ taskId, startedAt, baseSeconds, sessionId: createdSessionId })
-        );
-      } catch (_e) {}
+      localStorage.setItem(
+        "qemma_active_task_timer",
+        JSON.stringify({ taskId, startedAt, baseSeconds, sessionId: createdSessionId })
+      );
       setActiveTimerTaskId(taskId);
       setActiveLiveSessionId(createdSessionId);
       setTaskSeconds(baseSeconds);
@@ -2252,7 +2257,7 @@ export default function Home() {
       return;
     }
     if (!chosen.type.startsWith("image/")) {
-      setMessage("من فضلك اختاري ملف صورة صحيح (JPG أو PNG أو WEBP).");
+      setMessage("من فضلك اختر ملف صورة صحيح (JPG أو PNG أو WEBP).");
       setProofFile(null);
       setProofPreview("");
       return;
@@ -2264,7 +2269,7 @@ export default function Home() {
   async function confirmProofAndSubmitTask() {
     if (!supabase || !session || !proofTask) return;
     if (!proofFile) {
-      setMessage("إثبات الإنجاز إجباري: لازم ترفعي صورة للي ذاكرتيه قبل الإرسال للدكتور.");
+      setMessage("إثبات الإنجاز إجباري: لازم ترفع صورة للي ذاكرته قبل الإرسال للدكتور.");
       return;
     }
 
@@ -2333,31 +2338,10 @@ export default function Home() {
       setMessage("هذه العملية متاحة لمشرف المنصة فقط.");
       return;
     }
-    const targetSub = submissions.find((item: any) => item.id === id);
     const { error } = await supabase
       .from("task_submissions")
       .update({ status, reviewed_by: session.user.id })
       .eq("id", id);
-    if (!error && status === "approved" && targetSub?.student_id && camp?.id) {
-      const matchingSessions = liveSessions.filter(
-        (s: any) =>
-          s.student_id === targetSub.student_id &&
-          (s.study_day || (s.started_at ? getStudyDayKey(s.started_at) : "")) === currentStudyDayKey
-      );
-      const nextApprovedMap = { ...approvedSessionMinsMap };
-      matchingSessions.forEach((ms: any) => {
-        if (ms?.id) {
-          nextApprovedMap[ms.id] = Math.min(
-            MAX_SINGLE_SESSION_MINUTES,
-            Math.max(0, Math.floor(Number(ms.focus_minutes) || 0))
-          );
-        }
-      });
-      setApprovedSessionMinsMap(nextApprovedMap);
-      try {
-        localStorage.setItem("qemma_doctor_approved_session_mins", JSON.stringify(nextApprovedMap));
-      } catch (_e) {}
-    }
     if (error) {
       setMessage("تعذر تحديث حالة الإنجاز: " + error.message);
       return;
@@ -2392,12 +2376,46 @@ export default function Home() {
   const pending = membership?.status === "pending";
   const mySub = (id: string) => submissions.find(s => s.task_id === id);
 
+  function isTaskCompletedRow(t: Row): boolean {
+    const sub = submissions.find(s => s.task_id === t.id);
+    return Boolean(t.completed) || sub?.status === "approved" || sub?.status === "submitted";
+  }
+
+  function getTaskScheduleBucket(t: Row): "today" | "tomorrow" | "completed" | "expired" {
+    if (isTaskCompletedRow(t)) return "completed";
+    const rawBucket = (t.task_bucket || t.schedule_bucket || t.bucket || t.due_bucket || "").toString().toLowerCase();
+    const scheduledDay = (t.due_date || t.scheduled_day || "").toString().slice(0, 10);
+    const createdDay = t.created_at ? getStudyDayKey(t.created_at) : "";
+
+    if (rawBucket === "tomorrow" || rawBucket === "غدا" || rawBucket === "غداً") {
+      if (scheduledDay && scheduledDay === currentStudyDayKey) {
+        return "today";
+      }
+      if (scheduledDay && scheduledDay < currentStudyDayKey) {
+        return "expired";
+      }
+      return "tomorrow";
+    }
+
+    if (scheduledDay) {
+      if (scheduledDay > currentStudyDayKey) return "tomorrow";
+      if (scheduledDay < currentStudyDayKey) return "expired";
+      return "today";
+    }
+
+    if (createdDay && createdDay < currentStudyDayKey) {
+      return "expired";
+    }
+
+    return "today";
+  }
+
   function buildAutomaticStudentAchievementReport(studentId: string, customPoints?: number, customNote?: string) {
     const memberRow = members.find(m => m.student_id === studentId);
     const lbRow = leaderboard.find((l: any) => l.student_id === studentId);
     const studentName = memberRow?.student?.full_name || lbRow?.student_name || "الطالب";
 
-    const stTasks = tasks.filter(t => t.student_id === studentId);
+    const stTasks = tasks.filter(t => t.student_id === studentId && getTaskScheduleBucket(t) !== "expired");
     const stSubs = submissions.filter(s => s.student_id === studentId);
 
     const isTaskDone = (t: Row) => {
@@ -2422,19 +2440,19 @@ export default function Home() {
 
     let completionSummary = "";
     if (totalCount === 0) {
-      completionSummary = `لم يتم تسجيل مهام بعد اليوم، لكن سجلتِ وقت تركيز قدره ${focusText}.`;
+      completionSummary = `لم يتم تسجيل مهام بعد اليوم، لكن سُجل وقت تركيز قدره ${focusText}.`;
     } else if (doneCount === totalCount) {
-      completionSummary = `ما شاء الله! خلصتِ المهام بتاعتك كلها (${doneCount} من أصل ${totalCount}).`;
+      completionSummary = `ما شاء الله! تم إنهاء المهام بالكامل (${doneCount} من أصل ${totalCount}).`;
     } else {
-      completionSummary = `أنجزتِ ${doneCount} ${doneCount === 1 ? "مهمة" : "مهام"} من أصل ${totalCount} ${totalCount === 1 ? "مهمة" : "مهام"}.`;
+      completionSummary = `أُنجزت ${doneCount} ${doneCount === 1 ? "مهمة" : "مهام"} من أصل ${totalCount} ${totalCount === 1 ? "مهمة" : "مهام"}.`;
     }
 
     const autoEncouragement =
       totalCount > 0 && doneCount === totalCount
-        ? `فخور جداً بالتزامك وإنهاء مهامك بالكامل اليوم يا ${studentName}، استمري بنفس الروح العالية نحو القمة!`
+        ? `فخور جداً بالتزامك وإنهاء مهامك بالكامل اليوم يا ${studentName}، استمر بنفس الروح العالية نحو القمة!`
         : doneCount > 0
-        ? `خطوة ممتازة يا ${studentName} على اللي أنجزتيه اليوم، واللي فاضل نكمله بهدوء وثبات من غير ضغط.`
-        : `بداية جديدة يا ${studentName}، كل دقيقة تركيز بتفرق؛ ابدئي بأول مهمة وربنا يفتح عليكِ.`;
+        ? `خطوة ممتازة يا ${studentName} على اللي أنجزته اليوم، واللي فاضل نكمله بهدوء وثبات من غير ضغط.`
+        : `بداية جديدة يا ${studentName}، كل دقيقة تركيز بتفرق؛ ابدأ بأول مهمة وربنا يفتح عليك.`;
 
     const finalMessage = (customNote || "").trim() || autoEncouragement;
 
@@ -2462,7 +2480,7 @@ export default function Home() {
       `⏳ المهام المتأجلة / المتبقية (${pendingTasks.length}):`,
       pendingListText,
       ``,
-      `💬 رسالة لكِ:`,
+      `💬 رسالة لك:`,
       finalMessage
     ].join("\n");
 
@@ -2471,7 +2489,7 @@ export default function Home() {
 
   const currentlyStudying = useMemo(() => {
     const activeMap = new Map<string, { id: string; name: string; totalDayMins: number; currentSessionMins: number }>();
-    const MAX_LIVE_AGE_MS = 2 * 60 * 60 * 1000;
+    const nowMs = Date.now();
 
     const getDayTotalForUid = (uid: string, fallbackMins: number) => {
       const fromTodayStats = todayStats.find(([id]) => id === uid)?.[1]?.totalMins;
@@ -2480,7 +2498,7 @@ export default function Home() {
 
     if (activeTimerTaskId && session?.user?.id) {
       const uid = session.user.id;
-      const curMins = Math.floor(taskSeconds / 60);
+      const curMins = Math.min(MAX_SINGLE_SESSION_MINS, Math.floor(taskSeconds / 60));
       activeMap.set(uid, {
         id: uid,
         name: profile?.full_name || "أنت",
@@ -2492,6 +2510,10 @@ export default function Home() {
     liveSessions.forEach(s => {
       const uid = s.student_id;
       if (!uid || activeMap.has(uid)) return;
+      if (!isValidSessionRow(s, nowMs)) return;
+
+      const sessDay = resolveSessionStudyDay(s);
+      if (sessDay && sessDay !== currentStudyDayKey) return;
 
       const hasExplicitEnded = Boolean(s.ended_at) || s.status === "completed" || s.status === "paused";
       if (hasExplicitEnded || s.status !== "active") return;
@@ -2499,12 +2521,12 @@ export default function Home() {
       const startedAtMs = s.started_at ? new Date(s.started_at).getTime() : 0;
       if (!startedAtMs || Number.isNaN(startedAtMs)) return;
 
-      const ageMs = Date.now() - startedAtMs;
-      if (ageMs < 0 || ageMs > MAX_LIVE_AGE_MS) return;
+      const ageMs = nowMs - startedAtMs;
+      if (ageMs < 0 || ageMs > MAX_LIVE_STUDYING_AGE_MS) return;
 
       const baseMins = Number(s.focus_minutes) || 0;
       const runMins = Math.floor(ageMs / 60000);
-      const curMins = Math.max(baseMins, runMins);
+      const curMins = Math.min(MAX_SINGLE_SESSION_MINS, Math.max(baseMins, runMins));
 
       activeMap.set(uid, {
         id: uid,
@@ -2515,10 +2537,17 @@ export default function Home() {
     });
 
     return Array.from(activeMap.values());
-  }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds, todayStats]);
+  }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds, todayStats, currentStudyDayKey]);
 
   const smartAnalytics = useMemo(() => {
-    return members.map(m => {
+    const seenStudentIds = new Set<string>();
+    const uniqueMembers = members.filter(m => {
+      if (!m?.student_id || seenStudentIds.has(m.student_id)) return false;
+      seenStudentIds.add(m.student_id);
+      return true;
+    });
+
+    return uniqueMembers.map(m => {
       const membershipId = m.id;
       const membershipStatus = m.status;
       const studentId = m.student_id;
@@ -2528,7 +2557,7 @@ export default function Home() {
       const lbPts = Number(lbRow?.total_points) || 0;
       const bonusPts = bonusPointsByStudent[studentId] || 0;
       const studentPoints = lbPts > 0 ? lbPts : bonusPts;
-      const activeSession = liveSessions.find(s => s.student_id === studentId);
+      const activeSession = liveSessions.find(s => s.student_id === studentId && resolveSessionStudyDay(s) === currentStudyDayKey);
 
       let statusBadge = "ممتاز ومنتظم";
       if (approvedCount < 2) statusBadge = "يحتاج للمتابعة والتشجيع";
@@ -2536,10 +2565,10 @@ export default function Home() {
 
       return { membershipId, membershipStatus, studentId, studentName, approvedCount, studentPoints, activeSession, statusBadge };
     }).sort((a, b) => b.studentPoints - a.studentPoints);
-  }, [members, submissions, leaderboard, liveSessions, bonusPointsByStudent]);
+  }, [members, submissions, leaderboard, liveSessions, bonusPointsByStudent, currentStudyDayKey]);
 
   const subjectProgress = useMemo(() => {
-    const myTasks = tasks.filter(t => t.student_id === session?.user?.id || !t.student_id);
+    const myTasks = tasks.filter(t => (t.student_id === session?.user?.id || !t.student_id) && getTaskScheduleBucket(t) !== "expired");
     const map: Record<string, { total: number; completed: number; totalMins: number }> = {};
 
     availableSubjects.forEach(sub => {
@@ -2550,7 +2579,7 @@ export default function Home() {
       const sub = t.subject || "القرآن الكريم";
       if (!map[sub]) map[sub] = { total: 0, completed: 0, totalMins: 0 };
       map[sub].total += 1;
-      map[sub].totalMins += (Number(t.time_spent) || 0);
+      map[sub].totalMins += Math.min(MAX_SINGLE_SESSION_MINS, Math.max(0, Number(t.time_spent) || 0));
       const subObj = submissions.find(s => s.task_id === t.id);
       if (subObj && subObj.status === "approved") {
         map[sub].completed += 1;
@@ -2562,7 +2591,7 @@ export default function Home() {
       const percent = data.total > 0 ? Math.round((data.completed / data.total) * 100) : 0;
       return { subject: sub, ...data, percent };
     });
-  }, [tasks, submissions, session]);
+  }, [tasks, submissions, session, currentStudyDayKey]);
 
   useEffect(() => {
     const saved = localStorage.getItem("qemma_pinned_day_honoree");
@@ -2578,90 +2607,28 @@ export default function Home() {
   }, [currentStudyDayKey]);
 
   const dailyHonorStats = useMemo(() => {
-    const map: Record<string, { name: string; totalMins: number }> = {};
-    todayStats.forEach(([uid, info]) => {
-      map[uid] = { name: info.name, totalMins: info.totalMins };
-    });
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+    return todayStats;
   }, [todayStats]);
 
   const weeklyHonorStats = useMemo(() => {
-    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    const map: Record<string, { name: string; totalMins: number }> = {};
-    liveSessions.forEach(s => {
-      const refTime = s.started_at || s.ended_at || s.created_at;
-      if (!refTime) return;
-      const tMs = new Date(refTime).getTime();
-      if (!Number.isNaN(tMs) && tMs >= sevenDaysAgoMs) {
-        const uid = s.student_id;
-        if (!uid) return;
-        const displayName =
-          (s.student?.full_name && s.student.full_name !== "طالب" ? s.student.full_name : null) ||
-          members.find(m => m.student_id === uid)?.student?.full_name ||
-          "طالب";
-        if (!map[uid]) {
-          map[uid] = { name: displayName, totalMins: 0 };
-        }
-        const rawFocus = Number(s.focus_minutes) || 0;
-        const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
-        const liveMins =
-          s.status === "active" && !Number.isNaN(startedMs) && Date.now() > startedMs
-            ? Math.min(720, Math.floor((Date.now() - startedMs) / 60000))
-            : 0;
-        map[uid].totalMins += Math.max(rawFocus, liveMins);
-      }
-    });
-    todayStats.forEach(([uid, info]) => {
-      if (!map[uid]) {
-        map[uid] = { name: info.name, totalMins: info.totalMins };
-      } else {
-        map[uid].totalMins = Math.max(map[uid].totalMins, info.totalMins);
-      }
-    });
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, todayStats, members]);
+    const startParts = currentStudyDayKey.split("-").map(Number);
+    const startWeekDate = new Date(Date.UTC(startParts[0], (startParts[1] || 1) - 1, (startParts[2] || 1) - 6));
+    const weekStartKey = `${startWeekDate.getUTCFullYear()}-${String(startWeekDate.getUTCMonth() + 1).padStart(2, "0")}-${String(startWeekDate.getUTCDate()).padStart(2, "0")}`;
+    return aggregateSessionsByDayRange(weekStartKey, currentStudyDayKey);
+  }, [aggregateSessionsByDayRange, currentStudyDayKey]);
 
   const monthlyHonorStats = useMemo(() => {
-    const currentCairoMonth = getCairoDateParts(getAuthoritativeNow()).dateStr.slice(0, 7);
-    const map: Record<string, { name: string; totalMins: number }> = {};
-    liveSessions.forEach(s => {
-      const refTime = s.started_at || s.ended_at || s.created_at;
-      if (!refTime) return;
-      const mKey = getCairoDateParts(refTime).dateStr.slice(0, 7);
-      if (mKey === currentCairoMonth) {
-        const uid = s.student_id;
-        if (!uid) return;
-        const displayName =
-          (s.student?.full_name && s.student.full_name !== "طالب" ? s.student.full_name : null) ||
-          members.find(m => m.student_id === uid)?.student?.full_name ||
-          "طالب";
-        if (!map[uid]) {
-          map[uid] = { name: displayName, totalMins: 0 };
-        }
-        const rawFocus = Number(s.focus_minutes) || 0;
-        const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
-        const liveMins =
-          s.status === "active" && !Number.isNaN(startedMs) && Date.now() > startedMs
-            ? Math.min(720, Math.floor((Date.now() - startedMs) / 60000))
-            : 0;
-        map[uid].totalMins += Math.max(rawFocus, liveMins);
-      }
-    });
-    todayStats.forEach(([uid, info]) => {
-      if (!map[uid]) {
-        map[uid] = { name: info.name, totalMins: info.totalMins };
-      } else {
-        map[uid].totalMins = Math.max(map[uid].totalMins, info.totalMins);
-      }
-    });
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, todayStats, members]);
+    const monthStartKey = `${currentStudyDayKey.slice(0, 7)}-01`;
+    return aggregateSessionsByDayRange(monthStartKey, currentStudyDayKey);
+  }, [aggregateSessionsByDayRange, currentStudyDayKey]);
 
+  // حساب تحدي الـ 100 ساعة بدءاً من challenge100StartKey (الساعة 5:00 فجراً) وبنفس فلترة ومنع التكرار
   const challenge100Stats = useMemo(() => {
-    const TARGET_MINUTES = 100 * 60;
+    const TARGET_MINUTES = 100 * 60; // 6000 دقيقة = 100 ساعة
     const TOTAL_DAYS = 12;
 
-    const startParts = challenge100StartKey.split("-").map(Number);
+    const effectiveStartKey = challenge100StartKey > currentStudyDayKey ? currentStudyDayKey : challenge100StartKey;
+    const startParts = effectiveStartKey.split("-").map(Number);
     const curParts = currentStudyDayKey.split("-").map(Number);
     let elapsedDays = 1;
     if (startParts.length === 3 && curParts.length === 3) {
@@ -2670,63 +2637,18 @@ export default function Home() {
       elapsedDays = Math.min(TOTAL_DAYS, Math.max(1, Math.floor((dCur - dStart) / 86400000) + 1));
     }
 
+    const challengeRows = aggregateSessionsByDayRange(effectiveStartKey, currentStudyDayKey);
     const minutesByStudent: Record<string, { name: string; totalMins: number }> = {};
-    const ensureEntry = (uid: string, fallbackName?: string) => {
-      if (!uid) return null;
-      const resolvedName =
-        fallbackName ||
-        members.find(m => m.student_id === uid)?.student?.full_name ||
-        leaderboard.find((l: any) => l.student_id === uid)?.student_name ||
-        (uid === session?.user?.id ? profile?.full_name : null) ||
-        "طالب";
-      if (!minutesByStudent[uid]) {
-        minutesByStudent[uid] = { name: resolvedName, totalMins: 0 };
-      } else if (fallbackName && minutesByStudent[uid].name === "طالب") {
-        minutesByStudent[uid].name = fallbackName;
-      }
-      return minutesByStudent[uid];
-    };
 
-    const seenChallengeSessionIds = new Set<string>();
-    const MAX_CHALLENGE_SESSION_MINS = 8 * 60;
-
-    liveSessions.forEach(s => {
-      const refTime = s.started_at || s.ended_at || s.created_at;
-      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
-      if (!sessDay || sessDay < challenge100StartKey) return;
-
-      const uid = s.student_id;
-      if (!uid) return;
-      if (s.id && seenChallengeSessionIds.has(s.id)) return;
-      if (s.id) seenChallengeSessionIds.add(s.id);
-
-      const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
-      const isOpen = s.status === "active" && !s.ended_at;
-      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 3 * 60 * 60 * 1000) {
-        return;
-      }
-
-      const rawFocus = Number(s.focus_minutes) || 0;
-      const safeMins = rawFocus > 0 ? Math.min(MAX_CHALLENGE_SESSION_MINS, Math.floor(rawFocus)) : 0;
-      const entry = ensureEntry(uid, s.student?.full_name);
-      if (entry) {
-        entry.totalMins += safeMins;
-      }
+    challengeRows.forEach(([uid, info]) => {
+      minutesByStudent[uid] = { name: info.name, totalMins: info.totalMins };
     });
 
-    todayStats.forEach(([uid, info]) => {
-      const entry = ensureEntry(uid, info.name);
-      if (entry) {
-        entry.totalMins = Math.max(entry.totalMins, info.totalMins);
-      }
-    });
-
-    const myTaskMins = tasks
-      .filter(t => t.student_id === session?.user?.id)
-      .reduce((acc, t) => acc + (Number(t.time_spent) || 0), 0);
-    if (session?.user?.id && myTaskMins > 0) {
-      const meEntry = ensureEntry(session.user.id, profile?.full_name || "أنت");
-      if (meEntry) meEntry.totalMins = Math.max(meEntry.totalMins, myTaskMins);
+    if (session?.user?.id && !minutesByStudent[session.user.id]) {
+      minutesByStudent[session.user.id] = {
+        name: profile?.full_name || "أنت",
+        totalMins: 0
+      };
     }
 
     const ranked = Object.entries(minutesByStudent)
@@ -2754,6 +2676,7 @@ export default function Home() {
     const onTrack = myMins >= expectedMinsByToday;
 
     return {
+      startDayKey: effectiveStartKey,
       targetHours: 100,
       targetMinutes: TARGET_MINUTES,
       totalDays: TOTAL_DAYS,
@@ -2770,7 +2693,7 @@ export default function Home() {
       onTrack,
       expectedHoursByToday: (expectedMinsByToday / 60).toFixed(1)
     };
-  }, [challenge100StartKey, currentStudyDayKey, members, leaderboard, session?.user?.id, profile?.full_name, liveSessions, todayStats, tasks, firstBreakerStudentId]);
+  }, [challenge100StartKey, currentStudyDayKey, aggregateSessionsByDayRange, session?.user?.id, profile?.full_name, firstBreakerStudentId]);
 
   const unlockedBadges = useMemo(() => {
     const badges: { id: string; title: string; subtitle: string; icon: string; earned: boolean }[] = [
@@ -2856,7 +2779,7 @@ export default function Home() {
       localStorage.setItem("qemma_100h_start_day", startNow);
       localStorage.removeItem("qemma_100h_first_breaker");
     } catch (_e) {}
-    setMessage("تم بدء دورة جديدة لتحدي الـ 100 ساعة خلال 12 يوماً اعتباراً من اليوم.");
+    setMessage("تم بدء دورة جديدة لتحدي الـ 100 ساعة خلال 12 يوماً اعتباراً من 5:00 فجر اليوم.");
   };
 
   const handleAddConfession = (e: FormEvent) => {
@@ -2899,12 +2822,10 @@ export default function Home() {
     setHonoringStudentId(studentId);
     try {
       setPinnedDayHonoreeId(studentId);
-      try {
-        localStorage.setItem(
-          "qemma_pinned_day_honoree",
-          JSON.stringify({ dayKey: currentStudyDayKey, studentId })
-        );
-      } catch (_e) {}
+      localStorage.setItem(
+        "qemma_pinned_day_honoree",
+        JSON.stringify({ dayKey: currentStudyDayKey, studentId })
+      );
       const studentName =
         members.find(m => m.student_id === studentId)?.student?.full_name ||
         dailyHonorStats.find(([uid]) => uid === studentId)?.[1]?.name ||
@@ -2981,9 +2902,7 @@ export default function Home() {
   const saveQuranTracker = (nextState: typeof quranTracker) => {
     setQuranTracker(nextState);
     const uid = session?.user?.id || "guest";
-    try {
-      localStorage.setItem(`qemma_quran_wird_${uid}`, JSON.stringify(nextState));
-    } catch (_e) {}
+    localStorage.setItem(`qemma_quran_wird_${uid}`, JSON.stringify(nextState));
   };
 
   const todayWirdLabel = useMemo(() => {
@@ -3022,9 +2941,7 @@ export default function Home() {
     if (!ibadah.quran) {
       const updatedIbadah = { ...ibadah, quran: true };
       setIbadah(updatedIbadah);
-      try {
-        localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updatedIbadah));
-      } catch (_e) {}
+      localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(updatedIbadah));
       void syncIbadahToSupabase(updatedIbadah, currentStudyDayKey);
     }
     setMessage(`ما شاء الله! تم تسجيل ورد اليوم، والورد القادم تلقائياً هو: ${nextLabel}`);
@@ -3040,7 +2957,6 @@ export default function Home() {
       setConfirmState(null);
     }
   }
-
   return (
     <main className="appShell">
       {!supabase ? (
@@ -3050,8 +2966,8 @@ export default function Home() {
           <div className="eyebrow">منصة تيم متابعة دكتور عمر جمال</div>
           <h1>كل يوم فرصة<br /><em>لإنجاز جديد.</em></h1>
           <div className="switch">
-            <button type="button" className={mode === "login" ? "chosen" : ""} onClick={() => setMode("login")}>دخول</button>
-            <button type="button" className={mode === "signup" ? "chosen" : ""} onClick={() => setMode("signup")}>حساب جديد</button>
+            <button className={mode === "login" ? "chosen" : ""} onClick={() => setMode("login")}>دخول</button>
+            <button className={mode === "signup" ? "chosen" : ""} onClick={() => setMode("signup")}>حساب جديد</button>
           </div>
           <form onSubmit={authSubmit} className="form">
             {mode === "signup" && <label>الاسم<input value={name} onChange={e => setName(e.target.value)} required /></label>}
@@ -3064,7 +2980,7 @@ export default function Home() {
       ) : loading ? (
         <section className="card"><p>جارٍ التحميل...</p></section>
       ) : !profile ? (
-        <section className="card"><h2>الحساب غير مكتمل</h2><button type="button" onClick={logout}>خروج</button></section>
+        <section className="card"><h2>الحساب غير مكتمل</h2><button onClick={logout}>خروج</button></section>
       ) : (
         <>
           <aside className="sidebar">
@@ -3114,10 +3030,10 @@ export default function Home() {
                 ["competitions", "المنافسات وأبطال الأسبوع"],
                 ["notifications", "الإشعارات"],
                 ["profile", "ملفي الشخصي"]
-              ]).map(([id, label]) => <button key={id} type="button" className={tab === id ? "navActive" : ""} onClick={() => setTab(id)}>{label}</button>)}
+              ]).map(([id, label]) => <button key={id} className={tab === id ? "navActive" : ""} onClick={() => setTab(id)}>{label}</button>)}
             </nav>
             <div style={{ display: "flex", flexDirection: "column", gap: "5px", marginTop: "auto" }}>
-              <button type="button" className="logout" onClick={logout}>تسجيل الخروج</button>
+              <button className="logout" onClick={logout}>تسجيل الخروج</button>
             </div>
           </aside>
 
@@ -3149,504 +3065,228 @@ export default function Home() {
                 }}
               >
                 <span>{currentAzkarBanner.text}</span>
-                <span style={{ background: "rgba(255,255,255,0.2)", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem" }}>
-                  {currentAzkarBanner.done ? "✅ تم التسجيل اليوم" : "اضغط للقراءة والتسجيل"}
+                <span style={{ background: "rgba(255,255,255,0.2)", padding: "4px 12px", borderRadius: "20px", fontSize: "0.85rem" }}>
+                  {currentAzkarBanner.done ? "تم التسجيل ✅ (قراءة)" : "اقرأ وسجّل الآن"}
                 </span>
               </div>
             )}
 
-            <header className="pageHead" style={{ borderBottom: "2px solid #e2e8f0", paddingBottom: "15px", marginBottom: "20px" }}>
-              <div>
-                <div className="eyebrow" style={{ color: "#2563eb", fontWeight: "bold" }}>منصة تيم متابعة دكتور عمر جمال</div>
-                <h1>{isDoctor ? "لوحة متابعة وإدارة المنصة الاحترافية" : "مساحتك للدراسة والتشجيع اليومي"}</h1>
-                <p className="muted">{camp?.name || "المنصة"} · {today()}</p>
-              </div>
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                <button
-                  type="button"
-                  className="primary small"
-                  style={{ background: "#0284c7", color: "#ffffff", fontWeight: "bold" }}
-                  onClick={() => { setTourStepIdx(0); setTourModalOpen(true); }}
-                >
-                  تعالى أعرفك على المنصة
-                </button>
-                <button type="button" className="soft" onClick={refresh}>تحديث</button>
-              </div>
-            </header>
-
-            <div style={{ background: "linear-gradient(135deg, #0f172a, #1e293b)", border: "1px solid #334155", borderRight: "4px solid #38bdf8", padding: "18px 22px", borderRadius: "14px", marginBottom: "20px", display: "flex", alignItems: "center", gap: "15px" }}>
-              <div>
-                <h3 style={{ color: "#38bdf8", margin: "0 0 4px 0", fontSize: "1.15rem" }}>أهلاً بك يا {profile.full_name} في منصة تيم متابعة دكتور عمر جمال!</h3>
-                <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.9rem" }}>خطوة بخطوة نحو القمة وطب 2027.. تابع إنجازاتك اليومية، نظم مهامك بلا حدود، وكن دائماً في صدارة أوائل الجمهورية.</p>
-              </div>
-            </div>
-
             {message && <Notice onDismiss={() => setMessage("")}>{message}</Notice>}
 
-            {!camp ? (
-              <section className="card"><h2>لم يتم إنشاء المنصة بعد</h2></section>
-            ) : !isDoctor && !activeMember ? (
-              <section className="card pendingCard">
-                <div className="bigIcon">⌛</div>
-                <h2>{pending ? "طلبك قيد المراجعة من الإدارة" : "أهلاً بك في منصة متابعة الدكتور عمر جمال"}</h2>
-                {!pending && <button type="button" className="primary" onClick={applyToCamp}>إرسال طلب الانضمام للمنصة</button>}
+            {!activeMember ? (
+              <section className="card">
+                <h2>حالة العضوية</h2>
+                {pending ? <p>طلبك قيد المراجعة.</p> : (
+                  <>
+                    <p>يمكنك إرسال طلب للانضمام إلى منصة التتبع.</p>
+                    <button className="primary" onClick={applyToCamp} disabled={busy}>إرسال طلب الانضمام</button>
+                  </>
+                )}
               </section>
             ) : (
               <>
                 {tab === "home" && (
                   <>
-                    <SectionGuideCard tabKey="home" onOpenTour={() => { setTourStepIdx(0); setTourModalOpen(true); }} />
-                    {!isDoctor && (() => {
-                      const cairoNow = getCairoDateParts(getAuthoritativeNow());
-                      const hr = cairoNow.hour;
-                      const myTasksToday = tasks.filter(
-                        t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) === "today"
-                      );
-                      const hasAnyTimeToday = myTasksToday.some(t => (Number(t.time_spent) || 0) > 0 || (taskSecondsById[t.id] || 0) > 0);
-                      const hasApprovedOrSubmitted = submissions.some((s: any) => s.student_id === session.user.id);
-
-                      let prayerPrompt: { key: keyof typeof ibadah; label: string } | null = null;
-                      if (hr >= 5 && hr < 11 && !ibadah.fajr) prayerPrompt = { key: "fajr", label: "صلاة الفجر" };
-                      else if (hr >= 12 && hr < 15 && !ibadah.dhuhr) prayerPrompt = { key: "dhuhr", label: "صلاة الظهر" };
-                      else if (hr >= 15 && hr < 17 && !ibadah.asr) prayerPrompt = { key: "asr", label: "صلاة العصر" };
-                      else if (hr >= 17 && hr < 19 && !ibadah.maghrib) prayerPrompt = { key: "maghrib", label: "صلاة المغرب" };
-                      else if (hr >= 19 && hr <= 23 && !ibadah.isha) prayerPrompt = { key: "isha", label: "صلاة العشاء" };
-
-                      let stepText = "يلا يا بطل سجل مهمتك الأول في جدول المهام، شغل المؤقت بتاعها، واتكل على الله وشد حيلك!";
-                      let stepActionLabel = "افتح جدول المهام";
-                      let stepTargetTab = "tasks";
-                      if (myTasksToday.length > 0 && !hasAnyTimeToday) {
-                        stepText = "مهمتك جاهزة يا بطل! ادخل المهمة وشغل المؤقت بتاعها عشان وقتك يتحسب صح، ومتنساش تبعت إثبات الإنجاز للدكتور بعد ما تخلص.";
-                        stepActionLabel = "شغل مؤقت المهمة";
-                        stepTargetTab = "tasks";
-                      } else if (hasAnyTimeToday && !hasApprovedOrSubmitted) {
-                        stepText = "عاش جداً على شغلك! ما تنساش تبعت إثبات الإنجاز للدكتور عشان يراجع ويعتمد ساعاتك وتظهر في الترتيب.";
-                        stepActionLabel = "إرسال إثبات الإنجاز";
-                        stepTargetTab = "submission";
-                      }
-
-                      return (
-                        <div className="card" style={{ background: "#fffbeb", border: "2px solid #f59e0b", borderRadius: "16px", padding: "18px", color: "#1e293b", marginBottom: "16px" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                            <b style={{ color: "#92400e", fontSize: "1rem" }}>خطوتك الجاية وتذكير يومك</b>
-                            <button type="button" className="soft small" onClick={() => { setTourStepIdx(0); setTourModalOpen(true); }}>
-                              تعالى أعرفك على المنصة
-                            </button>
-                          </div>
-                          <p style={{ margin: "0 0 12px", fontSize: "0.95rem", fontWeight: "600", color: "#0f172a", lineHeight: "1.7" }}>
-                            {stepText}
-                          </p>
-                          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
-                            <button type="button" className="primary small" onClick={() => setTab(stepTargetTab)}>
-                              {stepActionLabel}
-                            </button>
-                            <button type="button" className="soft small" onClick={() => setTab("ibadah")}>
-                              جدول العبادات
-                            </button>
-                          </div>
-
-                          {prayerPrompt && (
-                            <div style={{ marginTop: "12px", paddingTop: "12px", borderTop: "1px dashed #d97706", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-                              <span style={{ fontSize: "0.9rem", fontWeight: "bold", color: "#78350f" }}>
-                                جه ميعاد {prayerPrompt.label} — صليتها ولا لسه؟
-                              </span>
-                              <div style={{ display: "flex", gap: "8px" }}>
-                                <button
-                                  type="button"
-                                  className="primary small"
-                                  style={{ background: "#10b981", color: "#fff" }}
-                                  onClick={() => {
-                                    toggleIbadahKey(prayerPrompt!.key);
-                                    setMessage(`تقبّل الله! تم تسجيل ${prayerPrompt!.label} (+10 نقاط).`);
-                                  }}
-                                >
-                                  أه صليت
-                                </button>
-                                <button
-                                  type="button"
-                                  className="soft small"
-                                  onClick={() => setTab("ibadah")}
-                                >
-                                  هصلي وأسجلها
-                                </button>
-                              </div>
-                            </div>
-                          )}
+                    {pinnedHonoreeName && (
+                      <div style={{ background: "linear-gradient(135deg, #fef3c7, #fde68a)", border: "2px solid #f59e0b", borderRadius: "14px", padding: "14px 18px", marginBottom: "16px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", color: "#78350f" }}>
+                        <div style={{ fontWeight: "bold", fontSize: "1.02rem" }}>
+                          🏅 وسام تكريم اليوم: <b>{pinnedHonoreeName}</b> — ألف مبروك التميز والالتزام اليوم ({currentStudyDayKey})!
                         </div>
-                      );
-                    })()}
-
-                    <div className="stats">
-                      <Stat label="مهامي المتاحة (بلا حدود)" value={tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) !== "expired").length} />
-                      <Stat label="الإنجازات المعتمدة" value={submissions.filter(s => s.status === "approved").length} />
-                      <Stat label="مجموع النقاط" value={totalPoints} />
-                      <Stat label="أيام المعسكر" value="∞" />
-                    </div>
-
-                    {!isDoctor && (
-                      <div className="card" style={{ background: "linear-gradient(135deg, #0f172a, #1e293b)", border: "1px solid #38bdf8", borderRadius: "16px", padding: "18px", color: "#f8fafc", marginTop: "16px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" }}>
-                          <div>
-                            <span style={{ background: "rgba(56, 189, 248, 0.16)", color: "#38bdf8", padding: "3px 10px", borderRadius: "20px", fontSize: "0.78rem", fontWeight: "bold" }}>
-                              🎯 المهمة اليومية ({currentStudyDayKey})
-                            </span>
-                            <h3 style={{ margin: "6px 0 2px", color: "#ffffff", fontSize: "1.05rem" }}>{dailyMissionInfo}</h3>
-                          </div>
-                          <button
-                            type="button"
-                            className={dailyMissionDone ? "soft small" : "primary small"}
-                            onClick={() => {
-                              const nextVal = !dailyMissionDone;
-                              setDailyMissionDone(nextVal);
-                              setMessage(nextVal ? "كفو! تم إنجاز المهمة اليومية بنجاح." : "تم إلغاء تحديد المهمة اليومية.");
-                            }}
-                          >
-                            {dailyMissionDone ? "✅ تم إنجاز المهمة اليومية" : "تأكيد إنجاز المهمة اليومية"}
-                          </button>
-                        </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", paddingTop: "10px", borderTop: "1px solid #334155", fontSize: "0.84rem", color: "#cbd5e1" }}>
-                          <span>اللقب المفعّل: <b style={{ color: "#fbbf24" }}>{selectedBadgeTitle}</b></span>
-                          <span>تحدي الـ 100 ساعة: <b style={{ color: "#34d399" }}>{challenge100Stats.myHours} / 100 ساعة ({challenge100Stats.myPct}%)</b> · اليوم {challenge100Stats.elapsedDays} من {challenge100Stats.totalDays}</span>
-                          <button type="button" className="soft small" onClick={() => setTab("challenge_100")}>فتح التحدي</button>
-                        </div>
+                        <span style={{ background: "#f59e0b", color: "#ffffff", padding: "4px 12px", borderRadius: "999px", fontSize: "0.82rem", fontWeight: "bold" }}>
+                          بطل اليوم
+                        </span>
                       </div>
                     )}
 
-                    <div className="card" style={{ background: "linear-gradient(135deg, #172554, #0f172a)", border: "1px solid #60a5fa", borderRadius: "16px", padding: "18px", color: "#f8fafc", marginTop: "16px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                        <span style={{ background: "rgba(96, 165, 250, 0.18)", color: "#93c5fd", padding: "3px 10px", borderRadius: "20px", fontSize: "0.78rem", fontWeight: "bold" }}>
-                          📢 رسالة اليوم من الدكتور ({currentStudyDayKey})
-                        </span>
+                    <div className="hero">
+                      <div>
+                        <div className="eyebrow">المساحة الدراسية · من 5:00 فجراً ({currentStudyDayKey})</div>
+                        <h1>أهلاً بك، {profile.full_name}</h1>
+                        <p>{isDoctor ? "لوحة تحكم وإدارة المتابعة" : "تابع مهامك وساعات تركيزك وعباداتك بدقة"}</p>
+                        {!isDoctor && (
+                          <div style={{ marginTop: "8px", fontSize: "0.86rem", color: "#475569", fontWeight: "bold" }}>
+                            🎖️ اللقب المفعّل: <span style={{ color: "#1d4ed8" }}>{selectedBadgeTitle}</span> | ⚡ تحدي 100 ساعة: <span style={{ color: "#0f766e" }}>{challenge100Stats.myHours} / 100 ساعة</span>
+                          </div>
+                        )}
                       </div>
-                      <p style={{ margin: 0, fontSize: "1rem", fontWeight: "600", color: "#ffffff", lineHeight: "1.7" }}>
-                        {doctorDailyMessage}
-                      </p>
-                      {isDoctor && (
-                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "12px", paddingTop: "10px", borderTop: "1px solid #334155" }}>
-                          <input
-                            value={doctorDailyMsgDraft}
-                            onChange={e => setDoctorDailyMsgDraft(e.target.value)}
-                            placeholder="اكتب رسالة اليوم الجديدة للطلاب..."
-                            style={{ flex: 1, minWidth: "220px", background: "#0f172a", color: "#fff", border: "1px solid #475569", borderRadius: "8px", padding: "8px 10px" }}
-                          />
-                          <button
-                            type="button"
-                            className="primary small"
-                            style={{ background: "#2563eb", color: "#fff" }}
-                            onClick={() => {
-                              if (!doctorDailyMsgDraft.trim()) return;
-                              const nextMsg = doctorDailyMsgDraft.trim();
-                              setDoctorDailyMessage(nextMsg);
-                              setDoctorDailyMsgDraft("");
-                              try { localStorage.setItem("qemma_doctor_daily_msg", nextMsg); } catch (_e) {}
-                              setMessage("تم نشر رسالة اليوم من الدكتور للطلاب في الرئيسية!");
-                            }}
-                          >
-                            نشر رسالة اليوم
-                          </button>
+                      {!isDoctor && (
+                        <div style={{ background: "rgba(255, 255, 255, 0.05)", border: "1px solid rgba(255, 255, 255, 0.1)", borderRadius: "16px", padding: "15px", marginTop: "10px", maxWidth: "460px" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                            <span style={{ fontSize: "0.85rem", fontWeight: "bold", color: "#10b981" }}>⚡ سجل إنجازات وجلسات اليوم (من 5 الفجر)</span>
+                            <span style={{ fontSize: "0.75rem", color: "#94a3b8" }}>ساعة التركيز 60د + 10د راحة</span>
+                          </div>
+                          {todayStats.length === 0 ? (
+                            <p style={{ fontSize: "0.8rem", color: "#94a3b8", margin: 0 }}>لا توجد جلسات مذاكرة مسجلة اليوم حتى الآن. ابدأ مؤقت مهمة الآن!</p>
+                          ) : (
+                            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                              {todayStats.slice(0, 5).map(([uid, info], idx) => {
+                                const isMe = uid === session?.user?.id;
+                                return (
+                                  <div key={uid} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: isMe ? "rgba(16, 185, 129, 0.15)" : "rgba(255,255,255,0.03)", padding: "6px 10px", borderRadius: "8px", fontSize: "0.85rem" }}>
+                                    <span><b>#{idx + 1}</b> {info.name} {isMe ? "(أنت)" : ""}</span>
+                                    <span style={{ fontWeight: "bold", color: "#10b981" }}>{formatDurationHoursMins(info.totalMins)}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
 
-                    {!isDoctor && (
-                      <div className="card" style={{ background: "linear-gradient(135deg, #1e293b, #0f172a)", borderRight: "4px solid #f59e0b", marginTop: "16px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                          <h3 style={{ color: "#f59e0b", margin: 0 }}>حائط التحفيز والرسائل الصباحية</h3>
-                          <button type="button" className="soft small" onClick={() => setQuoteIndex((prev) => (prev + 1) % quotes.length)}>رسالة أخرى</button>
+                    {isDoctor && (
+                      <section className="card" style={{ marginBottom: "16px", background: "linear-gradient(135deg, #eff6ff, #f0fdf4)", border: "1px solid #bfdbfe" }}>
+                        <h3 style={{ marginTop: 0 }}>📢 رسالة يومية سريعة للطلاب</h3>
+                        <p style={{ fontSize: "0.9rem", color: "#1e293b", margin: "6px 0 10px" }}>
+                          <b>الرسالة الحالية:</b> {doctorDailyMessage}
+                        </p>
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                          <input
+                            placeholder="اكتب رسالة تحفيزية أو تنبيه لليوم..."
+                            value={doctorDailyMsgDraft}
+                            onChange={e => setDoctorDailyMsgDraft(e.target.value)}
+                            style={{ flex: 1, minWidth: "240px", padding: "8px 12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+                          />
+                          <button
+                            type="button"
+                            className="primary"
+                            onClick={() => {
+                              if (!doctorDailyMsgDraft.trim()) return;
+                              setDoctorDailyMessage(doctorDailyMsgDraft.trim());
+                              try {
+                                localStorage.setItem("qemma_doctor_daily_msg", doctorDailyMsgDraft.trim());
+                              } catch (_e) {}
+                              setDoctorDailyMsgDraft("");
+                              setMessage("تم تحديث الرسالة اليومية للطلاب بنجاح!");
+                            }}
+                          >
+                            حفظ الرسالة اليومية
+                          </button>
                         </div>
-                        <p style={{ fontSize: "1.05rem", fontWeight: "600", color: "#ffffff" }}>{quotes[quoteIndex]}</p>
+                      </section>
+                    )}
+
+                    {!isDoctor && (
+                      <section className="card" style={{ marginBottom: "16px", border: "1px solid #bae6fd", background: "#f8fafc" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                          <div>
+                            <h3 style={{ margin: 0 }}>🎯 مهمة اليوم السريعة</h3>
+                            <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#334155" }}>{dailyMissionInfo}</p>
+                          </div>
+                          <button
+                            type="button"
+                            className={dailyMissionDone ? "secondary" : "primary"}
+                            onClick={() => {
+                              setDailyMissionDone(prev => !prev);
+                              setMessage(!dailyMissionDone ? "أحسنت! تم تسجيل إتمام مهمة اليوم." : "تم إلغاء تحديد مهمة اليوم.");
+                            }}
+                          >
+                            {dailyMissionDone ? "مكتملة اليوم ✅" : "تأكيد إتمام مهمة اليوم"}
+                          </button>
+                        </div>
+                        <div style={{ marginTop: "10px", paddingTop: "10px", borderTop: "1px dashed #cbd5e1", fontSize: "0.86rem", color: "#475569" }}>
+                          💬 <b>كلمة اليوم:</b> {doctorDailyMessage}
+                        </div>
+                      </section>
+                    )}
+
+                    {isDoctor && (
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "15px", marginBottom: "20px" }}>
+                        <div className="card" style={{ borderRight: "4px solid #10b981" }}>
+                          <small style={{ color: "#94a3b8" }}>إجمالي الطلاب المسجلين</small>
+                          <div style={{ fontSize: "1.8rem", fontWeight: "bold", color: "#10b981", marginTop: "5px" }}>{smartAnalytics.length} طالب</div>
+                        </div>
+                        <div className="card" style={{ borderRight: "4px solid #3b82f6" }}>
+                          <small style={{ color: "#94a3b8" }}>المهام المنجزة والمعتمدة</small>
+                          <div style={{ fontSize: "1.8rem", fontWeight: "bold", color: "#3b82f6", marginTop: "5px" }}>{submissions.filter(s => s.status === "approved").length} مهمة</div>
+                        </div>
+                        <div className="card" style={{ borderRight: "4px solid #f59e0b" }}>
+                          <small style={{ color: "#94a3b8" }}>الطلاب النشطون الآن</small>
+                          <div style={{ fontSize: "1.8rem", fontWeight: "bold", color: "#f59e0b", marginTop: "5px" }}>{currentlyStudying.length} يذاكرون الآن</div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="stats">
+                      <Stat label="المهام" value={tasks.filter(t => t.student_id === session?.user?.id || !t.student_id).length} />
+                      <Stat label="النقاط" value={totalPoints} />
+                      <Stat label="الإشعارات غير المقروءة" value={notifications.filter(n => !n.is_read).length} />
+                    </div>
+                  </>
+                )}
+                {tab === "challenge_100" && (
+                  <section className="card">
+                    <div className="eyebrow">تحدي 100 ساعة خلال 12 يوماً · يبدأ يومياً 5:00 فجراً</div>
+                    <h2>⚡ سباق تحدي الـ 100 ساعة</h2>
+                    <p className="muted">
+                      الهدف: <b>100 ساعة تركيز فعلي (6,000 دقيقة)</b> خلال <b>12 يوماً</b> من تاريخ بدء التحدي ({challenge100Stats.startDayKey} · اليوم {challenge100Stats.elapsedDays} من {challenge100Stats.totalDays}، والمتبقي {challenge100Stats.remainingDays} أيام).
+                    </p>
+
+                    <div className="stats" style={{ marginBottom: "16px" }}>
+                      <Stat label="ساعاتك في التحدي" value={`${challenge100Stats.myHours} س`} />
+                      <Stat label="نسبة الإنجاز" value={`${challenge100Stats.myPct}%`} />
+                      <Stat label="المتبقي لك" value={`${challenge100Stats.myRemainingHours} س`} />
+                      <Stat label="المستهدف حتى اليوم" value={`${challenge100Stats.expectedHoursByToday} س`} />
+                    </div>
+
+                    <div style={{ background: "#f1f5f9", borderRadius: "999px", height: "14px", overflow: "hidden", marginBottom: "14px" }}>
+                      <div style={{ width: `${challenge100Stats.myPct}%`, background: "linear-gradient(90deg, #0ea5e9, #10b981)", height: "100%", transition: "width 0.3s ease" }} />
+                    </div>
+
+                    <div style={{ padding: "12px 14px", borderRadius: "10px", background: challenge100Stats.onTrack ? "#ecfdf5" : "#fffbeb", border: `1px solid ${challenge100Stats.onTrack ? "#6ee7b7" : "#fcd34d"}`, marginBottom: "16px", fontSize: "0.9rem" }}>
+                      {challenge100Stats.onTrack
+                        ? "✅ ممتاز! أنت متقدم أو متوافق مع المعدل المطلوب للوصول إلى 100 ساعة في 12 يوماً."
+                        : "⚠️ أنت خلف المعدل اليومي قليلاً؛ زد جلسات التركيز اليومية لتعويض الفارق والوصول إلى 100 ساعة في موعدك."}
+                    </div>
+
+                    {challenge100Stats.breakerName && (
+                      <div style={{ padding: "12px 14px", borderRadius: "10px", background: "#fef3c7", border: "1px solid #f59e0b", marginBottom: "16px", fontWeight: "bold", color: "#78350f" }}>
+                        👑 كاسر حاجز الـ 100 ساعة الأول: <b>{challenge100Stats.breakerName}</b> — ألف مبروك!
                       </div>
                     )}
 
                     {isDoctor && (
-                      <div className="grid2" style={{ marginTop: "16px" }}>
-                        <section className="card">
-                          <h3>طلبات الانضمام المعلقة</h3>
-                          <b className="number">{members.filter(m => m.status === "pending").length}</b>
-                          <button type="button" className="textBtn" onClick={() => setTab("requests")}>مراجعة الطلبات</button>
-                        </section>
-                        <section className="card">
-                          <h3>صندوق رسائل الطلاب</h3>
-                          <b className="number">{studentNotes.filter(n => !archivedNoteIds.includes(n.id)).length}</b>
-                          <button type="button" className="textBtn" onClick={() => setTab("doctor_inbox")}>مراجعة الردود والرسائل</button>
-                        </section>
+                      <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center", background: "#f8fafc", padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0", marginBottom: "16px" }}>
+                        <span style={{ fontSize: "0.86rem", fontWeight: "bold" }}>إدارة التحدي:</span>
+                        <button type="button" className="secondary" onClick={handleReset100ChallengeWindow}>
+                          بدء دورة 12 يوماً جديدة من 5 فجر اليوم
+                        </button>
+                        <select
+                          value={firstBreakerStudentId}
+                          onChange={e => handleSetFirstBreaker(e.target.value)}
+                          style={{ padding: "7px 10px", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+                        >
+                          <option value="">تحديد أول كاسر لحاجز 100 ساعة...</option>
+                          {smartAnalytics.map(st => (
+                            <option key={st.studentId} value={st.studentId}>{st.studentName}</option>
+                          ))}
+                        </select>
                       </div>
                     )}
-                  </>
-                )}
 
-                {tab === "subject_progress" && !isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
-                      <span style={{ fontSize: "2rem" }}>📚</span>
-                      <div>
-                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>لوحة إنجاز المواد الدراسية (حساب التقدم والنسب)</h2>
-                        <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>حدد مهامك لكل مادة، شغل المؤقت، وتابع نسبة إنجازك بدقة نحو القمة</p>
-                      </div>
-                    </div>
-
-                    <form className="form" onSubmit={createMyTask} style={{ background: "#1e293b", border: "1px solid #334155", padding: "16px", borderRadius: "14px", marginBottom: "24px" }}>
-                      <h3 style={{ color: "#38bdf8", marginTop: 0, marginBottom: "12px", fontSize: "1.05rem" }}>إضافة مهمة جديدة لمادة دراسية</h3>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
-                        <label style={{ color: "#cbd5e1" }}>اختر المادة
-                          <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}>
-                            {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
-                          </select>
-                        </label>
-                        <label style={{ color: "#cbd5e1" }}>عنوان المهمة أو الفصل
-                          <input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: ورد القرآن / الباب الأول جولوجيا / فقه" style={{ marginTop: "4px" }} />
-                        </label>
-                      </div>
-                      <button type="submit" className="primary" style={{ marginTop: "12px", background: "#0284c7" }}>إضافة المهمة لجدول المادة</button>
-                    </form>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
-                      {subjectProgress.map(item => (
-                        <div key={item.subject} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "18px", boxShadow: "0 4px 6px rgba(0,0,0,0.2)" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                            <b style={{ color: "#fff", fontSize: "1.1rem" }}>{item.subject}</b>
-                            <span style={{ background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", padding: "3px 10px", borderRadius: "20px", fontSize: "0.85rem", fontWeight: "bold" }}>{item.percent}% مكتمل</span>
-                          </div>
-                          <div style={{ fontSize: "0.82rem", color: "#94a3b8", marginBottom: "6px" }}>
-                            <span>المهام المنجزة: <b>{item.completed} من {item.total}</b></span>
-                            <span style={{ float: "left" }}>وقت التركيز: <b>{formatDurationHoursMins(item.totalMins)}</b></span>
-                          </div>
-                          <div style={{ width: "100%", background: "#0f172a", height: "10px", borderRadius: "5px", overflow: "hidden", marginBottom: "12px" }}>
-                            <div style={{ width: `${item.percent}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "5px", transition: "width 0.6s ease" }}></div>
-                          </div>
-                          <button type="button" className="soft small" style={{ width: "100%", background: "#334155", color: "#fff", border: "none" }} onClick={() => setTab("tasks")}>
-                            إدارة مهام {item.subject}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {tab === "smart_analytics" && isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "22px" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                        <span style={{ fontSize: "2rem" }}>📊</span>
-                        <div>
-                          <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>مركز قيادة المتابعة وإحصائيات الطلاب</h2>
-                          <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>متابعة تفصيلية ولحظية لكل الطلاب وإدارة الحسابات بسهولة</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="primary small"
-                        style={{ background: "#0284c7", color: "#fff" }}
-                        onClick={() => { void refresh(); setMessage("تم تحديث بيانات الطلاب والإحصائيات لحظياً."); }}
-                      >
-                        🔄 تحديث لحظي للبيانات
-                      </button>
-                    </div>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "18px", marginBottom: "30px" }}>
-                      {smartAnalytics.map(st => {
-                        const maxPts = Math.max(...smartAnalytics.map(x => x.studentPoints), 100);
-                        const pct = Math.min(Math.round((st.studentPoints / maxPts) * 100), 100);
-                        return (
-                          <div key={st.membershipId || st.studentId} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "20px", boxShadow: "0 10px 15px -3px rgba(0,0,0,0.3)" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", gap: "8px", flexWrap: "wrap" }}>
-                              <b style={{ color: "#ffffff", fontSize: "1.1rem" }}>{st.studentName}</b>
-                              <span style={{ background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>{st.studentPoints} نقطة</span>
-                            </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", color: "#94a3b8", marginBottom: "6px" }}>
-                              <span>المهام المعتمدة: <b>{st.approvedCount}</b></span>
-                              <span>مؤشر التميز: <b style={{ color: "#34d399" }}>{pct}%</b></span>
-                            </div>
-                            <div style={{ width: "100%", background: "#0f172a", height: "12px", borderRadius: "6px", overflow: "hidden", marginBottom: "15px" }}>
-                              <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "6px", transition: "width 0.8s ease" }}></div>
-                            </div>
-                            <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "10px", padding: "10px", marginBottom: "12px" }}>
-                              <div style={{ fontSize: "0.78rem", color: "#fbbf24", fontWeight: "bold", marginBottom: "6px" }}>
-                                إضافة نقاط نهاية اليوم على كل مهام الطالب (مرة واحدة):
-                              </div>
-                              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                                <input
-                                  type="number"
-                                  value={manualBonusPointsMap[st.studentId] ?? ""}
-                                  onChange={e => setManualBonusPointsMap(prev => ({ ...prev, [st.studentId]: e.target.value }))}
-                                  placeholder="نقاط اليوم (مثال: 50)"
-                                  style={{ flex: "0 0 125px", padding: "6px 8px", borderRadius: "6px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.82rem" }}
-                                />
-                                <input
-                                  type="text"
-                                  value={manualBonusReasonMap[st.studentId] ?? ""}
-                                  onChange={e => setManualBonusReasonMap(prev => ({ ...prev, [st.studentId]: e.target.value }))}
-                                  placeholder="ملاحظة نهاية اليوم (اختياري)"
-                                  style={{ flex: 1, minWidth: "130px", padding: "6px 8px", borderRadius: "6px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.82rem" }}
-                                />
-                                <button
-                                  type="button"
-                                  className="primary small"
-                                  style={{ background: "#10b981", color: "#fff", border: "none" }}
-                                  disabled={manualBonusBusyId === st.studentId}
-                                  onClick={() => addManualPointsToStudent(st.studentId, st.studentName)}
-                                >
-                                  {manualBonusBusyId === st.studentId ? "جارٍ..." : "اعتماد نقاط اليوم"}
-                                </button>
-                              </div>
-                            </div>
-                            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                              <button type="button" className="soft small" style={{ flex: 1, background: "#334155", color: "#fff", border: "none" }} onClick={() => setInspectingStudentId(st.studentId)}>معاينة المهام</button>
-                              <button type="button" className="primary small" style={{ flex: 1, background: "#0284c7", color: "#fff", border: "none" }} onClick={() => sendEncouragementNudge(st.studentId, st.studentName)}>إرسال تشجيع</button>
-                              <button type="button" className="danger small" style={{ border: "none" }} onClick={() => requestRemoveStudentFromCamp(st.membershipId, st.studentId, st.studentName)}>إزالة</button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {inspectingStudentId ? (
-                      <div style={{ background: "#1e293b", border: "2px solid #38bdf8", padding: "22px", borderRadius: "16px", marginBottom: "20px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "15px" }}>
-                          <h3 style={{ color: "#38bdf8", margin: 0 }}>
-                            الملف التفصيلي للطالب: {members.find(m => m.student_id === inspectingStudentId)?.student?.full_name}
-                          </h3>
-                          <button type="button" className="soft small" style={{ background: "#334155", color: "#fff" }} onClick={() => setInspectingStudentId(null)}>إغلاق الملف</button>
-                        </div>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                          {tasks.filter(t => t.student_id === inspectingStudentId && getTaskScheduleBucket(t) !== "expired").length === 0 ? (
-                            <p style={{ color: "#94a3b8", fontSize: "0.9rem" }}>لم يقم الطالب بإضافة مهام لليوم بعد.</p>
-                          ) : (
-                            tasks.filter(t => t.student_id === inspectingStudentId && getTaskScheduleBucket(t) !== "expired").map(t => (
-                              <div key={t.id} style={{ background: "#0f172a", padding: "12px 16px", borderRadius: "10px", border: "1px solid #334155", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                                <div>
-                                  <b style={{ color: "#fff" }}>{t.title}</b>
-                                  <small style={{ display: "block", color: "#94a3b8" }}>المادة: {t.subject} · الوقت المسجل: <b>{formatDurationHoursMins(t.time_spent || 0)}</b></small>
-                                </div>
-                                <span style={{ color: "#34d399", fontWeight: "bold" }}>ضمن مهام اليوم</span>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    ) : null}
-                  </section>
-                )}
-
-                {tab === "student_ai" && !isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>مساعد المذاكرة الذكي (AI)</h2>
-                    <p style={{ color: "#94a3b8", fontSize: "0.9rem", marginBottom: "16px" }}>
-                      اكتب رسالتك كاملة دفعة واحدة بكل تفاصيلها (سؤالك أو النقطة الواقفة معاك، أو مهامك وتراكماتك ووقتك المتاح لتنظيمها)، وسيصلك شرح وافٍ أو خطة منظمة.
-                    </p>
-
-                    <div style={{ display: "flex", gap: "10px", marginBottom: "14px", flexWrap: "wrap" }}>
-                      <button
-                        type="button"
-                        className={studentAiMode === "explain" ? "primary small" : "soft small"}
-                        onClick={() => setStudentAiMode("explain")}
-                      >
-                        شرح سؤال أو نقطة واقفة
-                      </button>
-                      <button
-                        type="button"
-                        className={studentAiMode === "organize" ? "primary small" : "soft small"}
-                        onClick={() => setStudentAiMode("organize")}
-                      >
-                        تنظيم يوم ومهام وتراكمات
-                      </button>
-                    </div>
-
-                    <form onSubmit={handleStudentAiSubmit} className="form">
-                      <label style={{ color: "#cbd5e1" }}>
-                        رسالتك الكاملة
-                        <textarea
-                          rows={6}
-                          value={studentAiPrompt}
-                          onChange={e => setStudentAiPrompt(e.target.value)}
-                          required
-                          placeholder="اكتب هنا كل التفاصيل مرة واحدة: إيه اللي واقف معاك أو إيه المواد والتراكمات والوقت المتاح النهارده..."
-                          style={{ marginTop: "6px", background: "#1e293b", color: "#fff", border: "1px solid #334155", borderRadius: "10px", padding: "12px", width: "100%" }}
-                        />
-                      </label>
-                      <button type="submit" className="primary" disabled={studentAiLoading} style={{ marginTop: "10px" }}>
-                        {studentAiLoading ? "جارٍ إعداد الرد الوافي..." : "إرسال وتحليل"}
-                      </button>
-                    </form>
-
-                    {studentAiReply && (
-                      <div style={{ marginTop: "20px", background: "#1e293b", border: "1px solid #334155", borderRadius: "14px", padding: "18px" }}>
-                        <h3 style={{ color: "#34d399", marginTop: 0, marginBottom: "10px" }}>الرد والتوجيه:</h3>
-                        <div style={{ whiteSpace: "pre-wrap", lineHeight: "1.85", color: "#f1f5f9", fontSize: "0.95rem" }}>
-                          {studentAiReply}
-                        </div>
-
-                        {studentAiTasks.length > 0 && (
-                          <div style={{ marginTop: "18px", paddingTop: "14px", borderTop: "1px solid #334155" }}>
-                            <b style={{ color: "#38bdf8", display: "block", marginBottom: "10px" }}>مهام مقترحة يمكنك إضافتها لجدولك:</b>
-                            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                              {studentAiTasks.map((stTask, idx) => (
-                                <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#0f172a", padding: "10px 14px", borderRadius: "10px", gap: "10px", flexWrap: "wrap" }}>
-                                  <span style={{ fontSize: "0.9rem", color: "#e2e8f0" }}>
-                                    <b>[{stTask.subject}]</b> {stTask.title}
-                                  </span>
-                                  <button type="button" className="primary small" onClick={() => addSuggestedTaskToBoard(stTask)}>
-                                    إضافة للمهام
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                )}
-
-                {tab === "weekly_req" && !isDoctor && (
-                  <section className="card">
-                    <h2>طلب جدول أسبوعي من الدكتور</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>
-                      أرسل بياناتك للدكتور ليصمم لك جدولاً أسبوعياً منظماً بناءً على موادك ووقتك وتراكماتك.
-                    </p>
-                    <form onSubmit={submitWeeklyScheduleRequest} className="form" style={{ background: "#faf9f5", padding: "16px", borderRadius: "12px", marginBottom: "20px" }}>
-                      <label>
-                        المواد المطلوبة (أساسية وشرعية)
-                        <input value={reqSubjects} onChange={e => setReqSubjects(e.target.value)} required placeholder="مثال: فيزياء، كيمياء، استاتيكا، فقه، حديث" />
-                      </label>
-                      <label>
-                        الوقت المتاح يومياً أو أسبوعياً
-                        <input value={reqHours} onChange={e => setReqHours(e.target.value)} required placeholder="مثال: 8 ساعات يومياً ما عدا الجمعة 5 ساعات" />
-                      </label>
-                      <label>
-                        الدروس أو المحاضرات المتراكمة
-                        <textarea value={reqBacklogs} onChange={e => setReqBacklogs(e.target.value)} placeholder="مثال: محاضرة استاتيكا متراكمة + درسان فيزياء" />
-                      </label>
-                      <label>
-                        مواعيد دروس/محاضرات أو ملاحظات أخرى
-                        <textarea value={reqNotes} onChange={e => setReqNotes(e.target.value)} placeholder="مثال: درس فيزياء سنتر الثلاثاء عصراً" />
-                      </label>
-                      <button type="submit" className="primary" disabled={reqSending} style={{ marginTop: "8px" }}>
-                        {reqSending ? "جارٍ الإرسال..." : "إرسال الطلب للدكتور"}
-                      </button>
-                    </form>
-
-                    <h3>طلباتي السابقة</h3>
-                    {scheduleRequests.length === 0 ? (
-                      <Empty>لم ترسل طلب جدول أسبوعي بعد.</Empty>
+                    <h3>ترتيب المتنافسين في تحدي الـ 100 ساعة (مفلتر ومنقّى بدون تكرار)</h3>
+                    {challenge100Stats.ranked.length === 0 ? (
+                      <p className="muted">لا توجد جلسات مسجلة ضمن نافذة التحدي حتى الآن.</p>
                     ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                        {scheduleRequests.map(r => (
-                          <div key={r.id} className="task">
-                            <div className="taskTop">
-                              <div>
-                                <b>المواد: {r.subjects}</b>
-                                <small>الوقت المتاح: {r.available_hours}</small>
-                              </div>
-                              <span className={"status " + (r.status === "completed" ? "approved" : "submitted")}>
-                                {r.status === "completed" ? "تم إعداد الجدول" : "قيد المراجعة"}
-                              </span>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {challenge100Stats.ranked.map((row, idx) => (
+                          <div key={row.studentId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", borderRadius: "10px", border: "1px solid #e2e8f0", background: row.studentId === session?.user?.id ? "#f0fdf4" : "#ffffff", flexWrap: "wrap", gap: "8px" }}>
+                            <div>
+                              <b>#{idx + 1}</b> — <b>{row.name}</b>{" "}
+                              {row.studentId === challenge100Stats.breakerStudentId && (
+                                <span style={{ background: "#fef08a", color: "#854d0e", padding: "2px 8px", borderRadius: "999px", fontSize: "0.78rem", fontWeight: "bold", marginRight: "6px" }}>
+                                  👑 كاسر 100 ساعة الأول
+                                </span>
+                              )}
+                              {row.reached100 && (
+                                <span style={{ background: "#dcfce7", color: "#166534", padding: "2px 8px", borderRadius: "999px", fontSize: "0.78rem", fontWeight: "bold", marginRight: "6px" }}>
+                                  ⚡ أتم 100 ساعة
+                                </span>
+                              )}
                             </div>
-                            {r.generated_plan && (
-                              <div style={{ marginTop: "10px", whiteSpace: "pre-wrap", background: "#f8fafc", padding: "12px", borderRadius: "8px", fontSize: "0.9rem" }}>
-                                {r.generated_plan}
-                              </div>
-                            )}
+                            <div style={{ fontWeight: "bold", color: "#0f766e" }}>
+                              {formatDurationHoursMins(row.totalMins)} ({row.hoursDecimal} س · {row.pct}%)
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -3654,485 +3294,181 @@ export default function Home() {
                   </section>
                 )}
 
-                {tab === "doctor_ai" && isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>لوحة الذكاء الاصطناعي للدكتور (جداول أسبوعية وتقارير يومية)</h2>
-                    <p style={{ color: "#94a3b8", fontSize: "0.9rem", marginBottom: "18px" }}>
-                      اختر طالباً أو طلب جدول أسبوعي، ولّد جدولاً أسبوعياً منظماً أو تقريراً يومياً متكاملاً بالبيانات الفعلية، ثم راجعه وأرسله للطالب مباشرة.
-                    </p>
+                {tab === "badges_hall" && (
+                  <section className="card">
+                    <div className="eyebrow">الشارات والألقاب وكرسي الاعتراف الدراسي</div>
+                    <h2>🏅 قاعة الشارات والألقاب</h2>
+                    <p className="muted">اختر اللقب الذي يظهر في ملفك، وتابع شارات التميز، وشارك في كرسي الاعتراف الدراسي اليومي.</p>
 
-                    <div style={{ display: "flex", gap: "10px", marginBottom: "16px", flexWrap: "wrap" }}>
-                      <button
-                        type="button"
-                        className={docAiAction === "daily_report" ? "primary small" : "soft small"}
-                        onClick={() => setDocAiAction("daily_report")}
-                      >
-                        تجهيز تقرير يومي
-                      </button>
-                      <button
-                        type="button"
-                        className={docAiAction === "weekly_schedule" ? "primary small" : "soft small"}
-                        onClick={() => setDocAiAction("weekly_schedule")}
-                      >
-                        توليد جدول أسبوعي
-                      </button>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "12px", marginBottom: "20px" }}>
+                      {unlockedBadges.map(badge => {
+                        const isSelected = selectedBadgeTitle === badge.title;
+                        return (
+                          <div
+                            key={badge.id}
+                            style={{
+                              border: isSelected ? "2px solid #2563eb" : "1px solid #e2e8f0",
+                              borderRadius: "12px",
+                              padding: "14px",
+                              background: badge.earned ? "#ffffff" : "#f8fafc",
+                              opacity: badge.earned ? 1 : 0.75
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                              <span style={{ fontSize: "1.5rem" }}>{badge.icon}</span>
+                              <span style={{ fontSize: "0.78rem", fontWeight: "bold", padding: "2px 8px", borderRadius: "999px", background: badge.earned ? "#dcfce7" : "#e2e8f0", color: badge.earned ? "#166534" : "#475569" }}>
+                                {badge.earned ? "مفتوحة ✅" : "قيد التحقيق"}
+                              </span>
+                            </div>
+                            <div style={{ fontWeight: "bold", marginBottom: "4px" }}>{badge.title}</div>
+                            <p style={{ fontSize: "0.84rem", color: "#64748b", margin: "0 0 10px" }}>{badge.subtitle}</p>
+                            <button
+                              type="button"
+                              className={isSelected ? "primary" : "secondary"}
+                              onClick={() => handleSelectBadge(badge.title)}
+                            >
+                              {isSelected ? "اللقب مفعّل حالياً" : "تفعيل هذا اللقب"}
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
 
-                    <form onSubmit={handleDoctorAiGenerate} className="form" style={{ background: "#1e293b", padding: "18px", borderRadius: "14px", border: "1px solid #334155" }}>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
-                        <label style={{ color: "#cbd5e1" }}>
-                          اختر الطالب
-                          <select
-                            value={docTargetStudentId}
-                            onChange={e => autofillStudentDayData(e.target.value)}
-                            required
-                            style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}
-                          >
-                            <option value="">-- اختر طالباً --</option>
-                            {members.filter(m => m.status === "active").map(m => (
-                              <option key={m.student_id} value={m.student_id}>{m.student?.full_name || m.student_id}</option>
-                            ))}
-                          </select>
-                        </label>
+                    <hr style={{ border: "none", borderTop: "1px solid #e2e8f0", margin: "20px 0" }} />
 
-                        <label style={{ color: "#cbd5e1" }}>
-                          اختيار من طلبات الجداول الأسبوعية (اختياري)
-                          <select
-                            value={docSelectedRequestId}
-                            onChange={e => handleSelectScheduleRequest(e.target.value)}
-                            style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}
-                          >
-                            <option value="">-- بدون طلب محدد --</option>
-                            {scheduleRequests.map(r => (
-                              <option key={r.id} value={r.id}>
-                                {r.student?.full_name || "طالب"} — {r.subjects?.slice(0, 30)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-
-                      <label style={{ color: "#cbd5e1", marginTop: "10px" }}>
-                        المواد / المهام المطلوبة
-                        <input
-                          value={docSubjects}
-                          onChange={e => setDocSubjects(e.target.value)}
-                          required
-                          placeholder="مثال: محاضرة استاتيكا متراكمة، فيزياء الباب الأول، محاضرة شرعي"
-                          style={{ marginTop: "4px" }}
-                        />
+                    <h3>🪑 كرسي الاعتراف الدراسي</h3>
+                    <p className="muted">اكتب بصراحة ما أنجزته وما عطّلك اليوم لكي نصحح المسار غداً من 5:00 فجراً.</p>
+                    <form onSubmit={handleAddConfession} className="form" style={{ marginBottom: "18px" }}>
+                      <label>ما الذي أنجزته اليوم؟
+                        <input value={confessionInput} onChange={e => setConfessionInput(e.target.value)} placeholder="مثال: أنهيت باب الكهرباء وحليت تدريباته..." />
                       </label>
-
-                      <label style={{ color: "#cbd5e1" }}>
-                        الوقت المتاح أو المسجل
-                        <input
-                          value={docHours}
-                          onChange={e => setDocHours(e.target.value)}
-                          placeholder="مثال: 8 ساعات متاحة / 3 ساعات مسجلة اليوم"
-                          style={{ marginTop: "4px" }}
-                        />
+                      <label>ما الذي عطّلك أو شتتك اليوم؟
+                        <input value={confessionBlocked} onChange={e => setConfessionBlocked(e.target.value)} placeholder="مثال: تأخرت في بدء أول جلسة أو طال وقت الراحة..." />
                       </label>
-
-                      <label style={{ color: "#cbd5e1" }}>
-                        التراكمات أو النقاط الحرجة
-                        <textarea
-                          rows={2}
-                          value={docBacklogs}
-                          onChange={e => setDocBacklogs(e.target.value)}
-                          placeholder="اكتب التراكمات أو الملاحظات المهمة..."
-                          style={{ marginTop: "4px", background: "#0f172a", color: "#fff", border: "1px solid #334155", borderRadius: "8px", padding: "10px", width: "100%" }}
-                        />
+                      <label>مادة تحتاج فيها دعماً أو تركيزاً أكبر
+                        <select value={confessionHelpSubject} onChange={e => setConfessionHelpSubject(e.target.value)}>
+                          {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                        </select>
                       </label>
-
-                      <label style={{ color: "#cbd5e1" }}>
-                        ملاحظات إضافية
-                        <textarea
-                          rows={2}
-                          value={docNotes}
-                          onChange={e => setDocNotes(e.target.value)}
-                          placeholder="مواعيد دروس أو ملاحظات حول أداء اليوم..."
-                          style={{ marginTop: "4px", background: "#0f172a", color: "#fff", border: "1px solid #334155", borderRadius: "8px", padding: "10px", width: "100%" }}
-                        />
+                      <label>هدفك الأساسي لليوم التالي
+                        <input value={confessionTomorrowGoal} onChange={e => setConfessionTomorrowGoal(e.target.value)} placeholder="مثال: بدء أول جلسة 5:00 فجراً وإتمام ورد القرآن..." />
                       </label>
-
-                      <button type="submit" className="primary" disabled={docAiLoading} style={{ marginTop: "12px", background: "#0284c7" }}>
-                        {docAiLoading ? "جارٍ التوليد بالذكاء الاصطناعي..." : docAiAction === "weekly_schedule" ? "توليد الجدول الأسبوعي" : "توليد التقرير اليومي"}
-                      </button>
+                      <label style={{ display: "flex", alignItems: "center", gap: "8px", flexDirection: "row" }}>
+                        <input type="checkbox" checked={confessionAnon} onChange={e => setConfessionAnon(e.target.checked)} style={{ width: "auto" }} />
+                        <span>نشر الاعتراف بدون إظهار اسمي</span>
+                      </label>
+                      <button type="submit" className="primary">تسجيل الاعتراف الدراسي</button>
                     </form>
 
-                    {docGeneratedText && (
-                      <div style={{ marginTop: "22px", background: "#1e293b", padding: "18px", borderRadius: "14px", border: "1px solid #38bdf8" }}>
-                        <label style={{ color: "#38bdf8", fontWeight: "bold", display: "block", marginBottom: "6px" }}>
-                          عنوان التقرير أو الجدول قبل الإرسال:
-                        </label>
-                        <input
-                          value={docReportTitle}
-                          onChange={e => setDocReportTitle(e.target.value)}
-                          style={{ marginBottom: "12px", width: "100%" }}
-                        />
-
-                        <label style={{ color: "#cbd5e1", fontWeight: "bold", display: "block", marginBottom: "6px" }}>
-                          مراجعة وتعديل النص النهائي:
-                        </label>
-                        <textarea
-                          rows={14}
-                          value={docGeneratedText}
-                          onChange={e => setDocGeneratedText(e.target.value)}
-                          style={{ width: "100%", background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "10px", padding: "12px", lineHeight: "1.8" }}
-                        />
-
-                        <button
-                          type="button"
-                          className="primary"
-                          disabled={docSendingReport || !docTargetStudentId}
-                          onClick={sendGeneratedToStudent}
-                          style={{ marginTop: "12px", background: "#10b981", color: "#fff" }}
-                        >
-                          {docSendingReport ? "جارٍ الإرسال..." : "إرسال للطالب على الموقع"}
-                        </button>
+                    {confessionsList.length === 0 ? (
+                      <p className="muted">لا توجد اعترافات مسجلة بعد.</p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        {confessionsList.map(c => (
+                          <div key={c.id} style={{ padding: "12px", borderRadius: "10px", background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem", color: "#64748b", marginBottom: "6px" }}>
+                              <b>{c.author}</b>
+                              <span>يوم {c.dayKey}</span>
+                            </div>
+                            <div style={{ whiteSpace: "pre-line", fontSize: "0.9rem", color: "#1e293b" }}>{c.text}</div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </section>
                 )}
 
-                {tab === "analytics_dashboard" && !isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "26px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
-                      <span style={{ fontSize: "2rem" }}>📈</span>
-                      <div>
-                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>تقرير الأداء وإحصائيات الإنجاز الرهيبة 📊</h2>
-                        <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#94a3b8" }}>لوحة تحكمك الذكية المتقدمة لمتابعة تفوقك المستمر نحو طب 2027</p>
-                      </div>
-                    </div>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", marginBottom: "28px" }}>
-                      <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "20px", borderRadius: "16px", textAlign: "center" }}>
-                        <div style={{ fontSize: "0.85rem", color: "#94a3b8" }}>إجمالي النقاط</div>
-                        <div style={{ fontSize: "2.5rem", fontWeight: "900", color: "#38bdf8", margin: "8px 0" }}>{totalPoints}</div>
-                        <div style={{ fontSize: "0.82rem", color: "#34d399", fontWeight: "bold" }}>{levelInfo.title}</div>
-                      </div>
-                      <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "20px", borderRadius: "16px", textAlign: "center" }}>
-                        <div style={{ fontSize: "0.85rem", color: "#94a3b8" }}>المهام المعتمدة (بلا حدود)</div>
-                        <div style={{ fontSize: "2.5rem", fontWeight: "900", color: "#34d399", margin: "8px 0" }}>{submissions.filter(s => s.status === "approved").length}</div>
-                        <div style={{ fontSize: "0.82rem", color: "#94a3b8" }}>إنجازات متواصلة</div>
-                      </div>
-                      <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "20px", borderRadius: "16px", textAlign: "center" }}>
-                        <div style={{ fontSize: "0.85rem", color: "#94a3b8" }}>نقاط العبادات والبركة</div>
-                        <div style={{ fontSize: "2.5rem", fontWeight: "900", color: "#fbbf24", margin: "8px 0" }}>+{ibadahBonus}</div>
-                        <div style={{ fontSize: "0.82rem", color: "#94a3b8" }}>أذكار وصلوات</div>
-                      </div>
-                    </div>
-
-                    <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "22px", borderRadius: "16px", marginBottom: "24px" }}>
-                      <h3 style={{ color: "#38bdf8", marginTop: 0, marginBottom: "18px" }}>مؤشرات التقدم والرسوم البيانية للمواد:</h3>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-                        <div>
-                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px", fontSize: "0.92rem", color: "#cbd5e1" }}>
-                            <b>إنجاز المهام الدراسية</b>
-                            <span style={{ color: "#34d399", fontWeight: "bold" }}>{submissions.filter(s => s.status === "approved").length} مهام</span>
-                          </div>
-                          <div style={{ width: "100%", background: "#0f172a", height: "14px", borderRadius: "7px", overflow: "hidden" }}>
-                            <div style={{ width: `${Math.min((submissions.filter(s => s.status === "approved").length / 15) * 100, 100)}%`, background: "linear-gradient(90deg, #10b981, #34d399)", height: "100%", borderRadius: "7px" }}></div>
-                          </div>
-                        </div>
-
-                        <div>
-                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px", fontSize: "0.92rem", color: "#cbd5e1" }}>
-                            <b>الالتزام بالعبادات والأذكار</b>
-                            <span style={{ color: "#38bdf8", fontWeight: "bold" }}>{Object.values(ibadah).filter(Boolean).length} من 8 عبادات</span>
-                          </div>
-                          <div style={{ width: "100%", background: "#0f172a", height: "14px", borderRadius: "7px", overflow: "hidden" }}>
-                            <div style={{ width: `${(Object.values(ibadah).filter(Boolean).length / 8) * 100}%`, background: "linear-gradient(90deg, #3b82f6, #60a5fa)", height: "100%", borderRadius: "7px" }}></div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ background: "#1e293b", border: "1px solid #38bdf8", padding: "22px", borderRadius: "16px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
-                        <div>
-                          <h3 style={{ color: "#38bdf8", margin: 0 }}>تسجيل إنجاز اليوم وخطة الغد وإرسالها للدكتور</h3>
-                          <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "#94a3b8" }}>
-                            سجّل ما ذاكرته وحللته اليوم مع الكتب وعدد الأسئلة/الأجزاء، واكتب خطة بكرة بوضوح، ثم اضغط (إرسال تقرير اليوم للدكتور).
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          className="soft small"
-                          style={{ background: "#0f172a", color: "#38bdf8", border: "1px solid #38bdf8" }}
-                          onClick={importCompletedTasksIntoAchievement}
-                        >
-                          استيراد المهام المكتملة اليوم
-                        </button>
-                      </div>
-
-                      <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "12px", padding: "14px", marginBottom: "16px" }}>
-                        <div style={{ fontSize: "0.85rem", fontWeight: "bold", color: "#fbbf24", marginBottom: "8px" }}>
-                          1. بيانات المنصة والمتابعة التلقائية
-                        </div>
-                        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", fontSize: "0.84rem", color: "#cbd5e1", marginBottom: "10px" }}>
-                          <span>⏱️ ساعات التركيز اليوم: <b>{formatDurationHoursMins(currentStudentFocusMinsToday)}</b></span>
-                          <span>✅ المهام المكتملة: <b>{currentStudentCompletedTasksCount}</b></span>
-                          <span>⭐ النقاط: <b>{totalPoints}</b></span>
-                        </div>
-                        <label style={{ fontSize: "0.82rem", color: "#94a3b8", display: "block" }}>
-                          ملاحظات إضافية حول المنصة أو تأخر مادة هذا الأسبوع (اختياري)
-                          <input
-                            value={platformSyncNotes}
-                            onChange={e => setPlatformSyncNotes(e.target.value)}
-                            placeholder="مثال: لم أفتح الفقه أو البلاغة منذ 3 أيام / التايمر توقف 20 دقيقة"
-                            style={{ marginTop: "4px", width: "100%", background: "#1e293b", color: "#fff", border: "1px solid #475569", borderRadius: "8px", padding: "8px 10px" }}
-                          />
+                {tab === "tasks" && (
+                  <section className="card">
+                    <div className="eyebrow">جدول المهام</div>
+                    <h2>إدارة المهام ومؤقت التركيز</h2>
+                    <form onSubmit={createMyTask} className="form" style={{ marginBottom: "18px" }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px" }}>
+                        <label>المادة
+                          <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)}>
+                            {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                          </select>
+                        </label>
+                        <label>موعد المهمة
+                          <select value={myTaskSchedule} onChange={e => setMyTaskSchedule(e.target.value as "today" | "tomorrow")}>
+                            <option value="today">اليوم ({currentStudyDayKey})</option>
+                            <option value="tomorrow">غداً (تنتقل تلقائياً 5 فجراً)</option>
+                          </select>
                         </label>
                       </div>
+                      <label>عنوان المهمة
+                        <input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} placeholder="مثال: حل 40 سؤال على الدرس الأول..." required />
+                      </label>
+                      <button type="submit" className="primary">إضافة المهمة</button>
+                    </form>
 
-                      <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "12px", padding: "14px", marginBottom: "16px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
-                          <span style={{ fontSize: "0.88rem", fontWeight: "bold", color: "#34d399" }}>
-                            2. [إنجاز اليوم] — المواد، الشغل، الكتب، وعدد الأسئلة/الأجزاء
-                          </span>
-                          <button type="button" className="primary small" style={{ background: "#10b981", color: "#fff" }} onClick={addAchievementRow}>
-                            + إضافة مادة منجزة
-                          </button>
-                        </div>
-
-                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                          {todayAchievementRows.map(row => (
-                            <div
-                              key={row.id}
-                              style={{
-                                display: "grid",
-                                gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                                gap: "8px",
-                                background: "#1e293b",
-                                padding: "10px",
-                                borderRadius: "10px",
-                                border: "1px solid #334155",
-                                alignItems: "center"
-                              }}
-                            >
-                              <select
-                                value={row.subject}
-                                onChange={e => updateAchievementRow(row.id, "subject", e.target.value)}
-                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
-                              >
-                                {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
-                              </select>
-
-                              <select
-                                value={row.activityType}
-                                onChange={e => updateAchievementRow(row.id, "activityType", e.target.value)}
-                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
-                              >
-                                {activityTypes.map(act => <option key={act} value={act}>{act}</option>)}
-                              </select>
-
-                              <input
-                                value={row.sourceBook}
-                                onChange={e => updateAchievementRow(row.id, "sourceBook", e.target.value)}
-                                placeholder="الكتاب أو المصدر (مثال: كتاب الامتحان)"
-                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
-                              />
-
-                              <input
-                                value={row.completedCount}
-                                onChange={e => updateAchievementRow(row.id, "completedCount", e.target.value)}
-                                placeholder="عدد الأسئلة أو الأجزاء (مثال: 45 سؤال / وجهان)"
-                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
-                              />
-
-                              {todayAchievementRows.length > 1 && (
-                                <button
-                                  type="button"
-                                  className="danger small"
-                                  onClick={() => removeAchievementRow(row.id)}
-                                >
-                                  حذف الصف
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "12px", padding: "14px", marginBottom: "16px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
-                          <span style={{ fontSize: "0.88rem", fontWeight: "bold", color: "#38bdf8" }}>
-                            3. [خطة الغد] — المهام المخططة لغداً (استكمال أو مواد جديدة/مؤجلة)
-                          </span>
-                          <button type="button" className="primary small" style={{ background: "#0284c7", color: "#fff" }} onClick={addTomorrowPlanRow}>
-                            + إضافة مهمة لخطة الغد
-                          </button>
-                        </div>
-
-                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                          {tomorrowPlanRows.map(row => (
-                            <div
-                              key={row.id}
-                              style={{
-                                display: "grid",
-                                gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-                                gap: "8px",
-                                background: "#1e293b",
-                                padding: "10px",
-                                borderRadius: "10px",
-                                border: "1px solid #334155",
-                                alignItems: "center"
-                              }}
-                            >
-                              <select
-                                value={row.subject}
-                                onChange={e => updateTomorrowPlanRow(row.id, "subject", e.target.value)}
-                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
-                              >
-                                {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
-                              </select>
-
-                              <input
-                                value={row.sourceBook}
-                                onChange={e => updateTomorrowPlanRow(row.id, "sourceBook", e.target.value)}
-                                placeholder="الكتاب أو المصدر (اختياري)"
-                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
-                              />
-
-                              <input
-                                value={row.planDetails}
-                                onChange={e => updateTomorrowPlanRow(row.id, "planDetails", e.target.value)}
-                                placeholder="المطلوب تنفيذه غداً تحديداً"
-                                style={{ padding: "8px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
-                              />
-
-                              {tomorrowPlanRows.length > 1 && (
-                                <button
-                                  type="button"
-                                  className="danger small"
-                                  onClick={() => removeTomorrowPlanRow(row.id)}
-                                >
-                                  حذف الصف
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div style={{ background: "#0f172a", border: "1px solid #475569", borderRadius: "12px", padding: "14px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" }}>
-                          <b style={{ color: "#f8fafc", fontSize: "0.9rem" }}>معاينة تقرير اليوم وخطة الغد قبل الإرسال:</b>
-                          <button
-                            type="button"
-                            className="primary small"
-                            disabled={sendingDailyPayload}
-                            style={{ background: "#10b981", color: "#ffffff", fontWeight: "bold", padding: "8px 16px" }}
-                            onClick={sendStructuredDailyReportToDoctor}
-                          >
-                            {sendingDailyPayload ? "جارٍ الإرسال للدكتور..." : "📤 إرسال تقرير اليوم للدكتور"}
-                          </button>
-                        </div>
-                        <pre
-                          style={{
-                            margin: 0,
-                            whiteSpace: "pre-wrap",
-                            lineHeight: "1.75",
-                            fontSize: "0.84rem",
-                            color: "#e2e8f0",
-                            background: "#1e293b",
-                            padding: "12px",
-                            borderRadius: "8px",
-                            fontFamily: "inherit"
-                          }}
-                        >
-                          {aiCopyPayloadText}
-                        </pre>
-                      </div>
+                    <div className="switch" style={{ marginBottom: "14px" }}>
+                      <button type="button" className={taskFilterTab === "today" ? "chosen" : ""} onClick={() => setTaskFilterTab("today")}>مهام اليوم</button>
+                      <button type="button" className={taskFilterTab === "tomorrow" ? "chosen" : ""} onClick={() => setTaskFilterTab("tomorrow")}>مهام الغد</button>
+                      <button type="button" className={taskFilterTab === "completed" ? "chosen" : ""} onClick={() => setTaskFilterTab("completed")}>المكتملة</button>
                     </div>
-                  </section>
-                )}
 
-                {tab === "doctor_inbox" && isDoctor && (
-                  <section className="card">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "8px" }}>
-                      <h2 style={{ margin: 0 }}>صندوق استفسارات وتقارير الطلاب (مع إمكانية الرد الفوري)</h2>
-                      {archivedNoteIds.length > 0 && (
-                        <button
-                          type="button"
-                          className="soft small"
-                          onClick={() => setShowArchivedNotes(prev => !prev)}
-                        >
-                          {showArchivedNotes ? "إخفاء المؤرشفة" : `عرض المؤرشفة (${archivedNoteIds.length})`}
-                        </button>
-                      )}
-                    </div>
-                    <p className="muted" style={{ marginBottom: "15px" }}>
-                      بعد مراجعة التقرير أو الرد اضغط «✅ تمت المراجعة / إخفاء» لإزالته من القائمة النشطة وعدم تراكم الرسائل:
-                    </p>
                     {(() => {
-                      const visibleNotes = studentNotes.filter(n =>
-                        showArchivedNotes ? true : !archivedNoteIds.includes(n.id)
-                      );
-                      if (visibleNotes.length === 0) {
-                        return <Empty>لا توجد تقارير أو رسائل جديدة بانتظار المراجعة حالياً.</Empty>;
-                      }
-                      return (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                          {visibleNotes.map(note => {
-                            const isArchived = archivedNoteIds.includes(note.id);
-                            return (
-                              <div key={note.id} style={{ background: isArchived ? "#f1f5f9" : "#f8fafc", border: "1px solid #e2e8f0", padding: "16px", borderRadius: "12px", opacity: isArchived ? 0.78 : 1 }}>
-                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                                  <b style={{ color: "#101b36", fontSize: "1.02rem" }}>{note.note_title}</b>
-                                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                                    <span style={{ color: "#059669", fontWeight: "bold", fontSize: "0.9rem" }}>{note.student?.full_name || "طالب"}</span>
-                                    <button
-                                      type="button"
-                                      className="primary small"
-                                      style={{
-                                        background: copiedInboxNoteId === note.id ? "#10b981" : "#0284c7",
-                                        color: "#ffffff",
-                                        fontWeight: "bold"
-                                      }}
-                                      onClick={() => handleCopyInboxNoteForAi(note.id, note.note_title || "", note.note_body || "")}
-                                    >
-                                      {copiedInboxNoteId === note.id ? "✅ تم النسخ للـ AI!" : "📋 نسخ للـ AI"}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="soft small"
-                                      style={{ background: isArchived ? "#e2e8f0" : "#dcfce7", color: isArchived ? "#334155" : "#166534", fontWeight: "bold" }}
-                                      onClick={() => toggleArchiveDoctorNote(note.id)}
-                                    >
-                                      {isArchived ? "↩️ استعادة للقائمة" : "✅ تمت المراجعة / إخفاء"}
-                                    </button>
-                                  </div>
-                                </div>
-                                <pre style={{ margin: "5px 0 12px", fontSize: "0.92rem", color: "#1e293b", whiteSpace: "pre-wrap", lineHeight: "1.75", background: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0", fontFamily: "inherit" }}>
-                                  {note.note_body}
-                                </pre>
+                      const mine = tasks.filter(t => t.student_id === session?.user?.id || !t.student_id);
+                      const filtered = mine.filter(t => {
+                        const bucket = getTaskScheduleBucket(t);
+                        if (bucket === "expired") return false;
+                        if (taskFilterTab === "completed") return bucket === "completed";
+                        if (taskFilterTab === "tomorrow") return bucket === "tomorrow";
+                        return bucket === "today";
+                      });
 
-                                {replyingToStudentId === note.id ? (
-                                  <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", background: "#fff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
-                                    <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>اكتب ردك للطالب (سيصله في الإشعارات):</label>
-                                    <textarea value={replyText} onChange={e => setReplyText(e.target.value)} placeholder="اكتب الرد هنا..." style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1" }} />
+                      if (filtered.length === 0) {
+                        return <p className="muted">لا توجد مهام في هذا القسم حالياً.</p>;
+                      }
+
+                      return (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {filtered.map(t => {
+                            const isRunning = activeTimerTaskId === t.id;
+                            const spentMins = isRunning
+                              ? Math.floor(taskSeconds / 60)
+                              : Math.max(Number(t.time_spent) || 0, Math.floor((taskSecondsById[t.id] || 0) / 60));
+                            const done = isTaskCompletedRow(t);
+                            const subInfo = mySub(t.id);
+
+                            return (
+                              <div key={t.id} style={{ padding: "12px 14px", borderRadius: "12px", border: "1px solid #e2e8f0", background: done ? "#f0fdf4" : "#ffffff" }}>
+                                {editingTaskId === t.id ? (
+                                  <div className="form">
+                                    <select value={editTaskSubject} onChange={e => setEditTaskSubject(e.target.value)}>
+                                      {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                                    </select>
+                                    <input value={editTaskTitle} onChange={e => setEditTaskTitle(e.target.value)} />
                                     <div style={{ display: "flex", gap: "8px" }}>
-                                      <button
-                                        type="button"
-                                        className="primary small"
-                                        onClick={async () => {
-                                          await sendReplyToStudent(note.student_id, note.student?.full_name || "الطالب");
-                                          if (!archivedNoteIds.includes(note.id)) {
-                                            toggleArchiveDoctorNote(note.id);
-                                          }
-                                        }}
-                                      >
-                                        إرسال الرد وإنهاء
-                                      </button>
-                                      <button type="button" className="soft small" onClick={() => setReplyingToStudentId(null)}>إلغاء</button>
+                                      <button type="button" className="primary" onClick={() => void saveTaskEdit(t.id)}>حفظ</button>
+                                      <button type="button" className="secondary" onClick={cancelEditingTask}>إلغاء</button>
                                     </div>
                                   </div>
                                 ) : (
-                                  <button type="button" className="soft small" onClick={() => { setReplyingToStudentId(note.id); setReplyText(""); }}>
-                                    الرد على هذه الرسالة
-                                  </button>
+                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                                    <div>
+                                      <div style={{ fontWeight: "bold", fontSize: "0.98rem" }}>{t.title}</div>
+                                      <div style={{ fontSize: "0.82rem", color: "#64748b", marginTop: "3px" }}>
+                                        المادة: <b>{t.subject || "عام"}</b> • الوقت المسجل: <b>{isRunning ? formatClockFromSeconds(taskSeconds) : formatDurationHoursMins(spentMins)}</b>
+                                        {subInfo?.status && <span> • الحالة: <b>{subInfo.status === "approved" ? "معتمد ✅" : subInfo.status === "submitted" ? "بانتظار المراجعة ⏳" : subInfo.status}</b></span>}
+                                      </div>
+                                    </div>
+                                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                                      {!done && (
+                                        <>
+                                          <button type="button" className={isRunning ? "primary" : "secondary"} disabled={timerActionBusy} onClick={() => void toggleTaskTimer(t.id, Number(t.time_spent) || 0)}>
+                                            {isRunning ? "إيقاف وحفظ المؤقت" : "بدء المؤقت"}
+                                          </button>
+                                          <button type="button" className="primary" onClick={() => openProofModal(t)}>
+                                            إرسال إثبات الإنجاز
+                                          </button>
+                                        </>
+                                      )}
+                                      <button type="button" className="secondary" onClick={() => startEditingTask(t)}>تعديل</button>
+                                      <button type="button" className="logout" onClick={() => requestDeleteMyTask(t.id, t.title)}>حذف</button>
+                                    </div>
+                                  </div>
                                 )}
                               </div>
                             );
@@ -4143,696 +3479,501 @@ export default function Home() {
                   </section>
                 )}
 
-                {tab === "backlog_plan" && !isDoctor && (
+                {tab === "submission" && (
                   <section className="card">
-                    <h2>حاسبة التراكمات وخطة الإنقاذ الذكية</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>عندك دروس متراكمة ومحتار تخلصها إزاي؟ اكتب اسم المادة وعدد الدروس والأيام المتاحة، والنظام هيقسمها لك فوراً من غير توتر!</p>
-                    <form className="form" onSubmit={calculateBacklog} style={{ background: "#faf9f5", padding: "16px", borderRadius: "12px", marginBottom: "18px" }}>
-                      <label>اسم المادة<input value={backlogSubject} onChange={e => setBacklogSubject(e.target.value)} required placeholder="مثال: الفيزياء / الكيمياء العضوية / الفقه" /></label>
-                      <label>عدد الدروس أو المحاضرات المتراكمة<input type="number" min="1" value={backlogLessons} onChange={e => setBacklogLessons(e.target.value)} required placeholder="مثال: 12" /></label>
-                      <label>عدد الأيام اللي عايز تخلصهم فيها<input type="number" min="1" value={backlogDays} onChange={e => setBacklogDays(e.target.value)} required placeholder="مثال: 6" /></label>
-                      <button type="submit" className="primary" style={{ marginTop: "8px" }}>احسب خطة الإنقاذ</button>
-                    </form>
-
-                    {backlogPlan && (
-                      <div style={{ background: "#ecfdf5", border: "1px solid #10b981", padding: "18px", borderRadius: "14px" }}>
-                        <h3 style={{ color: "#065f46", margin: "0 0 8px 0" }}>خطتك المقترحة لإنهاء {backlogPlan.subject}:</h3>
-                        <p style={{ margin: 0, fontSize: "0.95rem", color: "#047857", lineHeight: "1.8" }}>
-                          عشان تخلص <b>{backlogPlan.lessons} دروس</b> في خلال <b>{backlogPlan.days} أيام</b>، كل اللي مطلوب منك تذاكر <b>{backlogPlan.daily} {backlogPlan.daily === 1 ? "درس واحد" : "دروس"} يومياً</b> فقط! ابدأ دلوقتي وضعهم في جدول مهامك اليومية.
-                        </p>
-                      </div>
-                    )}
-                  </section>
-                )}
-
-                {tab === "tasks" && !isDoctor && (
-                  <section className="card">
-                    <h2>جدول المهام ومؤقت المذاكرة (بلا حدود)</h2>
-                    <form className="form inlineForm" onSubmit={createMyTask} style={{ marginBottom: "18px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
-                      <h3>أضف مهمة جديدة</h3>
-                      <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: حفظ ورد القرآن / مذاكرة 3 فصول فيزياء" /></label>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px" }}>
-                        <label>المادة
-                          <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}>
-                            {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
-                          </select>
-                        </label>
-                        <label>موعد المهمة
-                          <select value={myTaskSchedule} onChange={e => setMyTaskSchedule(e.target.value as "today" | "tomorrow")} style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}>
-                            <option value="today">مهام اليوم (من 5 الفجر)</option>
-                            <option value="tomorrow">مهام غداً (تنتقل تلقائياً 5 الفجر)</option>
-                          </select>
-                        </label>
-                      </div>
-                      <button type="submit" className="primary" style={{ marginTop: "10px" }}>إضافة المهمة لقائمتي</button>
-                    </form>
-
-                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "16px" }}>
-                      {[
-                        ["today", "مهام اليوم"],
-                        ["tomorrow", "مهام غداً"],
-                        ["completed", "المكتمل"]
-                      ].map(([key, lbl]) => {
-                        const mineAll = tasks.filter(t => t.student_id === session.user.id || !t.student_id);
-                        const cnt = mineAll.filter(t => getTaskScheduleBucket(t) === key).length;
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            className={taskFilterTab === key ? "primary small" : "soft small"}
-                            onClick={() => setTaskFilterTab(key as "today" | "tomorrow" | "completed")}
-                          >
-                            {lbl} ({cnt})
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) === taskFilterTab).length === 0 ? (
-                      <Empty>لم تضف أي مهام بعد.</Empty>
+                    <h2>إثبات الإنجاز</h2>
+                    <p className="muted">اختر المهمة المراد إرسال صورة إثبات إنجازها من جدول المهام، أو راجع حالة إرسالاتك السابقة.</p>
+                    {submissions.length === 0 ? (
+                      <p className="muted">لا توجد إرسالات مسجلة بعد.</p>
                     ) : (
-                      tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) === taskFilterTab).map(t => {
-                        const sub = mySub(t.id);
-                        const isRunning = activeTimerTaskId === t.id;
-                        const isEditing = editingTaskId === t.id;
-                        const savedSecForTask = taskSecondsById[t.id] ?? ((Number(t.time_spent) || 0) * 60);
-                        const displaySecForTask = isRunning ? taskSeconds : savedSecForTask;
-                        const displayMinsForTask = isRunning
-                          ? Math.floor(taskSeconds / 60)
-                          : (taskSecondsById[t.id] !== undefined ? Math.floor(taskSecondsById[t.id] / 60) : (Number(t.time_spent) || 0));
-                        const canModify = !isRunning && !sub && displaySecForTask === 0;
-
-                        return (
-                          <div className="task" key={t.id} style={{ background: isRunning ? "#f0fdf4" : "transparent", padding: "12px", borderRadius: "8px" }}>
-                            {isEditing ? (
-                              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                                <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>
-                                  عنوان المهمة
-                                  <input
-                                    value={editTaskTitle}
-                                    onChange={e => setEditTaskTitle(e.target.value)}
-                                    style={{ marginTop: "4px", width: "100%" }}
-                                  />
-                                </label>
-                                <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>
-                                  المادة
-                                  <select
-                                    value={editTaskSubject}
-                                    onChange={e => setEditTaskSubject(e.target.value)}
-                                    style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}
-                                  >
-                                    {availableSubjects.map(subOpt => <option key={subOpt} value={subOpt}>{subOpt}</option>)}
-                                  </select>
-                                </label>
-                                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                                  <button type="button" className="primary small" onClick={() => saveTaskEdit(t.id)}>حفظ التعديل</button>
-                                  <button type="button" className="soft small" onClick={cancelEditingTask}>إلغاء</button>
-                                </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {submissions.map(s => (
+                          <div key={s.id} style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid #e2e8f0", background: "#f8fafc" }}>
+                            <b>مهمة #{String(s.task_id || "").slice(0, 6)}</b> — الحالة: <b>{s.status}</b>
+                            {s.proof_image_url && (
+                              <div style={{ marginTop: "6px" }}>
+                                <a href={s.proof_image_url} target="_blank" rel="noreferrer">عرض صورة الإثبات</a>
                               </div>
-                            ) : (
-                              <>
-                                <div className="taskTop">
-                                  <div>
-                                    <b>{t.title}</b>
-                                    <small>{t.subject || "عام"} · الوقت المسجل: <b>{formatDurationHoursMins(displayMinsForTask)}</b> ({formatClockFromSeconds(displaySecForTask)})</small>
-                                  </div>
-                                  <span className="points">نقاط نهاية اليوم</span>
-                                </div>
-                                <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" }}>
-                                  {isRunning ? (
-                                    <button type="button" className="danger small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
-                                      إيقاف وحفظ الوقت ({formatClockFromSeconds(taskSeconds)})
-                                    </button>
-                                  ) : (
-                                    <button type="button" className="soft small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
-                                      تشغيل المؤقت للمهمة
-                                    </button>
-                                  )}
-                                  {canModify && (
-                                    <>
-                                      <button type="button" className="soft small" onClick={() => startEditingTask(t)}>
-                                        تعديل
-                                      </button>
-                                      <button type="button" className="danger small" onClick={() => requestDeleteMyTask(t.id, t.title)}>
-                                        حذف
-                                      </button>
-                                    </>
-                                  )}
-                                  {sub && <span className={"status " + sub.status}>{sub.status === "approved" ? "معتمدة" : "قيد المراجعة"}</span>}
-                                </div>
-                              </>
                             )}
                           </div>
-                        );
-                      })
+                        ))}
+                      </div>
                     )}
                   </section>
                 )}
 
-                {tab === "submission" && !isDoctor && (
+                {tab === "subject_progress" && (
                   <section className="card">
-                    <h2>إثبات الإنجاز وإرساله للدكتور</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>
-                      بعد ما تخلص المهمة، اضغط إرسال للدكتور وهيظهر لك إثبات الإنجاز لتصوير اللي ذاكرته وإرفاق صورته مع المهمة:
-                    </p>
-                    {tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) !== "expired").map(t => {
-                      const sub = mySub(t.id);
-                      const proofUrl = sub?.proof_image_url || t.proof_image_url;
-                      return (
-                        <div className="task" key={t.id}>
-                          <div className="taskTop">
-                            <div><b>{t.title}</b><small>{t.subject}</small></div>
-                            <span className="points">نقاط نهاية اليوم</span>
+                    <h2>📚 لوحة إنجاز المواد الدراسية</h2>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
+                      {subjectProgress.map(sp => (
+                        <div key={sp.subject} style={{ padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0", background: "#ffffff" }}>
+                          <div style={{ fontWeight: "bold" }}>{sp.subject}</div>
+                          <div style={{ fontSize: "0.84rem", color: "#64748b", margin: "4px 0" }}>
+                            المهام: {sp.completed} / {sp.total} • الوقت: {formatDurationHoursMins(sp.totalMins)}
                           </div>
-                          {proofUrl && (
-                            <div style={{ marginTop: "10px" }}>
-                              <a href={proofUrl} target="_blank" rel="noreferrer" style={{ fontSize: "0.85rem", color: "#0284c7", fontWeight: "bold" }}>
-                                عرض صورة إثبات الإنجاز المرفوعة
-                              </a>
-                            </div>
-                          )}
-                          <div style={{ marginTop: "10px" }}>
-                            {sub ? (
-                              <span className={"status " + sub.status}>{sub.status === "approved" ? "معتمدة" : "قيد المراجعة"}</span>
-                            ) : (
-                              <button type="button" className="primary small" onClick={() => openProofModal(t)}>تم إنجازها (إثبات الإنجاز وإرسال للدكتور)</button>
-                            )}
+                          <div style={{ background: "#f1f5f9", height: "8px", borderRadius: "999px", overflow: "hidden" }}>
+                            <div style={{ width: `${sp.percent}%`, height: "100%", background: "#10b981" }} />
                           </div>
                         </div>
-                      );
-                    })}
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {tab === "analytics_dashboard" && (
+                  <section className="card">
+                    <h2>📊 تقرير الأداء وإحصائيات الإنجاز</h2>
+                    <div className="stats">
+                      <Stat label="تركيز اليوم (من 5 فجر)" value={formatDurationHoursMins(currentStudentFocusMinsToday)} />
+                      <Stat label="المهام المكتملة" value={currentStudentCompletedTasksCount} />
+                      <Stat label="نقاط العبادات التراكمية" value={ibadahBonus} />
+                      <Stat label="إجمالي النقاط" value={totalPoints} />
+                    </div>
+                  </section>
+                )}
+
+                {tab === "backlog_plan" && (
+                  <section className="card">
+                    <h2>خطة إنقاذ التراكمات</h2>
+                    <form onSubmit={calculateBacklog} className="form">
+                      <label>المادة<input value={backlogSubject} onChange={e => setBacklogSubject(e.target.value)} placeholder="مثال: الفيزياء" /></label>
+                      <label>عدد الدروس أو الفصول المتراكمة<input type="number" min={1} value={backlogLessons} onChange={e => setBacklogLessons(e.target.value)} required /></label>
+                      <label>عدد الأيام المتاحة للإنهاء<input type="number" min={1} value={backlogDays} onChange={e => setBacklogDays(e.target.value)} required /></label>
+                      <button type="submit" className="primary">حساب الخطة اليومية</button>
+                    </form>
+                    {backlogPlan && (
+                      <div style={{ marginTop: "14px", padding: "12px", borderRadius: "10px", background: "#ecfdf5", border: "1px solid #6ee7b7" }}>
+                        المطلوب في <b>{backlogPlan.subject}</b>: إنجاز <b>{backlogPlan.daily}</b> درس/جزء يومياً لمدة <b>{backlogPlan.days}</b> أيام لإنهاء <b>{backlogPlan.lessons}</b>.
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "ibadah" && (
+                  <section className="card">
+                    <h2>جدول العبادات وورد القرآن</h2>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "10px", marginBottom: "16px" }}>
+                      {(
+                        [
+                          ["fajr", "صلاة الفجر"],
+                          ["dhuhr", "صلاة الظهر"],
+                          ["asr", "صلاة العصر"],
+                          ["maghrib", "صلاة المغرب"],
+                          ["isha", "صلاة العشاء"],
+                          ["azkarSabah", "أذكار الصباح"],
+                          ["azkarMasaa", "أذكار المساء"],
+                          ["quran", "ورد القرآن اليومي"]
+                        ] as [keyof typeof ibadah, string][]
+                      ).map(([k, lbl]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          className={ibadah[k] ? "primary" : "secondary"}
+                          onClick={() => toggleIbadahKey(k)}
+                        >
+                          {lbl}: {ibadah[k] ? "تم ✅" : "لم يتم"}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div style={{ padding: "14px", borderRadius: "12px", background: "#f8fafc", border: "1px solid #e2e8f0", marginBottom: "14px" }}>
+                      <h3 style={{ marginTop: 0 }}>📖 متتبع الورد القرآني التلقائي</h3>
+                      <p style={{ margin: "4px 0" }}><b>ورد اليوم:</b> {todayWirdLabel}</p>
+                      <p style={{ margin: "4px 0 10px", color: "#475569" }}><b>الورد التالي:</b> {nextDayWirdLabel}</p>
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        <button type="button" className="primary" disabled={isTodayWirdCompleted} onClick={completeTodayQuranWird}>
+                          {isTodayWirdCompleted ? "تم إتمام ورد اليوم ✅" : "إتمام ورد اليوم والانتقال للتالي"}
+                        </button>
+                        <button type="button" className="secondary" onClick={() => void resetTodayIbadah()}>
+                          تصفير عبادات اليوم فقط
+                        </button>
+                      </div>
+                    </div>
                   </section>
                 )}
 
                 {tab === "live_room" && (
-                  <>
-                    <SectionGuideCard tabKey="live_room" onOpenTour={() => { setTourStepIdx(0); setTourModalOpen(true); }} />
-                    <section className="card" style={{ border: "2px solid #10b981", marginBottom: "16px" }}>
-                      <h2>من يذاكرون الآن في هذه اللحظة (الحالة النشطة)</h2>
-                      <p className="muted" style={{ marginBottom: "15px" }}>هنا يظهر الطلاب الذين يشغلون مؤقت المذاكرة حالياً:</p>
-                      {currentlyStudying.length === 0 ? (
-                        <Empty>لا توجد جلسات مذاكرة نشطة حالياً. شغل مؤقت إحدى مهامك لتدخل قائمة النشطين الآن!</Empty>
-                      ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                          {currentlyStudying.map((st, i) => (
-                            <div key={st.id || i} style={{ background: "#f0fdf4", border: "1px solid #10b981", padding: "12px 16px", borderRadius: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                              <div>
-                                <b style={{ color: "#065f46" }}>{st.name} (يذاكر الآن)</b>
-                                <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: "3px" }}>
-                                  إجمالي مذاكرته اليوم: <b>{formatDurationHoursMins(st.totalDayMins)}</b> · الجلسة الحالية: {formatDurationHoursMins(st.currentSessionMins)}
-                                </div>
-                              </div>
-                              <span style={{ background: "#10b981", color: "#fff", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
-                                إجمالي اليوم: {formatDurationHoursMins(st.totalDayMins)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-
-                    <section className="card" style={{ marginBottom: "16px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                        <h2 style={{ margin: 0 }}>سجل إنجازات وجلسات اليوم (من 5 الفجر)</h2>
-                        <span style={{ background: "#eff6ff", color: "#1d4ed8", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>
-                          يوم المذاكرة: {currentStudyDayKey}
-                        </span>
-                      </div>
-                      <p className="muted" style={{ marginBottom: "15px" }}>إجمالي وقت المذاكرة والتركيز لكل طالب منذ بداية اليوم الساعة 5:00 فجراً بالاسم والوقت الفعلي:</p>
-                      {todayStats.length === 0 ? (
-                        <Empty>مفيش حد سجل جلسات مذاكرة النهارده لسه.</Empty>
-                      ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                          {todayStats.map(([uid, info], idx) => {
-                            const isMe = uid === session?.user?.id;
-                            return (
-                              <div
-                                className="listrow"
-                                key={uid}
-                                style={{
-                                  alignItems: "center",
-                                  background: isMe ? "#f0f9ff" : "transparent",
-                                  borderRadius: "10px",
-                                  padding: "10px 14px",
-                                  border: isMe ? "1px solid #38bdf8" : "1px solid #e2e8f0"
-                                }}
-                              >
-                                <div>
-                                  <b>
-                                    {idx === 0 ? "🥇 الأول: " : `${idx + 1}. `}
-                                    {info.name}
-                                    {isMe ? " (أنتِ)" : ""}
-                                  </b>
-                                </div>
-                                <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                                  <span className="points">معتمد: {formatDurationHoursMins(info.totalMins)}</span>
-                                  {isDoctor && (() => {
-                                    const unapprovedSess = liveSessions.find(
-                                      (ls: any) =>
-                                        ls.student_id === uid &&
-                                        (ls.study_day || (ls.started_at ? getStudyDayKey(ls.started_at) : "")) === currentStudyDayKey &&
-                                        (Number(ls.focus_minutes) || 0) > 0 &&
-                                        getSessionApprovedMinutes(ls) === 0
-                                    );
-                                    if (!unapprovedSess) return null;
-                                    const cappedRaw = Math.min(MAX_SINGLE_SESSION_MINUTES, Number(unapprovedSess.focus_minutes) || 0);
-                                    return (
-                                      <button
-                                        type="button"
-                                        className="primary small"
-                                        style={{ background: "#10b981", color: "#fff" }}
-                                        disabled={approvingSessionId === unapprovedSess.id}
-                                        onClick={() => void handleDoctorApproveSession(unapprovedSess, cappedRaw)}
-                                      >
-                                        {approvingSessionId === unapprovedSess.id ? "جارٍ الاعتماد..." : `اعتماد (${formatDurationHoursMins(cappedRaw)})`}
-                                      </button>
-                                    );
-                                  })()}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </section>
-
-                    {isDoctor && (
-                      <section className="card" style={{ border: "2px solid #0284c7", background: "#f8fafc" }}>
-                        <h3 style={{ marginTop: 0, color: "#0f172a" }}>اعتماد ساعات الجلسات المسجلة اليوم (حد أقصى 120 دقيقة للجلسة)</h3>
-                        <p className="muted" style={{ marginBottom: "12px" }}>
-                          الساعات المعتمدة فقط هي التي تُحسب في ترتيب اليوم والأوسمة.
-                        </p>
-                        {(() => {
-                          const daySessions = liveSessions.filter(
-                            (ls: any) =>
-                              (ls.study_day || (ls.started_at ? getStudyDayKey(ls.started_at) : "")) === currentStudyDayKey &&
-                              (Number(ls.focus_minutes) || 0) > 0
-                          );
-                          if (daySessions.length === 0) {
-                            return <Empty>لا توجد جلسات مسجلة اليوم بانتظار الاعتماد.</Empty>;
-                          }
-                          return (
-                            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                              {daySessions.slice(0, 20).map((ls: any, idx: number) => {
-                                const rawM = Number(ls.focus_minutes) || 0;
-                                const cappedM = Math.min(MAX_SINGLE_SESSION_MINUTES, rawM);
-                                const approvedM = getSessionApprovedMinutes(ls);
-                                const isDoneApproved = approvedM > 0;
-                                return (
-                                  <div key={ls.id || idx} className="listrow" style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: "10px", padding: "10px 14px", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                                    <div>
-                                      <b>{ls.student?.full_name || "طالبة"}</b>
-                                      <small style={{ display: "block", color: "#475569" }}>
-                                        {ls.session_note || ls.subject || "جلسة مهمة"} · المسجل: {formatDurationHoursMins(rawM)} (الحد المسموح: {formatDurationHoursMins(cappedM)})
-                                      </small>
-                                    </div>
-                                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                                      <span className="points">
-                                        {isDoneApproved ? `معتمد: ${formatDurationHoursMins(approvedM)}` : "بانتظار الاعتماد"}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        className="primary small"
-                                        style={{ background: "#10b981", color: "#fff" }}
-                                        disabled={approvingSessionId === ls.id}
-                                        onClick={() => void handleDoctorApproveSession(ls, cappedM)}
-                                      >
-                                        {approvingSessionId === ls.id ? "جارٍ..." : isDoneApproved ? "تأكيد الاعتماد" : "اعتماد الساعات"}
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          );
-                        })()}
-                      </section>
-                    )}
-                  </>
-                )}
-
-                {tab === "discussions" && (
-                  <>
-                    <SectionGuideCard tabKey="discussions" onOpenTour={() => { setTourStepIdx(0); setTourModalOpen(true); }} />
-                    <section className="card">
-                      <h2>منتدى وجروب المناقشات وتبادل الخبرات</h2>
-                      <p className="muted" style={{ marginBottom: "15px" }}>مكان مخصص لطرح الأسئلة، الأفكار، ومناقشة مسائل المواد الدراسية مع الدكتور والزملاء.</p>
-                      <form className="form" onSubmit={addDiscussion} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
-                        <h3>طرح موضوع أو سؤال جديد للمناقشة</h3>
-                        <label>عنوان الموضوع أو السؤال<input value={newDiscTitle} onChange={e => setNewDiscTitle(e.target.value)} required placeholder="مثال: استفسار في مسألة كيمياء أو شرح فقه" /></label>
-                        <label>التفاصيل<textarea value={newDiscBody} onChange={e => setNewDiscBody(e.target.value)} placeholder="اكتب تفاصيل سؤالك أو موضوعك هنا ليراه الزملاء والدكتور..." /></label>
-                        <button type="submit" className="primary small" style={{ marginTop: "5px" }}>نشر في جروب المناقشة</button>
-                      </form>
-
-                      {discussions.length === 0 ? (
-                        <Empty>لا توجد مناقشات نشطة حالياً. ابدأ بطرح أول سؤال أو فكرة!</Empty>
-                      ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                          {discussions.map(d => (
-                            <div key={d.id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "14px", borderRadius: "12px" }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px" }}>
-                                <b style={{ color: "#101b36" }}>{d.title}</b>
-                                <small style={{ color: "#64748b" }}>{d.student?.full_name || "مشارِك"}</small>
-                              </div>
-                              <p style={{ margin: "5px 0 0", fontSize: "0.9rem", color: "#334155" }}>{d.body}</p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  </>
-                )}
-
-                {tab === "reports" && !isDoctor && (
                   <section className="card">
-                    <h2>تقارير الأداء وإنجازاتك</h2>
-                    {studentReports.length === 0 ? (
-                      <Empty>لا توجد تقارير مسجلة بعد. تواصل مع الدكتور للمزيد من التوجيهات.</Empty>
+                    <h2>غرفة المذاكرة وساعة التركيز</h2>
+                    <div className="stats" style={{ marginBottom: "14px" }}>
+                      <Stat label="وضع المؤقت" value={pomoMode === "focus" ? "تركيز (60د)" : "راحة (10د)"} />
+                      <Stat label="العد التنازلي" value={formatClockFromSeconds(pomoSeconds)} />
+                      <Stat label="المذاكرون الآن" value={currentlyStudying.length} />
+                    </div>
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "18px" }}>
+                      <button type="button" className="primary" onClick={() => void handleTogglePomo()}>
+                        {pomoRunning ? "إيقاف مؤقت" : "بدء ساعة التركيز"}
+                      </button>
+                      <button type="button" className="secondary" onClick={() => handleResetPomo("focus")}>إعادة ضبط التركيز</button>
+                      <button type="button" className="secondary" onClick={() => handleResetPomo("break")}>بدء راحة 10 دقائق</button>
+                    </div>
+
+                    <h3>المذاكرون الآن</h3>
+                    {currentlyStudying.length === 0 ? (
+                      <p className="muted">لا يوجد طلاب يذاكرون الآن.</p>
                     ) : (
-                      studentReports.map((r, i) => (
-                        <div key={i} className="task">
-                          <b>{r.title || r.report_title || "تقرير أداء"}</b>
-                          <p style={{ whiteSpace: "pre-wrap", lineHeight: "1.8" }}>{r.summary || r.report_body || ""}</p>
-                        </div>
-                      ))
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginBottom: "18px" }}>
+                        {currentlyStudying.map(st => (
+                          <div key={st.id} style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid #e2e8f0", background: "#f0fdf4", display: "flex", justifyContent: "space-between" }}>
+                            <b>{st.name}</b>
+                            <span>الجلسة: {formatDurationHoursMins(st.currentSessionMins)} • إجمالي اليوم: {formatDurationHoursMins(st.totalDayMins)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <h3>سجل جلسات اليوم (من 5:00 فجراً)</h3>
+                    {todayStats.length === 0 ? (
+                      <p className="muted">لا توجد جلسات مسجلة اليوم بعد.</p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {todayStats.map(([uid, info], idx) => (
+                          <div key={uid} style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between" }}>
+                            <span><b>#{idx + 1}</b> {info.name}</span>
+                            <b>{formatDurationHoursMins(info.totalMins)}</b>
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </section>
                 )}
 
-                {tab === "doctor_chat" && !isDoctor && (
+                {tab === "student_ai" && (
                   <section className="card">
-                    <h2>تواصل مع الدكتور / اسأل الدكتور</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>أسئلتك واستفساراتك هنا خاصة وترسل بشكل مباشر إلى الدكتور ليطلع عليها ويرد عليك.</p>
-                    <form className="form" onSubmit={sendDoctorMessage} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
-                      <h3>إرسال رسالة أو استفسار خاص للدكتور</h3>
-                      <label>عنوان الرسالة أو السؤال<input value={doctorMsgTitle} onChange={e => setDoctorMsgTitle(e.target.value)} required placeholder="مثال: استفسار بخصوص جدول المذاكرة اليوم" /></label>
-                      <label>تفاصيل الرسالة<textarea value={doctorMsgBody} onChange={e => setDoctorMsgBody(e.target.value)} placeholder="اكتب سؤالك أو استفسارك هنا وسيطلع عليه الدكتور..." /></label>
-                      <button type="submit" className="primary small" style={{ marginTop: "5px" }}>إرسال للدكتور</button>
+                    <h2>مساعد المذاكرة الذكي (AI)</h2>
+                    <form onSubmit={handleStudentAiSubmit} className="form">
+                      <label>الوضع
+                        <select value={studentAiMode} onChange={e => setStudentAiMode(e.target.value as "explain" | "organize")}>
+                          <option value="explain">شرح وتبسيط مفهوم</option>
+                          <option value="organize">تنظيم وتقسيم مهام</option>
+                        </select>
+                      </label>
+                      <label>اكتب سؤالك أو خطتك
+                        <textarea rows={4} value={studentAiPrompt} onChange={e => setStudentAiPrompt(e.target.value)} placeholder="اكتب ما تريد شرحه أو تنظيمه..." required />
+                      </label>
+                      <button type="submit" className="primary" disabled={studentAiLoading}>
+                        {studentAiLoading ? "جارٍ التفكير..." : "إرسال للمساعد الذكي"}
+                      </button>
+                    </form>
+                    {studentAiReply && (
+                      <div style={{ marginTop: "14px", padding: "12px", borderRadius: "10px", background: "#f8fafc", border: "1px solid #cbd5e1", whiteSpace: "pre-line" }}>
+                        {studentAiReply}
+                      </div>
+                    )}
+                    {studentAiTasks.length > 0 && (
+                      <div style={{ marginTop: "12px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {studentAiTasks.map((item, idx) => (
+                          <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                            <span><b>{item.subject}:</b> {item.title}</span>
+                            <button type="button" className="secondary" onClick={() => void addSuggestedTaskToBoard(item)}>إضافة للمهام</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "weekly_req" && (
+                  <section className="card">
+                    <h2>طلب جدول أسبوعي من الدكتور</h2>
+                    <form onSubmit={submitWeeklyScheduleRequest} className="form" style={{ marginBottom: "16px" }}>
+                      <label>المواد المطلوبة<input value={reqSubjects} onChange={e => setReqSubjects(e.target.value)} required /></label>
+                      <label>الساعات المتاحة يومياً<input value={reqHours} onChange={e => setReqHours(e.target.value)} required /></label>
+                      <label>التراكمات (اختياري)<input value={reqBacklogs} onChange={e => setReqBacklogs(e.target.value)} /></label>
+                      <label>ملاحظات إضافية<textarea rows={3} value={reqNotes} onChange={e => setReqNotes(e.target.value)} /></label>
+                      <button type="submit" className="primary" disabled={reqSending}>{reqSending ? "جارٍ الإرسال..." : "إرسال الطلب"}</button>
+                    </form>
+
+                    <h3>تقرير اليوم وخطة الغد</h3>
+                    <div style={{ marginBottom: "10px", display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      <button type="button" className="secondary" onClick={importCompletedTasksIntoAchievement}>استيراد المهام المكتملة</button>
+                      <button type="button" className="secondary" onClick={addAchievementRow}>+ سطر إنجاز</button>
+                      <button type="button" className="secondary" onClick={addTomorrowPlanRow}>+ سطر خطة الغد</button>
+                    </div>
+                    {todayAchievementRows.map(r => (
+                      <div key={r.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "6px", marginBottom: "8px" }}>
+                        <select value={r.subject} onChange={e => updateAchievementRow(r.id, "subject", e.target.value)}>
+                          {availableSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                        <select value={r.activityType} onChange={e => updateAchievementRow(r.id, "activityType", e.target.value)}>
+                          {activityTypes.map(a => <option key={a} value={a}>{a}</option>)}
+                        </select>
+                        <input value={r.sourceBook} onChange={e => updateAchievementRow(r.id, "sourceBook", e.target.value)} placeholder="الكتاب / المصدر" />
+                        <input value={r.completedCount} onChange={e => updateAchievementRow(r.id, "completedCount", e.target.value)} placeholder="الكمية / عدد الأسئلة" />
+                        <button type="button" className="logout" onClick={() => removeAchievementRow(r.id)}>حذف</button>
+                      </div>
+                    ))}
+                    {tomorrowPlanRows.map(r => (
+                      <div key={r.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "6px", marginBottom: "8px" }}>
+                        <select value={r.subject} onChange={e => updateTomorrowPlanRow(r.id, "subject", e.target.value)}>
+                          {availableSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                        <input value={r.sourceBook} onChange={e => updateTomorrowPlanRow(r.id, "sourceBook", e.target.value)} placeholder="الكتاب / المصدر للغد" />
+                        <input value={r.planDetails} onChange={e => updateTomorrowPlanRow(r.id, "planDetails", e.target.value)} placeholder="تفاصيل خطة الغد" />
+                        <button type="button" className="logout" onClick={() => removeTomorrowPlanRow(r.id)}>حذف</button>
+                      </div>
+                    ))}
+                    <input value={platformSyncNotes} onChange={e => setPlatformSyncNotes(e.target.value)} placeholder="ملاحظات إضافية..." style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", marginBottom: "10px" }} />
+                    <pre style={{ background: "#f8fafc", padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0", whiteSpace: "pre-wrap", fontSize: "0.84rem" }}>{aiCopyPayloadText}</pre>
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "10px" }}>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(aiCopyPayloadText);
+                            setCopiedAiPayload(true);
+                            setMessage("تم نسخ التقرير الكامل!");
+                            window.setTimeout(() => setCopiedAiPayload(false), 2000);
+                          } catch (_e) {}
+                        }}
+                      >
+                        {copiedAiPayload ? "تم النسخ ✅" : "نسخ التقرير"}
+                      </button>
+                      <button type="button" className="primary" disabled={sendingDailyPayload} onClick={() => void sendStructuredDailyReportToDoctor()}>
+                        {sendingDailyPayload ? "جارٍ الإرسال..." : "إرسال تقرير اليوم للدكتور"}
+                      </button>
+                    </div>
+                  </section>
+                )}
+
+                {tab === "discussions" && (
+                  <section className="card">
+                    <h2>منتدى المناقشات</h2>
+                    <form onSubmit={addDiscussion} className="form" style={{ marginBottom: "16px" }}>
+                      <label>عنوان الموضوع<input value={newDiscTitle} onChange={e => setNewDiscTitle(e.target.value)} required /></label>
+                      <label>تفاصيل النقاش<textarea rows={3} value={newDiscBody} onChange={e => setNewDiscBody(e.target.value)} /></label>
+                      <button type="submit" className="primary">نشر الموضوع</button>
+                    </form>
+                    {discussions.length === 0 ? (
+                      <p className="muted">لا توجد مناقشات بعد.</p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        {discussions.map(d => (
+                          <div key={d.id} style={{ padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                            <b>{d.title}</b> <small className="muted">({d.student?.full_name || "مشارِك"})</small>
+                            {d.body && <p style={{ margin: "6px 0 0", whiteSpace: "pre-line" }}>{d.body}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "reports" && (
+                  <section className="card">
+                    <h2>تقارير الأداء</h2>
+                    {studentReports.length === 0 ? (
+                      <p className="muted">لا توجد تقارير مرسلة لك حتى الآن.</p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        {studentReports.map(r => (
+                          <div key={r.id} style={{ padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0", background: "#f8fafc" }}>
+                            <b>{r.title || "تقرير"}</b>
+                            <pre style={{ margin: "6px 0 0", whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{r.summary}</pre>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "doctor_chat" && (
+                  <section className="card">
+                    <h2>تواصل مع الدكتور</h2>
+                    <form onSubmit={sendDoctorMessage} className="form">
+                      <label>عنوان الرسالة<input value={doctorMsgTitle} onChange={e => setDoctorMsgTitle(e.target.value)} required /></label>
+                      <label>نص الرسالة<textarea rows={4} value={doctorMsgBody} onChange={e => setDoctorMsgBody(e.target.value)} required /></label>
+                      <button type="submit" className="primary">إرسال للدكتور</button>
                     </form>
                   </section>
                 )}
 
                 {tab === "competitions" && (
-                  <>
-                    <SectionGuideCard tabKey="competitions" onOpenTour={() => { setTourStepIdx(0); setTourModalOpen(true); }} />
-                    <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-                      <section className="card" style={{ border: "2px solid #f59e0b", background: "#fffbeb" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
-                          <h2 style={{ margin: 0, color: "#92400e" }}>🏅 إنجاز اليوم وأوسمة التكريم (يتجدد كل يوم 5 الفجر)</h2>
-                          <span style={{ background: "#fef3c7", color: "#92400e", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>
-                            يوم المذاكرة: {currentStudyDayKey}
-                          </span>
-                        </div>
-                        <p className="muted" style={{ marginBottom: "12px" }}>
-                          يُحسب من الساعة 5:00 فجراً ويتجدد تلقائياً كل يوم الساعة 5:00 فجراً لتكريم أكثر بطل التزاماً اليوم.
-                        </p>
-
-                        {pinnedDayHonoreeId && (
-                          <div style={{ background: "#fef3c7", border: "1px solid #d97706", borderRadius: "12px", padding: "12px 16px", marginBottom: "14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                            <div>
-                              <b style={{ color: "#78350f" }}>🎖️ وسام تكريم اليوم المثبت من الدكتور: {pinnedHonoreeName}</b>
-                              <small style={{ display: "block", color: "#92400e" }}>تكريم رسمي ليوم المذاكرة {currentStudyDayKey}</small>
-                            </div>
+                  <section className="card">
+                    <h2>المنافسات وأبطال الأسبوع</h2>
+                    <h3>أبطال اليوم (من 5:00 فجراً)</h3>
+                    {dailyHonorStats.length === 0 ? (
+                      <p className="muted">لا توجد ساعات تركيز مسجلة اليوم بعد.</p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginBottom: "16px" }}>
+                        {dailyHonorStats.map(([uid, info], idx) => (
+                          <div key={uid} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", borderRadius: "10px", border: "1px solid #e2e8f0", flexWrap: "wrap", gap: "8px" }}>
+                            <span><b>#{idx + 1}</b> {info.name} — <b>{formatDurationHoursMins(info.totalMins)}</b></span>
                             {isDoctor && (
-                              <button
-                                type="button"
-                                className="soft small"
-                                onClick={() => {
-                                  setPinnedDayHonoreeId("");
-                                  try { localStorage.removeItem("qemma_pinned_day_honoree"); } catch (_e) {}
-                                }}
-                              >
-                                إلغاء التثبيت
+                              <button type="button" className="secondary" disabled={honoringStudentId === uid} onClick={() => void pinDailyMedal(uid)}>
+                                {pinnedDayHonoreeId === uid ? "وسام اليوم مثبّت 🏅" : "تثبيت وسام اليوم"}
                               </button>
                             )}
                           </div>
-                        )}
+                        ))}
+                      </div>
+                    )}
 
-                        {isDoctor && (
-                          <div style={{ background: "#ffffff", border: "1px solid #fde68a", borderRadius: "12px", padding: "14px", marginBottom: "14px" }}>
-                            <b style={{ display: "block", color: "#92400e", marginBottom: "8px", fontSize: "0.92rem" }}>
-                              تثبيت وسام تكريم اليوم لطالب معين:
-                            </b>
-                            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
-                              <select
-                                value={pinnedDayHonoreeId}
-                                onChange={e => setPinnedDayHonoreeId(e.target.value)}
-                                style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", minWidth: "220px", background: "#fff" }}
-                              >
-                                <option value="">-- اختر الطالب المكرّم اليوم --</option>
-                                {members.filter(m => m.status === "active").map(m => (
-                                  <option key={m.student_id} value={m.student_id}>
-                                    {m.student?.full_name || m.student_id}
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                className="primary small"
-                                disabled={!pinnedDayHonoreeId || honoringStudentId === pinnedDayHonoreeId}
-                                onClick={() => pinDailyMedal(pinnedDayHonoreeId)}
-                              >
-                                {honoringStudentId ? "جارٍ التثبيت..." : "تثبيت وسام تكريم اليوم لهذا الطالب"}
-                              </button>
-                            </div>
+                    <h3>أبطال الأسبوع (آخر 7 أيام)</h3>
+                    {weeklyHonorStats.length === 0 ? (
+                      <p className="muted">لا توجد بيانات أسبوعية بعد.</p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginBottom: "16px" }}>
+                        {weeklyHonorStats.map(([uid, info], idx) => (
+                          <div key={uid} style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                            <span><b>#{idx + 1}</b> {info.name}</span>
+                            <b>{formatDurationHoursMins(info.totalMins)}</b>
                           </div>
-                        )}
-
-                        {dailyHonorStats.length === 0 ? (
-                          <Empty>لم يسجل أحد وقت مذاكرة في يوم المذاكرة الحالي بعد — ابدأوا من 5 الفجر وكونوا أول الأبطال!</Empty>
-                        ) : (
-                          dailyHonorStats.map(([uid, info], idx) => {
-                            const isPinned = pinnedDayHonoreeId === uid;
-                            return (
-                              <div
-                                className="listrow"
-                                key={uid}
-                                style={{
-                                  background: isPinned ? "#fde68a" : idx === 0 ? "#fef3c7" : "#ffffff",
-                                  borderRadius: "10px",
-                                  padding: "10px 14px",
-                                  marginBottom: "8px",
-                                  alignItems: "center",
-                                  gap: "10px",
-                                  flexWrap: "wrap"
-                                }}
-                              >
-                                <div>
-                                  <b>
-                                    {isPinned ? "🎖️ وسام الدكتور المثبت: " : idx === 0 ? "🥇 بطل اليوم: " : idx === 1 ? "🥈 المركز الثاني: " : idx === 2 ? "🥉 المركز الثالث: " : "⭐ بطل ملتزم: "}
-                                    {info.name}
-                                  </b>
-                                </div>
-                                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                                  <span className="points">{formatDurationHoursMins(info.totalMins)}</span>
-                                  {isDoctor && (
-                                    <button
-                                      type="button"
-                                      className="primary small"
-                                      disabled={honoringStudentId === uid}
-                                      onClick={() => pinDailyMedal(uid)}
-                                    >
-                                      {honoringStudentId === uid ? "جارٍ..." : "تثبيت وسام اليوم"}
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })
-                        )}
-                      </section>
-
-                      <div className="grid2">
-                        <section className="card" style={{ borderRight: "4px solid #3b82f6" }}>
-                          <h2>🏆 إنجاز الأسبوع (لوحده)</h2>
-                          <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي وقت التركيز خلال آخر 7 أيام.</p>
-                          {weeklyHonorStats.length === 0 ? (
-                            <Empty>لا توجد إنجازات أسبوعية مسجلة بعد.</Empty>
-                          ) : (
-                            weeklyHonorStats.map(([uid, info], idx) => (
-                              <div className="listrow" key={uid}>
-                                <div><b>{idx === 0 ? "🏆 بطل الأسبوع: " : "متميز: "} {info.name}</b></div>
-                                <span className="points">{formatDurationHoursMins(info.totalMins)}</span>
-                              </div>
-                            ))
-                          )}
-                        </section>
-
-                        <section className="card" style={{ borderRight: "4px solid #10b981" }}>
-                          <h2>🗓️ إنجاز الشهر (لوحده)</h2>
-                          <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي وقت التركيز خلال الشهر الحالي.</p>
-                          {monthlyHonorStats.length === 0 ? (
-                            <Empty>لا توجد إنجازات شهرية مسجلة بعد.</Empty>
-                          ) : (
-                            monthlyHonorStats.map(([uid, info], idx) => (
-                              <div className="listrow" key={uid}>
-                                <div><b>{idx === 0 ? "👑 بطل الشهر: " : "مثابر: "} {info.name}</b></div>
-                                <span className="points">{formatDurationHoursMins(info.totalMins)}</span>
-                              </div>
-                            ))
-                          )}
-                        </section>
+                        ))}
                       </div>
+                    )}
 
-                      <section className="card">
-                        <h2>🌟 لوحة الشرف العامة (إجمالي النقاط)</h2>
-                        {leaderboard.length === 0 ? (
-                          <Empty>لا توجد نقاط مسجلة بعد.</Empty>
-                        ) : (
-                          leaderboard.map((l, idx) => {
-                            const displayName =
-                              l.student_name ||
-                              l.full_name ||
-                              l.name ||
-                              members.find(m => m.student_id === l.student_id)?.student?.full_name ||
-                              "طالب";
-                            const rankLabel =
-                              idx === 0
-                                ? "🥇 الأول: "
-                                : idx === 1
-                                ? "🥈 الثاني: "
-                                : idx === 2
-                                ? "🥉 الثالث: "
-                                : `${idx + 1}. `;
-                            return (
-                              <div className="listrow" key={l.student_id || idx}>
-                                <div><b>{rankLabel}{displayName}</b></div>
-                                <span className="points">{(Number(l.total_points) || 0) > 0 ? Number(l.total_points) : (bonusPointsByStudent[l.student_id] ?? 0)} نقطة</span>
-                              </div>
-                            );
-                          })
-                        )}
-                      </section>
-                    </div>
-                  </>
-                )}
-
-                {tab === "notifications" && !isDoctor && (
-                  <section className="card">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "14px" }}>
-                      <h2 style={{ margin: 0 }}>الإشعارات ورسائل التشجيع وردود الدكتور</h2>
-                      {notifications.length > 0 && (
-                        <button type="button" className="soft small" onClick={markAllNotificationsRead}>
-                          تحديد الكل كمقروء
-                        </button>
-                      )}
-                    </div>
-                    {notifications.length === 0 ? <Empty>لا توجد إشعارات جديدة.</Empty> : notifications.map(n => (
-                      <div
-                        key={n.id}
-                        className="task"
-                        style={{ opacity: n.is_read ? 0.72 : 1, borderRight: n.is_read ? "3px solid #cbd5e1" : "3px solid #0284c7" }}
-                      >
-                        <b>{n.title || "تنبيه"} {n.is_read ? <small style={{ color: "#64748b" }}>(مقروء)</small> : null}</b>
-                        <p>{n.body}</p>
+                    <h3>أبطال الشهر الحالي</h3>
+                    {monthlyHonorStats.length === 0 ? (
+                      <p className="muted">لا توجد بيانات شهرية بعد.</p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {monthlyHonorStats.map(([uid, info], idx) => (
+                          <div key={uid} style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                            <span><b>#{idx + 1}</b> {info.name}</span>
+                            <b>{formatDurationHoursMins(info.totalMins)}</b>
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
                   </section>
                 )}
 
-                {tab === "profile" && !isDoctor && (
+                {tab === "notifications" && (
+                  <section className="card">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                      <h2 style={{ margin: 0 }}>الإشعارات</h2>
+                      <button type="button" className="secondary" onClick={() => void markAllNotificationsRead()}>تحديد الكل كمقروء</button>
+                    </div>
+                    {notifications.length === 0 ? (
+                      <p className="muted">لا توجد إشعارات.</p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {notifications.map(n => (
+                          <div key={n.id} style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid #e2e8f0", background: n.is_read ? "#ffffff" : "#eff6ff" }}>
+                            <b>{n.title}</b>
+                            {n.body && <p style={{ margin: "4px 0 0" }}>{n.body}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {tab === "profile" && (
                   <section className="card">
                     <h2>ملفي الشخصي</h2>
                     <p><b>الاسم:</b> {profile.full_name}</p>
-                    <p><b>المستوى الحالي:</b> {levelInfo.title}</p>
-                    <p><b>إجمالي النقاط:</b> {totalPoints} نقطة</p>
+                    <p><b>اللقب المفعّل:</b> {selectedBadgeTitle}</p>
+                    <p><b>المستوى:</b> {levelInfo.title} ({levelInfo.stage})</p>
+                    <p><b>مجموع النقاط:</b> {totalPoints}</p>
                   </section>
                 )}
 
-                {tab === "ibadah" && !isDoctor && (
+                {tab === "doctor_ai" && isDoctor && (
                   <section className="card">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
-                      <h2 style={{ margin: 0 }}>جدول العبادات اليومي والأذكار (+10 نقاط لكل عبادة)</h2>
-                      <button type="button" className="soft small" onClick={resetTodayIbadah}>
-                        🔄 تحديث جدول العبادات لليوم الجديد
-                      </button>
-                    </div>
-
-                    <div style={{ background: "#0f172a", border: "1px solid #10b981", borderRadius: "14px", padding: "16px", marginBottom: "18px", color: "#f8fafc" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
-                        <h3 style={{ margin: 0, color: "#34d399" }}>📖 متابعة ورد القرآن اليومي التلقائية</h3>
-                        <span style={{ background: "rgba(16, 185, 129, 0.15)", color: "#34d399", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
-                          الخطوة رقم: {quranTracker.stepIndex + 1}
-                        </span>
-                      </div>
-
-                      <p style={{ margin: "0 0 6px", fontSize: "0.95rem" }}>
-                        <b>وردك الحالي:</b> <span style={{ color: "#fbbf24" }}>{todayWirdLabel}</span>
-                      </p>
-                      <p style={{ margin: "0 0 12px", fontSize: "0.85rem", color: "#94a3b8" }}>
-                        <b>الورد التالي بعد إتمامه:</b> {nextDayWirdLabel}
-                      </p>
-
-                      <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "12px" }}>
-                        <button
-                          type="button"
-                          className="primary small"
-                          disabled={isTodayWirdCompleted}
-                          onClick={completeTodayQuranWird}
-                        >
-                          {isTodayWirdCompleted ? "✅ تم إتمام ورد اليوم (+10 نقاط)" : "إتمام الورد والانتقال للتالي (+10 نقاط)"}
+                    <h2>لوحة الـ AI (جداول وتقارير)</h2>
+                    {scheduleRequests.length > 0 && (
+                      <label style={{ display: "block", marginBottom: "12px" }}>
+                        اختيار طلب جدول أسبوعي وارد
+                        <select value={docSelectedRequestId} onChange={e => handleSelectScheduleRequest(e.target.value)}>
+                          <option value="">— اختر طلباً —</option>
+                          {scheduleRequests.map(r => (
+                            <option key={r.id} value={r.id}>{r.student?.full_name || "طالب"} — {r.subjects}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <form onSubmit={handleDoctorAiGenerate} className="form">
+                      <label>النوع
+                        <select value={docAiAction} onChange={e => setDocAiAction(e.target.value as "weekly_schedule" | "daily_report")}>
+                          <option value="daily_report">تقرير يومي</option>
+                          <option value="weekly_schedule">جدول أسبوعي</option>
+                        </select>
+                      </label>
+                      <label>الطالب
+                        <select value={docTargetStudentId} onChange={e => autofillStudentDayData(e.target.value)}>
+                          <option value="">— اختر الطالب —</option>
+                          {smartAnalytics.map(st => (
+                            <option key={st.studentId} value={st.studentId}>{st.studentName}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>عنوان التقرير أو الجدول<input value={docReportTitle} onChange={e => setDocReportTitle(e.target.value)} /></label>
+                      <label>المواد / المهام<textarea rows={2} value={docSubjects} onChange={e => setDocSubjects(e.target.value)} /></label>
+                      <label>الساعات / الوقت<input value={docHours} onChange={e => setDocHours(e.target.value)} /></label>
+                      <label>التراكمات<input value={docBacklogs} onChange={e => setDocBacklogs(e.target.value)} /></label>
+                      <label>ملاحظات<textarea rows={2} value={docNotes} onChange={e => setDocNotes(e.target.value)} /></label>
+                      <button type="submit" className="primary" disabled={docAiLoading}>{docAiLoading ? "جارٍ التوليد..." : "توليد النص"}</button>
+                    </form>
+                    {docGeneratedText && (
+                      <div style={{ marginTop: "14px" }}>
+                        <textarea rows={8} value={docGeneratedText} onChange={e => setDocGeneratedText(e.target.value)} style={{ width: "100%", padding: "10px", borderRadius: "10px", border: "1px solid #cbd5e1" }} />
+                        <button type="button" className="primary" style={{ marginTop: "8px" }} disabled={docSendingReport || !docTargetStudentId} onClick={() => void sendGeneratedToStudent()}>
+                          {docSendingReport ? "جارٍ الإرسال..." : "إرسال للطالب"}
                         </button>
                       </div>
+                    )}
+                  </section>
+                )}
 
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px", paddingTop: "10px", borderTop: "1px solid #334155" }}>
-                        <label style={{ fontSize: "0.8rem", color: "#cbd5e1" }}>
-                          نظام الورد
-                          <select
-                            value={quranTracker.unitType}
-                            onChange={e => saveQuranTracker({
-                              ...quranTracker,
-                              unitType: e.target.value as "quarter" | "page" | "half_juz",
-                              stepIndex: 0
-                            })}
-                            style={{ display: "block", width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569" }}
-                          >
-                            <option value="quarter">أرباع (حزب / ربع)</option>
-                            <option value="page">صفحات المصحف</option>
-                            <option value="half_juz">نصف جزء</option>
-                          </select>
-                        </label>
+                {tab === "daily_report" && isDoctor && (
+                  <section className="card">
+                    <h2>📋 إرسال تقرير اليوم للطالب</h2>
+                    <form onSubmit={sendStudentAchievementReport} className="form">
+                      <label>اختر الطالب
+                        <select value={achStudentId} onChange={e => setAchStudentId(e.target.value)} required>
+                          <option value="">— اختر الطالب —</option>
+                          {smartAnalytics.map(st => (
+                            <option key={st.studentId} value={st.studentId}>{st.studentName}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>نقاط إضافية/معتمدة (اختياري)<input type="number" value={achPointsInput} onChange={e => setAchPointsInput(e.target.value)} /></label>
+                      <label>رسالة أو ملاحظة للدكتور (اختياري)<textarea rows={3} value={achDoctorNote} onChange={e => setAchDoctorNote(e.target.value)} /></label>
+                      <button type="submit" className="primary" disabled={achSending}>{achSending ? "جارٍ الإرسال..." : "إرسال تقرير الإنجاز"}</button>
+                    </form>
+                  </section>
+                )}
 
-                        <label style={{ fontSize: "0.8rem", color: "#cbd5e1" }}>
-                          بداية الورد المخصص (اختياري)
-                          <input
-                            value={quranTracker.customStartLabel}
-                            onChange={e => saveQuranTracker({
-                              ...quranTracker,
-                              customStartLabel: e.target.value,
-                              stepIndex: 0
-                            })}
-                            placeholder="مثال: البقرة — الربع الأول"
-                            style={{ display: "block", width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569" }}
-                          />
-                        </label>
-                      </div>
-                    </div>
-
-                    <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px" }}>
-                      <button type="button" className="soft small" onClick={() => setAzkarModalType("sabah")}>
-                        ☀️ عرض صورة أذكار الصباح
-                      </button>
-                      <button type="button" className="soft small" onClick={() => setAzkarModalType("masaa")}>
-                        🌙 عرض صورة أذكار المساء
-                      </button>
-                    </div>
-
+                {tab === "smart_analytics" && isDoctor && (
+                  <section className="card">
+                    <h2>📊 لوحة إحصائيات الطلاب</h2>
                     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                      {[
-                        { key: "fajr", label: "صلاة الفجر في وقتها" },
-                        { key: "dhuhr", label: "صلاة الظهر" },
-                        { key: "asr", label: "صلاة العصر" },
-                        { key: "maghrib", label: "صلاة المغرب" },
-                        { key: "isha", label: "صلاة العشاء" },
-                        { key: "azkarSabah", label: "أذكار الصباح" },
-                        { key: "azkarMasaa", label: "أذكار المساء" },
-                        { key: "quran", label: "ورد القرآن اليومي" }
-                      ].map(item => {
-                        const done = (ibadah as any)[item.key];
+                      {smartAnalytics.map(st => {
+                        const dayMins = todayStats.find(([uid]) => uid === st.studentId)?.[1]?.totalMins || 0;
                         return (
-                          <div key={item.key} onClick={() => toggleIbadahKey(item.key as any)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#101b36", padding: "14px 16px", borderRadius: "10px", cursor: "pointer", border: done ? "1px solid #10b981" : "1px solid #334155" }}>
-                            <span style={done ? { textDecoration: "line-through", color: "#94a3b8" } : { fontWeight: "bold", color: "#ffffff" }}>{item.label}</span>
-                            <input type="checkbox" checked={done} onChange={() => toggleIbadahKey(item.key as any)} style={{ width: "20px", height: "20px", accentColor: "#10b981", cursor: "pointer" }} />
+                          <div key={st.studentId} style={{ padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0", background: "#ffffff" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                              <div>
+                                <b>{st.studentName}</b> — <span style={{ color: "#64748b" }}>{st.statusBadge}</span>
+                                <div style={{ fontSize: "0.84rem", marginTop: "4px" }}>
+                                  تركيز اليوم: <b>{formatDurationHoursMins(dayMins)}</b> • النقاط: <b>{st.studentPoints}</b> • المهام المعتمدة: <b>{st.approvedCount}</b>
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                                <input
+                                  type="number"
+                                  value={manualBonusPointsMap[st.studentId] ?? "10"}
+                                  onChange={e => setManualBonusPointsMap(prev => ({ ...prev, [st.studentId]: e.target.value }))}
+                                  style={{ width: "76px", padding: "6px", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+                                />
+                                <input
+                                  placeholder="السبب..."
+                                  value={manualBonusReasonMap[st.studentId] ?? ""}
+                                  onChange={e => setManualBonusReasonMap(prev => ({ ...prev, [st.studentId]: e.target.value }))}
+                                  style={{ width: "130px", padding: "6px", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+                                />
+                                <button type="button" className="primary" disabled={manualBonusBusyId === st.studentId} onClick={() => void addManualPointsToStudent(st.studentId, st.studentName)}>
+                                  إضافة نقاط
+                                </button>
+                                <button type="button" className="secondary" onClick={() => void sendEncouragementNudge(st.studentId, st.studentName)}>
+                                  تشجيع
+                                </button>
+                              </div>
+                            </div>
                           </div>
                         );
                       })}
@@ -4840,728 +3981,212 @@ export default function Home() {
                   </section>
                 )}
 
-                {tab === "requests" && isDoctor && (
+                {tab === "doctor_inbox" && isDoctor && (
                   <section className="card">
-                    <h2>طلبات الانضمام للمنصة</h2>
-                    {members.filter(m => m.status === "pending").length === 0 ? <Empty>لا توجد طلبات معلقة حالياً.</Empty> : members.filter(m => m.status === "pending").map(m => (
-                      <div className="listrow" key={m.id}>
-                        <div><b>{m.student?.full_name}</b></div>
-                        <div className="actions">
-                          <button type="button" className="primary small" onClick={() => reviewMember(m.id, "active")}>قبول</button>
-                          <button type="button" className="danger small" onClick={() => reviewMember(m.id, "rejected")}>رفض</button>
-                          <button type="button" className="danger small" onClick={() => requestRemoveStudentFromCamp(m.id, m.student_id, m.student?.full_name || "طالب")}>إزالة</button>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
+                      <h2 style={{ margin: 0 }}>صندوق رسائل الطلاب</h2>
+                      <button type="button" className="secondary" onClick={() => setShowArchivedNotes(prev => !prev)}>
+                        {showArchivedNotes ? "عرض الرسائل النشطة" : `عرض المؤرشف (${archivedNoteIds.length})`}
+                      </button>
+                    </div>
+                    {(() => {
+                      const visibleNotes = studentNotes.filter(n =>
+                        showArchivedNotes ? archivedNoteIds.includes(n.id) : !archivedNoteIds.includes(n.id)
+                      );
+                      if (visibleNotes.length === 0) return <p className="muted">لا توجد رسائل في هذا القسم.</p>;
+                      return (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {visibleNotes.map(n => (
+                            <div key={n.id} style={{ padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0", background: "#f8fafc" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                                <b>{n.note_title || "رسالة طالب"} — <span style={{ color: "#2563eb" }}>{n.student?.full_name || "طالب"}</span></b>
+                                <div style={{ display: "flex", gap: "6px" }}>
+                                  <button type="button" className="secondary" onClick={() => void handleCopyInboxNoteForAi(n.id, n.note_title || "", n.note_body || "")}>
+                                    {copiedInboxNoteId === n.id ? "تم النسخ ✅" : "نسخ للـ AI"}
+                                  </button>
+                                  <button type="button" className="secondary" onClick={() => setReplyingToStudentId(n.student_id)}>رد</button>
+                                  <button type="button" className="secondary" onClick={() => toggleArchiveDoctorNote(n.id)}>
+                                    {archivedNoteIds.includes(n.id) ? "استعادة" : "أرشفة"}
+                                  </button>
+                                </div>
+                              </div>
+                              {n.note_body && <pre style={{ margin: "8px 0 0", whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{n.note_body}</pre>}
+                              {replyingToStudentId === n.student_id && (
+                                <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
+                                  <input value={replyText} onChange={e => setReplyText(e.target.value)} placeholder="اكتب ردك للطالب..." style={{ flex: 1, padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1" }} />
+                                  <button type="button" className="primary" onClick={() => void sendReplyToStudent(n.student_id, n.student?.full_name || "طالب")}>إرسال الرد</button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })()}
                   </section>
                 )}
 
-                {tab === "daily_report" && isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>إرسال تقرير إنجاز اليوم للطالب 📋</h2>
-                    <p style={{ color: "#94a3b8", fontSize: "0.9rem", marginBottom: "18px" }}>
-                      اختر الطالبة وسيتم تجهيز تقرير إنجازها تلقائياً من واقع مهامها وساعات تركيزها اليوم مع إمكانية إضافة نقاط أو رسالة تشجيع مخصصة.
-                    </p>
-
-                    <form onSubmit={sendStudentAchievementReport} className="form" style={{ background: "#1e293b", padding: "18px", borderRadius: "14px", border: "1px solid #334155" }}>
-                      <label style={{ color: "#cbd5e1" }}>
-                        اختر الطالبة
-                        <select
-                          value={achStudentId}
-                          onChange={e => setAchStudentId(e.target.value)}
-                          required
-                          style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}
-                        >
-                          <option value="">-- اختر طالبة --</option>
-                          {members.filter(m => m.status === "active").map(m => (
-                            <option key={m.student_id} value={m.student_id}>
-                              {m.student?.full_name || m.student_id}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label style={{ color: "#cbd5e1", marginTop: "10px" }}>
-                        نقاط اليوم (اختياري — لو تركته فارغاً يُحسب رصيدها الحالي تلقائياً)
-                        <input
-                          type="number"
-                          value={achPointsInput}
-                          onChange={e => setAchPointsInput(e.target.value)}
-                          placeholder="مثال: 50"
-                          style={{ marginTop: "4px" }}
-                        />
-                      </label>
-
-                      <label style={{ color: "#cbd5e1", marginTop: "10px" }}>
-                        رسالة تشجيع أو ملاحظة من الدكتور (اختياري — تُكتب رسالة تلقائية مناسبة إذا تُرك فارغاً)
-                        <textarea
-                          rows={3}
-                          value={achDoctorNote}
-                          onChange={e => setAchDoctorNote(e.target.value)}
-                          placeholder="اكتب كلمة تشجيع أو توجيه للطالبة..."
-                          style={{ marginTop: "4px", background: "#0f172a", color: "#fff", border: "1px solid #334155", borderRadius: "8px", padding: "10px", width: "100%" }}
-                        />
-                      </label>
-
-                      {achStudentId && (() => {
-                        const preview = buildAutomaticStudentAchievementReport(
-                          achStudentId,
-                          achPointsInput.trim() !== "" ? Number(achPointsInput) : undefined,
-                          achDoctorNote
-                        );
-                        return (
-                          <div style={{ marginTop: "14px", background: "#0f172a", border: "1px solid #475569", borderRadius: "10px", padding: "14px" }}>
-                            <div style={{ fontSize: "0.82rem", color: "#38bdf8", fontWeight: "bold", marginBottom: "6px" }}>
-                              معاينة التقرير التلقائي:
+                {tab === "requests" && isDoctor && (
+                  <section className="card">
+                    <h2>طلبات الانضمام</h2>
+                    {members.length === 0 ? (
+                      <p className="muted">لا توجد طلبات انضمام.</p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        {members.map(m => (
+                          <div key={m.id} style={{ padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                            <div>
+                              <b>{m.student?.full_name || "طالب"}</b> — الحالة: <b>{m.status}</b>
                             </div>
-                            <pre style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: "0.86rem", color: "#e2e8f0", lineHeight: "1.75", fontFamily: "inherit" }}>
-                              {preview.body}
-                            </pre>
+                            <div style={{ display: "flex", gap: "8px" }}>
+                              {m.status !== "active" && (
+                                <button type="button" className="primary" onClick={() => void reviewMember(m.id, "active")}>قبول</button>
+                              )}
+                              {m.status !== "rejected" && (
+                                <button type="button" className="secondary" onClick={() => void reviewMember(m.id, "rejected")}>رفض</button>
+                              )}
+                              <button type="button" className="logout" onClick={() => requestRemoveStudentFromCamp(m.id, m.student_id, m.student?.full_name || "طالب")}>إزالة</button>
+                            </div>
                           </div>
-                        );
-                      })()}
-
-                      <button type="submit" className="primary" disabled={achSending || !achStudentId} style={{ marginTop: "14px", background: "#10b981", color: "#fff" }}>
-                        {achSending ? "جارٍ الإرسال..." : "إرسال تقرير الإنجاز للطالبة"}
-                      </button>
-                    </form>
+                        ))}
+                      </div>
+                    )}
                   </section>
                 )}
 
                 {tab === "reviews" && isDoctor && (
                   <section className="card">
-                    <h2>مراجعة إنجازات الطلاب وإثباتات المذاكرة</h2>
-                    {submissions.length === 0 ? <Empty>لا توجد إنجازات للمراجعة حالياً.</Empty> : submissions.map(s => {
-                      const proofImg = s.proof_image_url || s.task?.proof_image_url;
-                      return (
-                        <div className="task" key={s.id}>
-                          <div className="taskTop">
-                            <div><b>{s.task?.title}</b><small>{s.student?.full_name} · {s.task?.subject}</small></div>
-                            <span className={"status " + s.status}>{s.status === "approved" ? "معتمدة" : s.status === "rejected" ? "مرفوضة" : "قيد المراجعة"}</span>
-                          </div>
-                          {proofImg && (
-                            <div style={{ marginTop: "10px" }}>
-                              <a href={proofImg} target="_blank" rel="noreferrer">
-                                <img
-                                  src={proofImg}
-                                  alt="إثبات الإنجاز"
-                                  style={{ maxWidth: "240px", maxHeight: "180px", borderRadius: "8px", border: "1px solid #cbd5e1", objectFit: "cover" }}
-                                />
-                              </a>
-                            </div>
-                          )}
-                          {s.status === "submitted" && (
-                            <div className="actions" style={{ marginTop: "10px" }}>
-                              <button type="button" className="primary small" onClick={() => reviewSubmission(s.id, "approved")}>اعتماد</button>
-                              <button type="button" className="danger small" onClick={() => reviewSubmission(s.id, "rejected")}>رفض</button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </section>
-                )}
-
-                {tab === "challenge_100" && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #38bdf8", borderRadius: "20px", padding: "24px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "18px" }}>
-                      <div>
-                        <span style={{ background: "rgba(56, 189, 248, 0.16)", color: "#38bdf8", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
-                          ⚡ التحدي الخاص (100 ساعة في 12 يوماً)
-                        </span>
-                        <h2 style={{ margin: "6px 0 2px", color: "#ffffff", fontSize: "1.35rem" }}>تحدي كسر حاجز الـ 100 ساعة</h2>
-                        <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.86rem" }}>
-                          بداية الدورة: <b>{challenge100StartKey}</b> · اليوم <b>{challenge100Stats.elapsedDays}</b> من <b>{challenge100Stats.totalDays}</b> (متبقي {challenge100Stats.remainingDays} أيام)
-                        </p>
-                      </div>
-                      {isDoctor && (
-                        <button type="button" className="soft small" onClick={handleReset100ChallengeWindow}>
-                          بدء دورة 12 يوماً جديدة من اليوم
-                        </button>
-                      )}
-                    </div>
-
-                    {!isDoctor && (
-                      <div style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "14px", padding: "16px", marginBottom: "20px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                          <b style={{ color: "#38bdf8" }}>تقدمك الشخصي نحو 100 ساعة:</b>
-                          <span style={{ fontWeight: "bold", color: challenge100Stats.onTrack ? "#34d399" : "#fbbf24" }}>
-                            {challenge100Stats.myHours} / 100 ساعة ({challenge100Stats.myPct}%)
-                          </span>
-                        </div>
-                        <div style={{ width: "100%", background: "#0f172a", height: "14px", borderRadius: "7px", overflow: "hidden", marginBottom: "10px" }}>
-                          <div style={{ width: `${challenge100Stats.myPct}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "7px" }} />
-                        </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", fontSize: "0.84rem", color: "#cbd5e1" }}>
-                          <span>المتبقي لك للوصول إلى 100 ساعة: <b>{challenge100Stats.myRemainingHours} ساعة</b></span>
-                          <span>المستهدف حتى اليوم {challenge100Stats.elapsedDays}: <b>{challenge100Stats.expectedHoursByToday} ساعة</b> ({challenge100Stats.onTrack ? "✅ ضمن المسار" : "⚡ محتاج دفعة إضافية"})</span>
-                        </div>
-                      </div>
-                    )}
-
-                    <div style={{ background: "linear-gradient(135deg, #451a03, #1e293b)", border: "1px solid #f59e0b", borderRadius: "14px", padding: "16px", marginBottom: "20px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-                        <div>
-                          <b style={{ color: "#fbbf24", fontSize: "1rem" }}>👑 وسام كاسر حاجز الـ 100 ساعة الأول</b>
-                          <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "#fde68a" }}>
-                            {challenge100Stats.breakerName
-                              ? `الحاصل على الوسام: ${challenge100Stats.breakerName}`
-                              : "لم يكسر أحد حاجز الـ 100 ساعة في هذه الدورة بعد — الفرصة مفتوحة لأول من يصل!"}
-                          </p>
-                        </div>
-                        {isDoctor && (
-                          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                            <select
-                              value={firstBreakerStudentId}
-                              onChange={e => handleSetFirstBreaker(e.target.value)}
-                              style={{ padding: "7px 10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #f59e0b", fontSize: "0.84rem" }}
-                            >
-                              <option value="">-- تحديد أول كاسر للـ 100 ساعة --</option>
-                              {members.filter(m => m.status === "active").map(m => (
-                                <option key={m.student_id} value={m.student_id}>
-                                  {m.student?.full_name || m.student_id}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <h3 style={{ color: "#38bdf8", marginTop: 0, marginBottom: "12px" }}>ترتيب المتنافسين في تحدي الـ 100 ساعة:</h3>
-                    {challenge100Stats.ranked.length === 0 ? (
-                      <Empty>لا توجد ساعات مسجلة في دورة التحدي الحالية بعد.</Empty>
+                    <h2>مراجعة إنجازات الطلاب</h2>
+                    {submissions.length === 0 ? (
+                      <p className="muted">لا توجد إرسالات للمراجعة.</p>
                     ) : (
                       <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                        {challenge100Stats.ranked.map((row, idx) => {
-                          const isBreaker = row.studentId === challenge100Stats.breakerStudentId;
-                          return (
-                            <div key={row.studentId} style={{ background: "#1e293b", border: isBreaker ? "1px solid #fbbf24" : "1px solid #334155", borderRadius: "12px", padding: "14px" }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                                <div>
-                                  <b style={{ color: "#ffffff" }}>
-                                    {idx + 1}. {row.name}
-                                  </b>
-                                  {isBreaker && (
-                                    <span style={{ marginRight: "8px", background: "rgba(251, 191, 36, 0.2)", color: "#fbbf24", padding: "2px 8px", borderRadius: "12px", fontSize: "0.75rem", fontWeight: "bold" }}>
-                                      👑 كاسر الـ 100 ساعة الأول
-                                    </span>
-                                  )}
-                                  {row.reached100 && !isBreaker && (
-                                    <span style={{ marginRight: "8px", background: "rgba(52, 211, 153, 0.2)", color: "#34d399", padding: "2px 8px", borderRadius: "12px", fontSize: "0.75rem", fontWeight: "bold" }}>
-                                      ⚡ تجاوز 100 ساعة
-                                    </span>
-                                  )}
-                                </div>
-                                <span style={{ color: "#38bdf8", fontWeight: "bold", fontSize: "0.9rem" }}>
-                                  {row.hoursDecimal} / 100 ساعة ({row.pct}%)
-                                </span>
+                        {submissions.map(s => (
+                          <div key={s.id} style={{ padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                            <b>{s.student?.full_name || "طالب"}</b> — <b>{s.task?.title || "مهمة"}</b> ({s.status})
+                            {s.proof_image_url && (
+                              <div style={{ margin: "6px 0" }}>
+                                <a href={s.proof_image_url} target="_blank" rel="noreferrer">فتح صورة الإثبات</a>
                               </div>
-                              <div style={{ width: "100%", background: "#0f172a", height: "10px", borderRadius: "5px", overflow: "hidden" }}>
-                                <div style={{ width: `${row.pct}%`, background: isBreaker ? "linear-gradient(90deg, #f59e0b, #fbbf24)" : "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%" }} />
-                              </div>
+                            )}
+                            <div style={{ display: "flex", gap: "8px", marginTop: "8px" }}>
+                              <button type="button" className="primary" onClick={() => void reviewSubmission(s.id, "approved")}>اعتماد</button>
+                              <button type="button" className="logout" onClick={() => void reviewSubmission(s.id, "rejected")}>رفض</button>
                             </div>
-                          );
-                        })}
+                          </div>
+                        ))}
                       </div>
                     )}
                   </section>
-                )}
-
-                {tab === "badges_hall" && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-                    <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                      <h2 style={{ color: "#fbbf24", marginTop: 0 }}>🏅 قاعة الشارات والألقاب</h2>
-                      <p style={{ color: "#94a3b8", fontSize: "0.88rem", marginBottom: "16px" }}>
-                        اختر اللقب الذي يظهر في ملفك وتشجع على فتح شارات التميز والالتزام.
-                      </p>
-
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "14px", marginBottom: "18px" }}>
-                        {unlockedBadges.map(b => {
-                          const activeTitle = selectedBadgeTitle === b.title;
-                          return (
-                            <div key={b.id} style={{ background: "#1e293b", border: activeTitle ? "2px solid #fbbf24" : b.earned ? "1px solid #10b981" : "1px solid #334155", borderRadius: "14px", padding: "16px" }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                                <span style={{ fontSize: "1.6rem" }}>{b.icon}</span>
-                                <span style={{ fontSize: "0.75rem", fontWeight: "bold", padding: "2px 8px", borderRadius: "12px", background: b.earned ? "rgba(16, 185, 129, 0.2)" : "rgba(148, 163, 184, 0.15)", color: b.earned ? "#34d399" : "#94a3b8" }}>
-                                  {b.earned ? "مفتوحة" : "قيد التحقيق"}
-                                </span>
-                              </div>
-                              <b style={{ color: "#ffffff", display: "block", marginBottom: "4px" }}>{b.title}</b>
-                              <p style={{ margin: "0 0 12px", fontSize: "0.8rem", color: "#94a3b8", lineHeight: "1.5" }}>{b.subtitle}</p>
-                              <button
-                                type="button"
-                                className={activeTitle ? "primary small" : "soft small"}
-                                style={{ width: "100%" }}
-                                onClick={() => handleSelectBadge(b.title)}
-                              >
-                                {activeTitle ? "✓ اللقب المفعّل حالياً" : "تفعيل هذا اللقب"}
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </section>
-
-                    <section className="card" style={{ background: "#1e293b", color: "#f8fafc", border: "1px solid #475569", borderRadius: "20px", padding: "24px" }}>
-                      <h2 style={{ color: "#38bdf8", marginTop: 0 }}>🪑 كرسي الاعتراف الدراسي</h2>
-                      <p style={{ color: "#cbd5e1", fontSize: "0.88rem", marginBottom: "16px" }}>
-                        صارح نفسك وفريقك بما أنجزته اليوم وما عطّلك أو تحتاج فيه مساعدة، وحدد هدف الغد بوضوح.
-                      </p>
-
-                      {!isDoctor && (
-                        <form onSubmit={handleAddConfession} className="form" style={{ background: "#0f172a", padding: "16px", borderRadius: "12px", marginBottom: "18px" }}>
-                          <label style={{ color: "#cbd5e1" }}>
-                            إيه اللي أنجزته النهارده؟
-                            <input
-                              value={confessionInput}
-                              onChange={e => setConfessionInput(e.target.value)}
-                              placeholder="مثال: خلصت ورد القرآن وحليت 30 سؤال فيزياء..."
-                              style={{ marginTop: "4px" }}
-                            />
-                          </label>
-                          <label style={{ color: "#cbd5e1" }}>
-                            إيه اللي عطّلك أو ضيع وقتك النهارده؟
-                            <input
-                              value={confessionBlocked}
-                              onChange={e => setConfessionBlocked(e.target.value)}
-                              placeholder="مثال: تأخرت في النوم أو تشتت في جزئية معينة..."
-                              style={{ marginTop: "4px" }}
-                            />
-                          </label>
-                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px" }}>
-                            <label style={{ color: "#cbd5e1" }}>
-                              مادة محتاجة دعم أو تركيز
-                              <select
-                                value={confessionHelpSubject}
-                                onChange={e => setConfessionHelpSubject(e.target.value)}
-                                style={{ display: "block", width: "100%", marginTop: "4px", padding: "8px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569" }}
-                              >
-                                {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
-                              </select>
-                            </label>
-                            <label style={{ color: "#cbd5e1" }}>
-                              هدفك الأساسي لبكرة
-                              <input
-                                value={confessionTomorrowGoal}
-                                onChange={e => setConfessionTomorrowGoal(e.target.value)}
-                                placeholder="مثال: إنهاء الدرس الثاني وحل تدريباته"
-                                style={{ marginTop: "4px" }}
-                              />
-                            </label>
-                          </div>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginTop: "8px" }}>
-                            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.84rem", color: "#cbd5e1", cursor: "pointer" }}>
-                              <input
-                                type="checkbox"
-                                checked={confessionAnon}
-                                onChange={e => setConfessionAnon(e.target.checked)}
-                              />
-                              نشر بدون إظهار اسمي (مجهول)
-                            </label>
-                            <button type="submit" className="primary small">نشر في كرسي الاعتراف</button>
-                          </div>
-                        </form>
-                      )}
-
-                      {confessionsList.length === 0 ? (
-                        <Empty>لا توجد اعترافات مسجلة بعد — كن أول من يشارك بصدق ووضوح.</Empty>
-                      ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                          {confessionsList.map(item => (
-                            <div key={item.id} style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "12px", padding: "14px" }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px", fontSize: "0.82rem", color: "#94a3b8" }}>
-                                <b style={{ color: "#38bdf8" }}>{item.author}</b>
-                                <span>{item.dayKey}</span>
-                              </div>
-                              <div style={{ whiteSpace: "pre-wrap", fontSize: "0.88rem", color: "#f1f5f9", lineHeight: "1.7" }}>{item.text}</div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  </div>
                 )}
 
                 {tab === "announcements" && isDoctor && (
                   <section className="card">
-                    <h2>الإعلانات المنشورة</h2>
-                    {announcements.length === 0 ? <Empty>لا توجد إعلانات.</Empty> : announcements.map(a => (
-                      <div key={a.id} className="task"><b>{a.title}</b><p>{a.body}</p></div>
-                    ))}
+                    <h2>الإعلانات</h2>
+                    {announcements.length === 0 ? (
+                      <p className="muted">لا توجد إعلانات منشورة.</p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        {announcements.map(a => (
+                          <div key={a.id} style={{ padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                            <b>{a.title}</b>
+                            {a.body && <p style={{ margin: "4px 0 0" }}>{a.body}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </section>
                 )}
               </>
             )}
           </section>
-        </>
-      )}
 
-      {proofTask && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.72)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px",
-            zIndex: 9999
-          }}
-        >
-          <div
-            style={{
-              background: "#ffffff",
-              color: "#0f172a",
-              width: "100%",
-              maxWidth: "460px",
-              borderRadius: "16px",
-              padding: "22px",
-              boxShadow: "0 20px 35px rgba(0, 0, 0, 0.35)"
-            }}
-          >
-            <h3 style={{ margin: "0 0 8px", color: "#0f172a" }}>إثبات الإنجاز: {proofTask.title}</h3>
-            <p style={{ margin: "0 0 14px", fontSize: "0.88rem", color: "#475569", lineHeight: "1.6" }}>
-              ارفع صورة للي ذاكرته أو حليته كإثبات إنجاز قبل إرسال المهمة للدكتور (رفع الصورة إجباري).
-            </p>
-
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleProofFileSelect}
-              style={{ display: "block", width: "100%", marginBottom: "14px", fontSize: "0.88rem" }}
-            />
-
-            {proofPreview && (
-              <div style={{ marginBottom: "14px", textAlign: "center" }}>
-                <img
-                  src={proofPreview}
-                  alt="معاينة صورة الإثبات"
-                  style={{ maxWidth: "100%", maxHeight: "220px", borderRadius: "10px", border: "1px solid #cbd5e1", objectFit: "contain" }}
-                />
-              </div>
-            )}
-
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <button type="button" className="soft small" disabled={proofSubmitting} onClick={closeProofModal}>
-                إلغاء
-              </button>
-              <button
-                type="button"
-                className="primary small"
-                disabled={!proofFile || proofSubmitting}
-                onClick={confirmProofAndSubmitTask}
-              >
-                {proofSubmitting ? "جارٍ رفع الصورة والإرسال..." : "تأكيد وإرسال للدكتور"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {azkarModalType && (
-        <div
-          onClick={() => setAzkarModalType(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.78)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px",
-            zIndex: 9999
-          }}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{
-              background: "#ffffff",
-              color: "#0f172a",
-              width: "100%",
-              maxWidth: "480px",
-              borderRadius: "16px",
-              padding: "22px",
-              boxShadow: "0 20px 35px rgba(0, 0, 0, 0.35)"
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-              <h3 style={{ margin: 0, color: "#0f172a" }}>
-                {azkarModalType === "sabah" ? "☀️ أذكار الصباح" : "🌙 أذكار المساء"}
-              </h3>
-              <button type="button" className="soft small" onClick={() => setAzkarModalType(null)}>إغلاق</button>
-            </div>
-
-            <div
-              style={{
-                background: azkarModalType === "sabah"
-                  ? "linear-gradient(135deg, #fef3c7, #fde68a)"
-                  : "linear-gradient(135deg, #e0e7ff, #c7d2fe)",
-                border: "1px solid #cbd5e1",
-                borderRadius: "14px",
-                padding: "18px",
-                marginBottom: "16px",
-                lineHeight: "1.9",
-                fontSize: "0.95rem",
-                color: "#0f172a"
-              }}
-            >
-              <div style={{ fontWeight: "bold", marginBottom: "8px", fontSize: "1rem" }}>
-                {azkarModalType === "sabah" ? "حصن المسلم — أذكار الصباح" : "حصن المسلم — أذكار المساء"}
-              </div>
-              <div>• آية الكرسي، والإخلاص والمعوذات (3 مرات).</div>
-              <div>• أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له.</div>
-              <div>• اللهم بك أصبحنا وبك أمسينا وبك نحيا وبك نموت وإليك النشور.</div>
-              <div>• سيد الاستغفار، ورضيت بالله رباً وبالإسلام ديناً وبمحمد ﷺ نبياً.</div>
-              <div>• سبحان الله وبحمده (100 مرة).</div>
-            </div>
-
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <button type="button" className="soft small" onClick={() => setAzkarModalType(null)}>
-                إغلاق
-              </button>
-              <button
-                type="button"
-                className="primary small"
-                onClick={() => completeAzkarFromModal(azkarModalType)}
-              >
-                {azkarModalType === "sabah" ? "تم قراءة أذكار الصباح (+10 نقاط)" : "تم قراءة أذكار المساء (+10 نقاط)"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {tourModalOpen && (
-        <div
-          onClick={() => setTourModalOpen(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.8)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px",
-            zIndex: 10000
-          }}
-        >
-          {(() => {
-            const steps = [
-              {
-                badge: "1 / 4 · البداية الصح",
-                title: "إزاي تبدأي يومك وتضيفي مهامك؟",
-                body: "ادخلي على (جدول المهام) أو (لوحة إنجاز المواد)، اكتبي المهمة والمادة والموعد (اليوم أو غداً)، وشغلي المؤقت الخاص بالمهمة نفسها عشان وقتك يتحسب بدقة. المؤقت بيقفل تلقائي بعد 120 دقيقة عشان محدش يسيبه مفتوح بالغلط.",
-                ctaLabel: "افتح جدول المهام",
-                ctaTab: "tasks"
-              },
-              {
-                badge: "2 / 4 · الساعات والإثبات",
-                title: "إزاي الساعات بتتحسب وتعتمد من الدكتور؟",
-                body: "بعد ما تخلصي مذاكرة المهمة وتوقفي المؤقت، روحي على (إثبات الإنجاز) وارفعي صورة واضحة للي ذاكرتيه أو حليته. الدكتور بيراجع الإثبات وبيعتمد الساعات عشان تدخل في ترتيب اليوم والأوسمة.",
-                ctaLabel: "افتح إثبات الإنجاز",
-                ctaTab: "submission"
-              },
-              {
-                badge: "3 / 4 · العبادات والورد",
-                title: "إزاي تتابعي صلاتك وأذكارك وورد القرآن؟",
-                body: "في (جدول العبادات) بتسجلي صلواتك الخمس، أذكار الصباح والمساء، وورد القرآن اللي بيتحدث تلقائياً خطوة بخطوة، وبتجمعي نقاط البركة من غير أي لخبطة مع ساعات المذاكرة.",
-                ctaLabel: "افتح جدول العبادات",
-                ctaTab: "ibadah"
-              },
-              {
-                badge: "4 / 4 · التواصل مع الدكتور",
-                title: "إمتى وإزاي توصلي للدكتور؟",
-                body: "لو عندك سؤال خاص أو مشكلة: استخدمي (تواصل مع الدكتور). لو عايزة جدول أسبوعي منظم: استخدمي (طلب جدول أسبوعي من الدكتور). ولو عايزة تبعتي إنجاز اليوم وخطة بكرة: كمليهم في (تقرير الأداء) واضغطي إرسال تقرير اليوم للدكتور.",
-                ctaLabel: "افتح تواصل مع الدكتور",
-                ctaTab: "doctor_chat"
-              }
-            ];
-            const currentStep = steps[Math.min(tourStepIdx, steps.length - 1)];
-            return (
-              <div
-                onClick={e => e.stopPropagation()}
-                style={{
-                  background: "#ffffff",
-                  color: "#0f172a",
-                  width: "100%",
-                  maxWidth: "520px",
-                  borderRadius: "18px",
-                  padding: "24px",
-                  boxShadow: "0 24px 45px rgba(0, 0, 0, 0.4)"
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
-                  <span style={{ background: "#e0f2fe", color: "#0369a1", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
-                    {currentStep.badge}
-                  </span>
-                  <button type="button" className="soft small" onClick={() => setTourModalOpen(false)}>إغلاق</button>
-                </div>
-                <h3 style={{ margin: "0 0 10px", fontSize: "1.2rem", color: "#0f172a" }}>{currentStep.title}</h3>
-                <p style={{ margin: "0 0 18px", fontSize: "0.95rem", color: "#334155", lineHeight: "1.8" }}>
-                  {currentStep.body}
-                </p>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <button
-                      type="button"
-                      className="soft small"
-                      disabled={tourStepIdx === 0}
-                      onClick={() => setTourStepIdx(i => Math.max(0, i - 1))}
-                    >
-                      السابق
-                    </button>
-                    {tourStepIdx < steps.length - 1 ? (
-                      <button
-                        type="button"
-                        className="primary small"
-                        onClick={() => setTourStepIdx(i => Math.min(steps.length - 1, i + 1))}
-                      >
-                        التالي
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="primary small"
-                        onClick={() => setTourModalOpen(false)}
-                      >
-                        فهمت وابدأ الآن
-                      </button>
-                    )}
+          {proofTask && (
+            <div style={{ position: "fixed", inset: 0, background: "rgba(15, 23, 42, 0.65)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px", zIndex: 1000 }}>
+              <div className="card" style={{ maxWidth: "460px", width: "100%" }}>
+                <h3 style={{ marginTop: 0 }}>إثبات إنجاز: {proofTask.title}</h3>
+                <p className="muted">ارفع صورة واضحة لإنجازك أو حلك قبل إرسال المهمة.</p>
+                <input type="file" accept="image/*" onChange={handleProofFileSelect} style={{ marginBottom: "12px" }} />
+                {proofPreview && (
+                  <div style={{ marginBottom: "12px", textAlign: "center" }}>
+                    <img src={proofPreview} alt="معاينة الإثبات" style={{ maxWidth: "100%", maxHeight: "220px", borderRadius: "10px" }} />
                   </div>
-                  <button
-                    type="button"
-                    className="soft small"
-                    style={{ background: "#0f172a", color: "#fff" }}
-                    onClick={() => { setTab(currentStep.ctaTab); setTourModalOpen(false); }}
-                  >
-                    {currentStep.ctaLabel}
+                )}
+                <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
+                  <button type="button" className="secondary" disabled={proofSubmitting} onClick={closeProofModal}>إلغاء</button>
+                  <button type="button" className="primary" disabled={proofSubmitting || !proofFile} onClick={() => void confirmProofAndSubmitTask()}>
+                    {proofSubmitting ? "جارٍ الرفع..." : "تأكيد وإرسال الإثبات"}
                   </button>
                 </div>
               </div>
-            );
-          })()}
-        </div>
-      )}
-
-      {confirmState && (
-        <div
-          onClick={() => !confirmBusy && setConfirmState(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.75)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px",
-            zIndex: 10000
-          }}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{
-              background: "#ffffff",
-              color: "#0f172a",
-              width: "100%",
-              maxWidth: "420px",
-              borderRadius: "16px",
-              padding: "22px",
-              boxShadow: "0 20px 35px rgba(0, 0, 0, 0.35)"
-            }}
-          >
-            <h3 style={{ margin: "0 0 8px", color: "#0f172a" }}>{confirmState.title}</h3>
-            <p style={{ margin: "0 0 18px", fontSize: "0.92rem", color: "#475569", lineHeight: "1.65" }}>
-              {confirmState.description}
-            </p>
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <button type="button" className="soft small" disabled={confirmBusy} onClick={() => setConfirmState(null)}>
-                إلغاء
-              </button>
-              <button
-                type="button"
-                className="danger small"
-                disabled={confirmBusy}
-                onClick={executeConfirmedAction}
-              >
-                {confirmBusy ? "جارٍ التنفيذ..." : confirmState.confirmLabel}
-              </button>
             </div>
-          </div>
-        </div>
+          )}
+
+          {azkarModalType && (
+            <div style={{ position: "fixed", inset: 0, background: "rgba(15, 23, 42, 0.65)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px", zIndex: 1000 }}>
+              <div className="card" style={{ maxWidth: "500px", width: "100%" }}>
+                <h3 style={{ marginTop: 0 }}>{azkarModalType === "sabah" ? "☀️ أذكار الصباح" : "🌙 أذكار المساء"}</h3>
+                <p style={{ lineHeight: 1.8, color: "#1e293b" }}>
+                  • آية الكرسي، وسورة الإخلاص، والمعوذتين (3 مرات).<br />
+                  • «اللهم بك أصبحنا وبك أمسينا وبك نحيا وبك نموت وإليك النشور» (أو «وبك نموت وإليك المصير» مساءً).<br />
+                  • «سيد الاستغفار» و«رضيت بالله رباً وبالإسلام ديناً وبمحمد صلى الله عليه وسلم نبياً» (3 مرات).
+                </p>
+                <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", marginTop: "14px" }}>
+                  <button type="button" className="secondary" onClick={() => setAzkarModalType(null)}>إغلاق</button>
+                  <button type="button" className="primary" onClick={() => completeAzkarFromModal(azkarModalType)}>
+                    تأكيد القراءة وتسجيل (+10 نقاط)
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {confirmState && (
+            <div style={{ position: "fixed", inset: 0, background: "rgba(15, 23, 42, 0.65)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px", zIndex: 1000 }}>
+              <div className="card" style={{ maxWidth: "420px", width: "100%" }}>
+                <h3 style={{ marginTop: 0 }}>{confirmState.title}</h3>
+                <p style={{ color: "#334155" }}>{confirmState.description}</p>
+                <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", marginTop: "14px" }}>
+                  <button type="button" className="secondary" disabled={confirmBusy} onClick={() => setConfirmState(null)}>إلغاء</button>
+                  <button type="button" className="logout" disabled={confirmBusy} onClick={() => void executeConfirmedAction()}>
+                    {confirmBusy ? "جارٍ التنفيذ..." : confirmState.confirmLabel}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </main>
   );
 }
 
-function SectionGuideCard({ tabKey, onOpenTour }: { tabKey: string; onOpenTour: () => void }) {
-  const guide = SECTION_GUIDES[tabKey];
-  if (!guide) return null;
-  return (
-    <div
-      style={{
-        background: "#f8fafc",
-        border: "1px solid #cbd5e1",
-        borderRight: "4px solid #0284c7",
-        borderRadius: "14px",
-        padding: "14px 18px",
-        marginBottom: "16px",
-        color: "#0f172a"
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "6px" }}>
-        <b style={{ color: "#0369a1", fontSize: "0.98rem" }}>دليل القسم: {guide.title}</b>
-        <button type="button" className="soft small" onClick={onOpenTour}>
-          تعالى أعرفك على المنصة
-        </button>
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px", fontSize: "0.86rem", lineHeight: "1.65", color: "#334155" }}>
-        <div><b style={{ color: "#0f172a" }}>ماذا تفعلين هنا:</b> {guide.whatYouDo}</div>
-        <div><b style={{ color: "#0f172a" }}>الطريقة الصحيحة:</b> {guide.howToUseRight}</div>
-        <div><b style={{ color: "#0f172a" }}>الوصول للدكتور:</b> {guide.howToReachDoctor}</div>
-      </div>
-    </div>
-  );
-}
-
 function Brand() {
   return (
-    <div className="brand">
-      <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
-        <rect width="36" height="36" rx="11" fill="#101b36" />
-        <path d="M9 24L15.5 14L20.5 21L24.5 16L28 24H9Z" fill="#e5a93c" />
-        <circle cx="25" cy="11" r="3" fill="#fff" />
-      </svg>
-      <div><b>منصة تيم متابعة دكتور عمر جمال</b><small>للمتابعة والتميز</small></div>
+    <div style={{ padding: "8px 4px 12px", borderBottom: "1px solid rgba(148, 163, 184, 0.2)", marginBottom: "10px" }}>
+      <div style={{ fontWeight: 800, fontSize: "1.02rem" }}>منصة تيم متابعة</div>
+      <small style={{ color: "#94a3b8" }}>دكتور عمر جمال</small>
     </div>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string | number }) {
-  return <div className="stat card"><span>{label}</span><b>{value}</b></div>;
+  return (
+    <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "12px 14px" }}>
+      <small style={{ color: "#64748b", display: "block" }}>{label}</small>
+      <b style={{ fontSize: "1.25rem", color: "#0f172a" }}>{value}</b>
+    </div>
+  );
 }
 
 function Notice({ children, onDismiss }: { children: ReactNode; onDismiss?: () => void }) {
   return (
-    <div className="notice" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+    <div style={{ background: "#eff6ff", border: "1px solid #93c5fd", color: "#1e3a8a", padding: "10px 14px", borderRadius: "10px", marginBottom: "14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
       <span>{children}</span>
       {onDismiss && (
-        <button
-          type="button"
-          className="soft small"
-          onClick={onDismiss}
-          aria-label="إغلاق التنبيه"
-          style={{ padding: "2px 8px", fontSize: "0.78rem" }}
-        >
+        <button type="button" onClick={onDismiss} style={{ background: "transparent", border: "none", color: "inherit", fontWeight: "bold", cursor: "pointer" }}>
           ✕
         </button>
       )}
     </div>
   );
-}
-
-function Empty({ children }: { children: ReactNode }) {
-  return <p className="empty">{children}</p>;
 }
