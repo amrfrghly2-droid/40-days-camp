@@ -1904,14 +1904,12 @@ ${noteBody}`;
       ``,
       `[إنجاز اليوم]`,
       ...achievementLines,
-      ``,
-      `[خطة الغد]`,
-      ...tomorrowLines
-    ].join("
-");
-  }, [
-    profile?.full_name,
-    currentStudyDayKey,
+    "",
+      "[خطة الغد]",
+      ...tomorrowLines,
+    ].join("\n"), [
+      profile?.full_name,
+      currentStudyDayKey,
     currentStudentFocusMinsToday,
     currentStudentCompletedTasksCount,
     totalPoints,
