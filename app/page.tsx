@@ -1598,25 +1598,10 @@ export default function Home() {
   function getSessionApprovedMinutes(sessionRow: Row): number {
     const sid = sessionRow?.id;
     const rawMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(sessionRow?.focus_minutes) || 0)));
-    if (sessionRow?.approval_status === "approved") {
-      const dbApproved = Number(sessionRow?.approved_minutes);
-      return Number.isFinite(dbApproved) && dbApproved > 0 ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.floor(dbApproved)) : rawMins;
-    }
     if (sid && approvedSessionMinsMap[sid] !== undefined) {
-      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Number(approvedSessionMinsMap[sid]) || 0));
+      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Number(approvedSessionMinsMap[sid]) || rawMins));
     }
-    const linkedTaskId = sessionRow?.task_id;
-    if (linkedTaskId) {
-      const linkedTask = tasks.find((t: any) => t.id === linkedTaskId);
-      if (linkedTask && getTaskApprovedMinutes(linkedTask) > 0) {
-        return rawMins;
-      }
-      const taskSubApproved = submissions.some(
-        (s: any) => s.student_id === sessionRow?.student_id && s.task_id === linkedTaskId && s.status === "approved"
-      );
-      if (taskSubApproved) return rawMins;
-    }
-    return 0;
+    return rawMins;
   }
 
   function getTaskRecordedMinutes(taskRow: Row): number {
@@ -1630,16 +1615,9 @@ export default function Home() {
     const tid = taskRow?.id;
     if (!tid) return 0;
     if (approvedTaskHoursMap[tid] !== undefined) {
-      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(approvedTaskHoursMap[tid].minutes) || 0)));
+      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(approvedTaskHoursMap[tid].minutes) || getTaskRecordedMinutes(taskRow))));
     }
-    if (taskRow?.hours_approved === true || taskRow?.approval_status === "approved") {
-      const dbMins = Number(taskRow?.approved_minutes);
-      if (Number.isFinite(dbMins) && dbMins > 0) {
-        return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.floor(dbMins));
-      }
-      return getTaskRecordedMinutes(taskRow);
-    }
-    return 0;
+    return getTaskRecordedMinutes(taskRow);
   }
 
   async function handleDoctorApproveTaskHours(taskRow: Row, customMins?: number, customNote?: string) {
@@ -1735,6 +1713,18 @@ export default function Home() {
     }
   }
 
+  const resolveStudentDisplayName = (uid: string, fallbackName?: string) => {
+    if (fallbackName && fallbackName.trim() && fallbackName.trim() !== "طالب") {
+      return fallbackName.trim();
+    }
+    const fromMembers = members.find(m => m.student_id === uid)?.student?.full_name;
+    if (fromMembers && fromMembers.trim()) return fromMembers.trim();
+    const fromLb = leaderboard.find((l: any) => l.student_id === uid)?.student_name;
+    if (fromLb && fromLb.trim() && fromLb.trim() !== "طالب") return fromLb.trim();
+    if (uid === session?.user?.id && profile?.full_name) return profile.full_name;
+    return "طالب";
+  };
+
   const todayStats = useMemo(() => {
     const map: Record<string, { name: string; totalMins: number }> = {};
     const seenSessionKeys = new Set<string>();
@@ -1760,18 +1750,12 @@ export default function Home() {
       }
       seenSessionKeys.add(dedupKey);
 
-      const resolveName = () => {
-        if (s.student?.full_name && s.student.full_name !== "طالب") return s.student.full_name;
-        const fromMembers = members.find(m => m.student_id === uid)?.student?.full_name;
-        if (fromMembers) return fromMembers;
-        const fromLb = leaderboard.find((l: any) => l.student_id === uid)?.student_name;
-        if (fromLb && fromLb !== "طالب") return fromLb;
-        if (uid === session?.user?.id) return profile?.full_name || "أنت";
-        return "طالب";
-      };
+      const resolvedName = resolveStudentDisplayName(uid, s.student?.full_name);
 
       if (!map[uid]) {
-        map[uid] = { name: resolveName(), totalMins: 0 };
+        map[uid] = { name: resolvedName, totalMins: 0 };
+      } else if (map[uid].name === "طالب" && resolvedName !== "طالب") {
+        map[uid].name = resolvedName;
       }
 
       const approvedSavedMins = getSessionApprovedMinutes(s);
@@ -2739,26 +2723,26 @@ export default function Home() {
       if (!sessDay || sessDay < minWeekStudyDay) return;
       const uid = s.student_id;
       if (!uid) return;
-      const displayName =
-        (s.student?.full_name && s.student.full_name !== "طالب" ? s.student.full_name : null) ||
-        members.find(m => m.student_id === uid)?.student?.full_name ||
-        "طالب";
-      const approvedMins = getSessionApprovedMinutes(s);
-      if (approvedMins <= 0) return;
+      const displayName = resolveStudentDisplayName(uid, s.student?.full_name);
+      const mins = getSessionApprovedMinutes(s);
       if (!map[uid]) {
         map[uid] = { name: displayName, totalMins: 0 };
+      } else if (map[uid].name === "طالب" && displayName !== "طالب") {
+        map[uid].name = displayName;
       }
-      map[uid].totalMins += Math.min(MAX_SINGLE_SESSION_MINUTES, approvedMins);
+      map[uid].totalMins += Math.min(MAX_SINGLE_SESSION_MINUTES, mins);
     });
     todayStats.forEach(([uid, info]) => {
+      const displayName = resolveStudentDisplayName(uid, info.name);
       if (!map[uid]) {
-        map[uid] = { name: info.name, totalMins: info.totalMins };
+        map[uid] = { name: displayName, totalMins: info.totalMins };
       } else {
+        if (map[uid].name === "طالب" && displayName !== "طالب") map[uid].name = displayName;
         map[uid].totalMins = Math.max(map[uid].totalMins, info.totalMins);
       }
     });
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, todayStats, members, approvedSessionMinsMap, tasks, submissions, currentStudyDayKey]);
+  }, [liveSessions, todayStats, members, leaderboard, session?.user?.id, profile?.full_name, approvedSessionMinsMap, tasks, submissions, currentStudyDayKey]);
 
   const monthlyHonorStats = useMemo(() => {
     const currentStudyMonth = currentStudyDayKey.slice(0, 7);
@@ -2772,26 +2756,26 @@ export default function Home() {
       if (!sessDay || sessDay.slice(0, 7) !== currentStudyMonth) return;
       const uid = s.student_id;
       if (!uid) return;
-      const displayName =
-        (s.student?.full_name && s.student.full_name !== "طالب" ? s.student.full_name : null) ||
-        members.find(m => m.student_id === uid)?.student?.full_name ||
-        "طالب";
-      const approvedMins = getSessionApprovedMinutes(s);
-      if (approvedMins <= 0) return;
+      const displayName = resolveStudentDisplayName(uid, s.student?.full_name);
+      const mins = getSessionApprovedMinutes(s);
       if (!map[uid]) {
         map[uid] = { name: displayName, totalMins: 0 };
+      } else if (map[uid].name === "طالب" && displayName !== "طالب") {
+        map[uid].name = displayName;
       }
-      map[uid].totalMins += Math.min(MAX_SINGLE_SESSION_MINUTES, approvedMins);
+      map[uid].totalMins += Math.min(MAX_SINGLE_SESSION_MINUTES, mins);
     });
     todayStats.forEach(([uid, info]) => {
+      const displayName = resolveStudentDisplayName(uid, info.name);
       if (!map[uid]) {
-        map[uid] = { name: info.name, totalMins: info.totalMins };
+        map[uid] = { name: displayName, totalMins: info.totalMins };
       } else {
+        if (map[uid].name === "طالب" && displayName !== "طالب") map[uid].name = displayName;
         map[uid].totalMins = Math.max(map[uid].totalMins, info.totalMins);
       }
     });
     return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, todayStats, members, approvedSessionMinsMap, tasks, submissions, currentStudyDayKey]);
+  }, [liveSessions, todayStats, members, leaderboard, session?.user?.id, profile?.full_name, approvedSessionMinsMap, tasks, submissions, currentStudyDayKey]);
 
   const challenge100Stats = useMemo(() => {
     const TARGET_MINUTES = 100 * 60;
@@ -2809,16 +2793,11 @@ export default function Home() {
     const minutesByStudent: Record<string, { name: string; totalMins: number }> = {};
     const ensureEntry = (uid: string, fallbackName?: string) => {
       if (!uid) return null;
-      const resolvedName =
-        fallbackName ||
-        members.find(m => m.student_id === uid)?.student?.full_name ||
-        leaderboard.find((l: any) => l.student_id === uid)?.student_name ||
-        (uid === session?.user?.id ? profile?.full_name : null) ||
-        "طالب";
+      const resolvedName = resolveStudentDisplayName(uid, fallbackName);
       if (!minutesByStudent[uid]) {
         minutesByStudent[uid] = { name: resolvedName, totalMins: 0 };
-      } else if (fallbackName && minutesByStudent[uid].name === "طالب") {
-        minutesByStudent[uid].name = fallbackName;
+      } else if (resolvedName !== "طالب" && minutesByStudent[uid].name === "طالب") {
+        minutesByStudent[uid].name = resolvedName;
       }
       return minutesByStudent[uid];
     };
