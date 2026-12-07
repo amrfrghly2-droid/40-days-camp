@@ -133,8 +133,8 @@ function formatClockFromSeconds(totalSecInput: number): string {
   return `${mins}د ${String(remSec).padStart(2, "0")}ث`;
 }
 
-const MAX_SINGLE_SESSION_SECONDS = 120 * 60; // حد أقصى 120 دقيقة للجلسة الواحدة
-const MAX_SINGLE_SESSION_MINUTES = 120;
+const MAX_SINGLE_SESSION_SECONDS = 24 * 60 * 60; // وقت مفتوح بدون قيد الساعتين
+const MAX_SINGLE_SESSION_MINUTES = 24 * 60;
 
 const SECTION_GUIDES: Record<string, {
   title: string;
@@ -151,7 +151,7 @@ const SECTION_GUIDES: Record<string, {
   tasks: {
     title: "جدول المهام والمؤقت المرتبط بالمهمة",
     whatYouDo: "هنا بتضيفي مهامك حسب المادة والموعد، وتشغلي المؤقت الخاص بكل مهمة بعينها عشان وقتك يتحسب بدقة.",
-    howToUseRight: "سجلي المهمة والمادة الأول، وبعدين شغلي المؤقت من جوه المهمة نفسها. المؤقت بيمنع تشغيل جلستين مع بعض وبيقفل تلقائي بعد 120 دقيقة عشان محدش يسيبه مفتوح بالغلط.",
+    howToUseRight: "سجلي المهمة والمادة الأول، وبعدين شغلي المؤقت من جوه المهمة نفسها. المؤقت بيمنع تشغيل جلستين مع بعض وبيسجل وقتك بدقة وبدون حد أقصى للساعات.",
     howToReachDoctor: "بعد ما تخلصي المهمة، روحي لـ (إثبات الإنجاز) وارفعي صورة اللي ذاكرتيه عشان الدكتور يراجع ويعتمد الساعات."
   },
   submission: {
@@ -187,7 +187,7 @@ const SECTION_GUIDES: Record<string, {
   live_room: {
     title: "غرفة المذاكرة وساعة التركيز",
     whatYouDo: "هنا بتشوفي مين بيذاكر دلوقتي وسجل جلسات اليوم المعتمدة بعد مراجعة الدكتور.",
-    howToUseRight: "تشغيل المذاكرة الأساسي بيكون من جوه المهمة نفسها (وبحد أقصى 120 دقيقة للجلسة)، والترتيب بيعتمد على الساعات المعتمدة.",
+    howToUseRight: "تشغيل المذاكرة الأساسي بيكون من جوه المهمة نفسها (بوقت مفتوح بدون حد أقصى للجلسة)، والترتيب بيعتمد على الساعات المعتمدة.",
     howToReachDoctor: "لو لاحظتي أي خطأ في حساب الوقت أو محتاجة مراجعة جلسة، تواصلي مع الدكتور مباشرة."
   },
   discussions: {
@@ -698,7 +698,12 @@ export default function Home() {
     return Math.max(lbPts, bonusPts);
   }, [leaderboard, bonusPointsByStudent, session]);
   const todayIbadahPoints = Object.values(ibadah).filter(Boolean).length * 10;
-  const ibadahBonus = cumulativeIbadahPoints + todayIbadahPoints;
+  const dbCumulativeIbadah = useMemo(() => {
+    const uid = session?.user?.id || "";
+    const lbRow = leaderboard.find((r: any) => r.student_id === uid);
+    return Number(lbRow?.ibadah_points) || 0;
+  }, [leaderboard, session?.user?.id]);
+  const ibadahBonus = Math.max(cumulativeIbadahPoints + todayIbadahPoints, dbCumulativeIbadah);
   const totalPoints = basePoints + ibadahBonus;
 
   const currentAzkarBanner = useMemo(() => {
@@ -892,15 +897,7 @@ export default function Home() {
         } catch (_e) {}
       }
       const rawRunSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-      const cappedRunSec = Math.min(rawRunSec, MAX_SINGLE_SESSION_SECONDS);
-      setTaskSeconds(baseSec + cappedRunSec);
-      if (rawRunSec >= MAX_SINGLE_SESSION_SECONDS && !timerActionBusy) {
-        const currentTaskObj = tasks.find(t => t.id === activeTimerTaskId);
-        void finalizeExistingTimer(activeTimerTaskId, Number(currentTaskObj?.time_spent) || 0, activeLiveSessionId).then(() => {
-          setMessage("تم إغلاق الجلسة تلقائياً بعد 120 دقيقة وحفظ وقتك الفعلي بدقة — يلا خدي نفس وابدأي مهمة جديدة أو ابعتي إثبات الإنجاز للدكتور!");
-          void refresh();
-        });
-      }
+      setTaskSeconds(baseSec + rawRunSec);
     };
 
     syncElapsed();
@@ -1035,11 +1032,36 @@ export default function Home() {
           setBonusPointsByStudent(bonusTotals);
         }
 
+        const ibadahPtsByStudent: Record<string, number> = {};
+        try {
+          const { data: allIbadahLogs } = await supabase
+            .from("ibadah_logs")
+            .select("student_id, fajr, dhuhr, asr, maghrib, isha, azkar_sabah, azkar_masaa, quran")
+            .eq("camp_id", selectedCamp.id);
+          if (Array.isArray(allIbadahLogs)) {
+            allIbadahLogs.forEach((row: any) => {
+              if (!row?.student_id) return;
+              const cnt = [
+                row.fajr,
+                row.dhuhr,
+                row.asr,
+                row.maghrib,
+                row.isha,
+                row.azkar_sabah,
+                row.azkar_masaa,
+                row.quran
+              ].filter(Boolean).length;
+              ibadahPtsByStudent[row.student_id] = (ibadahPtsByStudent[row.student_id] || 0) + cnt * 10;
+            });
+          }
+        } catch (_e) {}
+
         const enrichedLeaderboard = (lb.data || []).map((row: any) => {
           const sid = row?.student_id;
           const rpcPts = Number(row?.total_points) || 0;
           const extraBonus = sid ? (bonusTotals[sid] || 0) : 0;
-          const combinedPts = rpcPts > 0 ? rpcPts : extraBonus;
+          const ibadahPts = sid ? (ibadahPtsByStudent[sid] || 0) : 0;
+          const combinedPts = (rpcPts > 0 ? rpcPts : extraBonus) + ibadahPts;
           return {
             ...row,
             student_name:
@@ -1049,6 +1071,7 @@ export default function Home() {
               nameMap[sid] ||
               "طالب",
             rpc_points: rpcPts,
+            ibadah_points: ibadahPts,
             total_points: combinedPts
           };
         });
@@ -1162,6 +1185,7 @@ export default function Home() {
       .on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, () => triggerQuietRefresh())
       .on("postgres_changes", { event: "*", schema: "public", table: "task_submissions" }, () => triggerQuietRefresh())
       .on("postgres_changes", { event: "*", schema: "public", table: "bonus_points" }, () => triggerQuietRefresh())
+      .on("postgres_changes", { event: "*", schema: "public", table: "ibadah_logs" }, () => triggerQuietRefresh())
       .on("postgres_changes", { event: "*", schema: "public", table: "notifications" }, () => triggerQuietRefresh())
       .subscribe();
 
@@ -1211,6 +1235,15 @@ export default function Home() {
           })
           .eq("id", sessId);
       } else if (camp?.id) {
+        let startIso = nowIso;
+        try {
+          const rawT = localStorage.getItem("qemma_active_task_timer");
+          if (rawT) {
+            const pT = JSON.parse(rawT);
+            if (pT?.startedAt) startIso = new Date(pT.startedAt).toISOString();
+          }
+        } catch (_e) {}
+        await closePreviousActiveSessions(camp.id, session.user.id, startIso);
         const { data: created } = await supabase
           .from("study_sessions")
           .insert({
@@ -1219,15 +1252,24 @@ export default function Home() {
             subject: activeTask?.subject || "مهمة شخصية",
             focus_minutes: totalMins,
             status: "active",
-            started_at: nowIso,
+            started_at: startIso,
             ended_at: nowIso,
-            study_day: getStudyDayKey(new Date()),
+            study_day: getStudyDayKey(new Date(startIso)),
             last_ping_at: nowIso,
             session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
           })
           .select("id")
           .maybeSingle();
-        if (created?.id) setActiveLiveSessionId(created.id);
+        if (created?.id) {
+          setActiveLiveSessionId(created.id);
+          try {
+            const curRaw = localStorage.getItem("qemma_active_task_timer");
+            if (curRaw) {
+              const curParsed = JSON.parse(curRaw);
+              localStorage.setItem("qemma_active_task_timer", JSON.stringify({ ...curParsed, sessionId: created.id }));
+            }
+          } catch (_e) {}
+        }
       }
     };
 
@@ -1738,7 +1780,7 @@ export default function Home() {
 
       const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
       const isOpen = s.status === "active" && !s.ended_at;
-      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 3 * 60 * 60 * 1000) {
+      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 24 * 60 * 60 * 1000) {
         return;
       }
 
@@ -2597,7 +2639,7 @@ export default function Home() {
 
   const currentlyStudying = useMemo(() => {
     const activeMap = new Map<string, { id: string; name: string; totalDayMins: number; currentSessionMins: number }>();
-    const MAX_LIVE_AGE_MS = 2 * 60 * 60 * 1000;
+    const MAX_LIVE_AGE_MS = 24 * 60 * 60 * 1000;
 
     const getDayTotalForUid = (uid: string, fallbackMins: number) => {
       const fromTodayStats = todayStats.find(([id]) => id === uid)?.[1]?.totalMins;
@@ -2652,8 +2694,9 @@ export default function Home() {
       const approvedCount = submissions.filter(s => s.student_id === studentId && s.status === "approved").length;
       const lbRow = leaderboard.find((r: any) => r.student_id === studentId);
       const lbPts = Number(lbRow?.total_points) || 0;
+      const ibadahPts = Number(lbRow?.ibadah_points) || 0;
       const bonusPts = bonusPointsByStudent[studentId] || 0;
-      const studentPoints = lbPts > 0 ? lbPts : bonusPts;
+      const studentPoints = lbPts > 0 ? lbPts : (bonusPts + ibadahPts);
       const activeSession = liveSessions.find(s => s.student_id === studentId);
 
       let statusBadge = "ممتاز ومنتظم";
@@ -3641,7 +3684,7 @@ export default function Home() {
                             ⏱️ اعتماد ساعات المهام ومعرفة كل طالبة قضت ساعاتها في إيه
                           </h3>
                           <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "#cbd5e1", lineHeight: "1.6" }}>
-                            الساعات المعتمدة من الدكتور تُربط بالمهمة والمادة وتُحسب في إجمالي الساعات والتحدي، مع حد أقصى 120 دقيقة للجلسة/المهمة الواحدة.
+                            الساعات المعتمدة من الدكتور تُربط بالمهمة والمادة وتُحسب في إجمالي الساعات والتحدي بوقت مفتوح.
                           </p>
                         </div>
                       </div>
@@ -3734,7 +3777,7 @@ export default function Home() {
 
                                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
                                     <label style={{ fontSize: "0.78rem", color: "#cbd5e1", display: "flex", alignItems: "center", gap: "6px" }}>
-                                      الدقائق المعتمدة (حد أقصى 120):
+                                      الدقائق المعتمدة:
                                       <input
                                         type="number"
                                         min={0}
@@ -4711,7 +4754,7 @@ export default function Home() {
 
                     {isDoctor && (
                       <section className="card" style={{ border: "2px solid #0284c7", background: "#f8fafc" }}>
-                        <h3 style={{ marginTop: 0, color: "#0f172a" }}>اعتماد ساعات الجلسات المسجلة اليوم (حد أقصى 120 دقيقة للجلسة)</h3>
+                        <h3 style={{ marginTop: 0, color: "#0f172a" }}>اعتماد ساعات الجلسات المسجلة اليوم (وقت مفتوح)</h3>
                         <p className="muted" style={{ marginBottom: "12px" }}>
                           الساعات المعتمدة فقط هي التي تُحسب في ترتيب اليوم والأوسمة.
                         </p>
@@ -5646,7 +5689,7 @@ export default function Home() {
               {
                 badge: "1 / 4 · البداية الصح",
                 title: "إزاي تبدأي يومك وتضيفي مهامك؟",
-                body: "ادخلي على (جدول المهام) أو (لوحة إنجاز المواد)، اكتبي المهمة والمادة والموعد (اليوم أو غداً)، وشغلي المؤقت الخاص بالمهمة نفسها عشان وقتك يتحسب بدقة. المؤقت بيقفل تلقائي بعد 120 دقيقة عشان محدش يسيبه مفتوح بالغلط.",
+                body: "ادخلي على (جدول المهام) أو (لوحة إنجاز المواد)، اكتبي المهمة والمادة والموعد (اليوم أو غداً)، وشغلي المؤقت الخاص بالمهمة نفسها عشان وقتك يتحسب بدقة. المؤقت بيسجل وقتك الفعلي بدقة بوقت مفتوح.",
                 ctaLabel: "افتح جدول المهام",
                 ctaTab: "tasks"
               },
