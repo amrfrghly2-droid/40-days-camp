@@ -5897,6 +5897,123 @@ function Notice({ children, onDismiss }: { children: ReactNode; onDismiss?: () =
     </div>
   );
 }
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  AuditLogEntry,
+  DARK_PREMIUM_THEME,
+  PLATFORM_BADGES,
+} from "../lib/platform-config";
+import {
+  buildChallenge100Summary,
+  calculateVerifiedMinutes,
+  createAuditLogEntry,
+  FocusIntervalInput,
+  getEarnedBadges,
+  getStudyDayKey,
+} from "../lib/time-and-challenge";
+import { ChallengeAndAuditPanel } from "../components/ChallengeAndAuditPanel";
+
+interface PlatformIntegrationSectionProps {
+  studentName?: string;
+  isDoctor?: boolean;
+  challengeStartDayKey?: string;
+  initialIntervals?: FocusIntervalInput[];
+}
+
+export function PlatformIntegrationSection({
+  studentName = "طالب القمة",
+  isDoctor = false,
+  challengeStartDayKey = "2026-12-05",
+  initialIntervals = [],
+}: PlatformIntegrationSectionProps) {
+  const [intervals, setIntervals] = useState<FocusIntervalInput[]>(initialIntervals);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  const currentStudyDay = useMemo(() => getStudyDayKey(new Date()), []);
+
+  // حساب الساعات المعتمدة فقط (مع استبعاد الاستراحات ومنع التكرار)
+  const approvedMinutes = useMemo(
+    () => calculateVerifiedMinutes(intervals, { onlyApprovedByDoctor: true }),
+    [intervals]
+  );
+
+  const challengeSummary = useMemo(
+    () =>
+      buildChallenge100Summary({
+        startKey: challengeStartDayKey,
+        currentDayKey: currentStudyDay,
+        approvedMinutes,
+      }),
+    [challengeStartDayKey, currentStudyDay, approvedMinutes]
+  );
+
+  const earnedBadges = useMemo(
+    () => getEarnedBadges(challengeSummary.approvedHours),
+    [challengeSummary.approvedHours]
+  );
+
+  // اعتماد الساعات المعلقة من طرف الدكتور وتسجيله في Audit Log
+  const handleApprovePendingHours = () => {
+    if (!isDoctor) return;
+
+    let approvedCount = 0;
+    const updated = intervals.map((item) => {
+      if (!item.isBreak && !item.approvedByDoctor) {
+        approvedCount += 1;
+        return { ...item, approvedByDoctor: true };
+      }
+      return item;
+    });
+
+    if (approvedCount === 0) return;
+
+    setIntervals(updated);
+
+    const logEntry = createAuditLogEntry({
+      actorRole: "doctor",
+      actorName: "دكتور عمر جمال",
+      actionType: "approve_session_hours",
+      targetId: studentName,
+      details: `اعتمد ${approvedCount} جلسة/فترة تركيز للطالب ${studentName}`,
+    });
+
+    setAuditLogs((prev) => [logEntry, ...prev]);
+  };
+
+  return (
+    <div
+      dir="rtl"
+      style={{
+        backgroundColor: DARK_PREMIUM_THEME.surfacePrimary,
+        color: DARK_PREMIUM_THEME.textPrimary,
+      }}
+      className="space-y-4 rounded-2xl p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span style={{ color: DARK_PREMIUM_THEME.textMuted }}>
+          يوم المذاكرة الحالي (توقيت القاهرة · بداية 5 ص):{" "}
+          <strong style={{ color: DARK_PREMIUM_THEME.accentCyan }}>
+            {currentStudyDay}
+          </strong>
+        </span>
+        <span style={{ color: DARK_PREMIUM_THEME.textMuted }}>
+          الطالب: <strong style={{ color: DARK_PREMIUM_THEME.textPrimary }}>{studentName}</strong>
+        </span>
+      </div>
+
+      <ChallengeAndAuditPanel
+        summary={challengeSummary}
+        earnedBadges={earnedBadges}
+        allBadges={PLATFORM_BADGES}
+        auditLogs={auditLogs}
+        isDoctorView={isDoctor}
+        onApprovePendingHours={handleApprovePendingHours}
+      />
+    </div>
+  );
+}
 
 function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
