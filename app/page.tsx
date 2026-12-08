@@ -147,26 +147,26 @@ const SECTION_GUIDES: Record<string, {
   home: {
     title: "الرئيسية ومساحة التشجيع",
     whatYouDo: "هنا بتشوفي ملخص يومك، المهمة اليومية، رسالة الدكتور، وتنبيهات العبادات والخطوة الجاية من غير تشتت.",
-    howToUseRight: "ابدئي بمهمتك اليومية، راجعي تذكير الصلاة أو الأذكار لو ظهر، وادخلي مهامي وخطتي تشغلي المؤقت على مهمة محددة.",
-    howToReachDoctor: "لو عندك سؤال خاص أو محتاجه توجيه سريع، ادخلي على (كلمي الدكتور) أو (اطلبي جدول من الدكتور)."
+    howToUseRight: "ابدئي بمهمتك اليومية، راجعي تذكير الصلاة أو الأذكار لو ظهر، وادخلي جدول المهام تشغلي المؤقت على مهمة محددة.",
+    howToReachDoctor: "لو عندك سؤال خاص أو محتاجه توجيه سريع، ادخلي على (تواصل مع الدكتور) أو (طلب جدول أسبوعي من الدكتور)."
   },
   tasks: {
-    title: "مهامي وخطتي والمؤقت المرتبط بالمهمة",
+    title: "جدول المهام والمؤقت المرتبط بالمهمة",
     whatYouDo: "هنا بتضيفي مهامك حسب المادة والموعد، وتشغلي المؤقت الخاص بكل مهمة بعينها عشان وقتك يتحسب بدقة.",
     howToUseRight: "سجلي المهمة والمادة الأول، وبعدين شغلي المؤقت من جوه المهمة نفسها. المؤقت بيمنع تشغيل جلستين مع بعض وبيقفل تلقائي بعد 120 دقيقة عشان محدش يسيبه مفتوح بالغلط.",
-    howToReachDoctor: "بعد ما تخلصي المهمة، روحي لـ (ابعت إثبات إنجازك) وارفعي صورة اللي ذاكرتيه عشان الدكتور يراجع ويعتمد الساعات."
+    howToReachDoctor: "بعد ما تخلصي المهمة، روحي لـ (إثبات الإنجاز) وارفعي صورة اللي ذاكرتيه عشان الدكتور يراجع ويعتمد الساعات."
   },
   submission: {
-    title: "ابعت إثبات إنجازك واعتماد الساعات",
+    title: "إثبات الإنجاز واعتماد الساعات",
     whatYouDo: "هنا بتبعتي إثبات مذاكرتك لكل مهمة خلصتيها عشان الدكتور يعتمد الإنجاز والساعات وتدخل في الترتيب والأوسمة.",
     howToUseRight: "صوّري صفحة حل أو ملخص أو ملاحظات واضحة للي ذاكرتيه فعلاً، وارفعيه على المهمة الصحيحة عشان الاعتماد يمشي بسرعة.",
-    howToReachDoctor: "بمجرد إرسال الإثبات بيوصل للدكتور في المراجعة، ولو في توضيح مهم تقدري تبعتي له رسالة في (كلمي الدكتور)."
+    howToReachDoctor: "بمجرد إرسال الإثبات بيوصل للدكتور في المراجعة، ولو في توضيح مهم تقدري تبعتي له رسالة في (تواصل مع الدكتور)."
   },
   subject_progress: {
     title: "لوحة إنجاز المواد الدراسية",
     whatYouDo: "هنا بتتابعي نسبة إنجازك وعدد المهام المنجزة ووقت التركيز في كل مادة لوحدها.",
     howToUseRight: "وزعي مهامك على المواد الأساسية والشرعية والقرآن، وركزي على المواد اللي نسبتها أقل عشان تمشي في المنهج بتوازن.",
-    howToReachDoctor: "لو مادة واقعة منك أو محتاجة خطة تعويض، استخدمي (خطة التراكمات) أو اطلبي جدول من الدكتور."
+    howToReachDoctor: "لو مادة واقعة منك أو محتاجة خطة تعويض، استخدمي (خطة إنقاذ التراكمات) أو اطلبي جدول من الدكتور."
   },
   analytics_dashboard: {
     title: "تقرير الأداء وإحصائيات الإنجاز",
@@ -175,39 +175,39 @@ const SECTION_GUIDES: Record<string, {
     howToReachDoctor: "زر (إرسال تقرير اليوم للدكتور) بيبعت التقرير مباشرة لصندوق الدكتور عشان يراجعه ويعتمد ساعاتك وإنجازك."
   },
   backlog_plan: {
-    title: "خطة التراكمات",
+    title: "خطة إنقاذ التراكمات",
     whatYouDo: "هنا بتقسمي أي دروس أو محاضرات متراكمة على عدد الأيام المتاحة بشكل واقعي من غير توتر.",
-    howToUseRight: "اكتبي المادة وعدد الدروس المتراكمة والأيام المتاحة، وخدي الناتج اليومي وحوليه لمهام صغيرة في مهامي وخطتي.",
+    howToUseRight: "اكتبي المادة وعدد الدروس المتراكمة والأيام المتاحة، وخدي الناتج اليومي وحوليه لمهام صغيرة في جدول المهام.",
     howToReachDoctor: "لو التراكمات كبيرة ومحتاجة ترتيب مع باقي الجدول، ابعتي طلب جدول أسبوعي للدكتور بالتفاصيل."
   },
   ibadah: {
-    title: "وردي وعبادتي وورد القرآن",
+    title: "جدول العبادات وورد القرآن",
     whatYouDo: "هنا بتتابعي صلواتك الخمس، أذكار الصباح والمساء، وورد القرآن اليومي وتجمعي نقاط البركة.",
     howToUseRight: "سجلي العبادة أول بأول في وقتها عشان تستفيدي من التذكيرات اليومية وتكملي وردك خطوة بخطوة.",
-    howToReachDoctor: "العبادات للمتابعة الشخصية والبركة، ولو عندك استفسار عام أو مشكلة ضغط تقدري توصلي للدكتور من (كلمي الدكتور)."
+    howToReachDoctor: "العبادات للمتابعة الشخصية والبركة، ولو عندك استفسار عام أو مشكلة ضغط تقدري توصلي للدكتور من (تواصل مع الدكتور)."
   },
   live_room: {
-    title: "وقت المذاكرة وغرفتها",
+    title: "غرفة المذاكرة وساعة التركيز",
     whatYouDo: "هنا بتشوفي مين بيذاكر دلوقتي وسجل جلسات اليوم المعتمدة بعد مراجعة الدكتور.",
     howToUseRight: "تشغيل المذاكرة الأساسي بيكون من جوه المهمة نفسها (وبحد أقصى 120 دقيقة للجلسة)، والترتيب بيعتمد على الساعات المعتمدة.",
     howToReachDoctor: "لو لاحظتي أي خطأ في حساب الوقت أو محتاجة مراجعة جلسة، تواصلي مع الدكتور مباشرة."
   },
   discussions: {
-    title: "المناقشات",
+    title: "منتدى المناقشات",
     whatYouDo: "هنا بتسألي وتناقشي مسائل أو نقاط دراسية وتتبادلي الأفكار مع زميلاتك والدكتور.",
     howToUseRight: "اكتبي عنوان واضح وسؤالك محدد بدل سؤال عام مبهم عشان الإجابة تكون سريعة ومفيدة للكل.",
-    howToReachDoctor: "الأسئلة العامة بتظهر في المنتدى، أما الاستفسارات الخاصة فابعتيها من (كلمي الدكتور)."
+    howToReachDoctor: "الأسئلة العامة بتظهر في المنتدى، أما الاستفسارات الخاصة فابعتيها من (تواصل مع الدكتور)."
   },
   doctor_chat: {
-    title: "كلمي الدكتور",
+    title: "تواصل مع الدكتور",
     whatYouDo: "هنا بتبعتي رسالة أو استفسار خاص للدكتور في أي حاجة تخص مذاكرتك أو متابعتك.",
     howToUseRight: "وضحي في العنوان والمحتوى سؤالك أو مشكلتك باختصار ووضوح عشان يوصلك رد دقيق.",
-    howToReachDoctor: "إرسال الرسالة هنا بيوصل مباشرة لصندوق رسائل الدكتور والرد بيظهر لك في التنبيهات."
+    howToReachDoctor: "إرسال الرسالة هنا بيوصل مباشرة لصندوق رسائل الدكتور والرد بيظهر لك في الإشعارات."
   },
   competitions: {
     title: "المنافسات وأوسمة التكريم",
     whatYouDo: "هنا بتشوفي أبطال اليوم والأسبوع والشهر ولوحة الشرف بناءً على الساعات والإنجازات المعتمدة.",
-    howToUseRight: "ركزي على الاستمرارية والالتزام بالوقت الحقيقي من داخل المهام واعتماد ابعت إثبات إنجازك.",
+    howToUseRight: "ركزي على الاستمرارية والالتزام بالوقت الحقيقي من داخل المهام واعتماد إثبات الإنجاز.",
     howToReachDoctor: "الدكتور بيراجع الإنجازات ويعتمد الساعات وبيقدر يثبت وسام تكريم اليوم للأكثر التزاماً."
   }
 };
@@ -218,7 +218,6 @@ export default function Home() {
   const [camp, setCamp] = useState<Camp | null>(null);
   const [membership, setMembership] = useState<Row | null>(null);
   const [tab, setTab] = useState("home");
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -232,28 +231,12 @@ export default function Home() {
 
   const [tasks, setTasks] = useState<Row[]>([]);
   const [submissions, setSubmissions] = useState<Row[]>([]);
-  const [proofSignedUrls, setProofSignedUrls] = useState<Record<string, string>>({});
   const [members, setMembers] = useState<Row[]>([]);
   const [leaderboard, setLeaderboard] = useState<Row[]>([]);
   const [liveSessions, setLiveSessions] = useState<Row[]>([]);
   const [announcements, setAnnouncements] = useState<Row[]>([]);
   const [notifications, setNotifications] = useState<Row[]>([]);
   const [studentReports, setStudentReports] = useState<Row[]>([]);
-  const [dailyReports, setDailyReports] = useState<Row[]>([]);
-  const [supportTickets, setSupportTickets] = useState<Row[]>([]);
-  const [auditLogs, setAuditLogs] = useState<Row[]>([]);
-  const [pointsHistory, setPointsHistory] = useState<Row[]>([]);
-  const [dailyReportNotes, setDailyReportNotes] = useState("");
-  const [dailyReportBlockers, setDailyReportBlockers] = useState("");
-  const [dailyReportSubjects, setDailyReportSubjects] = useState("");
-  const [dailyReportScreenTime, setDailyReportScreenTime] = useState<File | null>(null);
-  const [dailyReportBusy, setDailyReportBusy] = useState(false);
-  const [supportTitle, setSupportTitle] = useState("");
-  const [supportBody, setSupportBody] = useState("");
-  const [supportCategory, setSupportCategory] = useState("technical");
-  const [supportBusy, setSupportBusy] = useState(false);
-  const [supportReplyDrafts, setSupportReplyDrafts] = useState<Record<string, string>>({});
-  const [studentSearch, setStudentSearch] = useState("");
   const [discussions, setDiscussions] = useState<Row[]>([]);
   const [studentNotes, setStudentNotes] = useState<Row[]>([]);
   const [scheduleRequests, setScheduleRequests] = useState<Row[]>([]);
@@ -598,25 +581,23 @@ export default function Home() {
   const syncIbadahToSupabase = async (nextIbadah: typeof ibadah, targetDayKey: string) => {
     if (!supabase || !session?.user?.id) return;
     try {
-      const values = {
-        camp_id: camp?.id || null,
-        student_id: session.user.id,
-        study_day: targetDayKey,
-        fajr: Boolean(nextIbadah.fajr),
-        dhuhr: Boolean(nextIbadah.dhuhr),
-        asr: Boolean(nextIbadah.asr),
-        maghrib: Boolean(nextIbadah.maghrib),
-        isha: Boolean(nextIbadah.isha),
-        azkar_sabah: Boolean(nextIbadah.azkarSabah),
-        azkar_masaa: Boolean(nextIbadah.azkarMasaa),
-        quran: Boolean(nextIbadah.quran),
-        updated_at: new Date().toISOString()
-      };
-      const { data: existing } = await supabase.from("ibadah_logs").select("id")
-        .eq("student_id", session.user.id).eq("study_day", targetDayKey)
-        .order("updated_at", { ascending: false }).limit(1).maybeSingle();
-      if (existing?.id) await supabase.from("ibadah_logs").update(values).eq("id", existing.id);
-      else await supabase.from("ibadah_logs").insert(values);
+      await supabase.from("ibadah_logs").upsert(
+        {
+          camp_id: camp?.id || null,
+          student_id: session.user.id,
+          study_day: targetDayKey,
+          fajr: Boolean(nextIbadah.fajr),
+          dhuhr: Boolean(nextIbadah.dhuhr),
+          asr: Boolean(nextIbadah.asr),
+          maghrib: Boolean(nextIbadah.maghrib),
+          isha: Boolean(nextIbadah.isha),
+          azkar_sabah: Boolean(nextIbadah.azkarSabah),
+          azkar_masaa: Boolean(nextIbadah.azkarMasaa),
+          quran: Boolean(nextIbadah.quran),
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: "student_id,study_day" }
+      );
     } catch (_e) {}
   };
 
@@ -651,8 +632,6 @@ export default function Home() {
           .select("*")
           .eq("student_id", session.user.id)
           .eq("study_day", currentStudyDayKey)
-          .order("updated_at", { ascending: false })
-          .limit(1)
           .maybeSingle();
 
         if (cancelled || error) return;
@@ -709,7 +688,7 @@ export default function Home() {
       localStorage.setItem(`qemma_ibadah_${currentStudyDayKey}`, JSON.stringify(emptyIbadah));
     } catch (_e) {}
     await syncIbadahToSupabase(emptyIbadah, currentStudyDayKey);
-    setMessage("تم تحديث وردي وعبادتي لبدء يوم جديد مع الحفاظ على رصيد نقاطك التراكمي!");
+    setMessage("تم تحديث جدول العبادات لبدء يوم جديد مع الحفاظ على رصيد نقاطك التراكمي!");
   };
 
   const basePoints = useMemo(() => {
@@ -870,7 +849,6 @@ export default function Home() {
     const sessionPayload = {
       camp_id: camp?.id,
       student_id: session.user.id,
-      task_id: targetTaskId,
       subject: activeTask?.subject || "مهمة شخصية",
       focus_minutes: thisSessionMins,
       status: "paused",
@@ -921,7 +899,7 @@ export default function Home() {
       if (rawRunSec >= MAX_SINGLE_SESSION_SECONDS && !timerActionBusy) {
         const currentTaskObj = tasks.find(t => t.id === activeTimerTaskId);
         void finalizeExistingTimer(activeTimerTaskId, Number(currentTaskObj?.time_spent) || 0, activeLiveSessionId).then(() => {
-          setMessage("تم إغلاق الجلسة تلقائياً بعد 120 دقيقة وحفظ وقتك الفعلي بدقة — يلا خدي نفس وابدأي مهمة جديدة أو ابعتي ابعت إثبات إنجازك للدكتور!");
+          setMessage("تم إغلاق الجلسة تلقائياً بعد 120 دقيقة وحفظ وقتك الفعلي بدقة — يلا خدي نفس وابدأي مهمة جديدة أو ابعتي إثبات الإنجاز للدكتور!");
           void refresh();
         });
       }
@@ -1040,16 +1018,14 @@ export default function Home() {
         });
 
         const bonusTotals: Record<string, number> = {};
-        let bonusRows: any[] = [];
         let bonusFetchOk = false;
         try {
           const bonusRes = await supabase
             .from("bonus_points")
-            .select("*")
+            .select("student_id, points")
             .eq("camp_id", selectedCamp.id);
           if (!bonusRes.error && Array.isArray(bonusRes.data)) {
             bonusFetchOk = true;
-            bonusRows = bonusRes.data;
             bonusRes.data.forEach((b: any) => {
               if (b?.student_id) {
                 bonusTotals[b.student_id] = (bonusTotals[b.student_id] || 0) + (Number(b.points) || 0);
@@ -1065,7 +1041,7 @@ export default function Home() {
           const sid = row?.student_id;
           const rpcPts = Number(row?.total_points) || 0;
           const extraBonus = sid ? (bonusTotals[sid] || 0) : 0;
-          const combinedPts = rpcPts + extraBonus;
+          const combinedPts = rpcPts > 0 ? rpcPts : extraBonus;
           return {
             ...row,
             student_name:
@@ -1094,27 +1070,6 @@ export default function Home() {
         setLeaderboard(enrichedLeaderboard);
         setNotifications(notif.data || []);
         setStudentReports(rep.data || []);
-        const [dailyRepRes, supportRes, confRes, auditRes, pointsRes] = await Promise.all([
-          p.data?.role === "doctor"
-            ? supabase.from("student_daily_reports").select("*, student:profiles!student_daily_reports_student_id_fkey(full_name)").eq("camp_id", selectedCamp.id).order("submitted_at", { ascending: false })
-            : supabase.from("student_daily_reports").select("*").eq("camp_id", selectedCamp.id).eq("student_id", userId).order("submitted_at", { ascending: false }),
-          p.data?.role === "doctor"
-            ? supabase.from("support_tickets").select("*, student:profiles!support_tickets_student_id_fkey(full_name)").order("created_at", { ascending: false })
-            : supabase.from("support_tickets").select("*").eq("student_id", userId).order("created_at", { ascending: false }),
-          supabase.from("study_confessions").select("*").eq("camp_id", selectedCamp.id).order("created_at", { ascending: false }).limit(50),
-          p.data?.role === "doctor" ? supabase.from("platform_audit_logs").select("*").order("created_at", { ascending: false }).limit(100) : Promise.resolve({ data: [] } as any),
-          p.data?.role === "doctor"
-            ? supabase.from("points_ledger").select("*").eq("camp_id", selectedCamp.id).order("created_at", { ascending: false }).limit(300)
-            : supabase.from("points_ledger").select("*").eq("camp_id", selectedCamp.id).eq("student_id", userId).order("created_at", { ascending: false }).limit(100)
-        ]);
-        setDailyReports(dailyRepRes.data || []);
-        setSupportTickets(supportRes.data || []);
-        setAuditLogs(auditRes.data || []);
-        setPointsHistory([
-          ...(pointsRes.data || []),
-          ...bonusRows.filter((b: any) => p.data?.role === "doctor" || b.student_id === userId).map((b: any) => ({ ...b, source_type: "legacy_bonus" }))
-        ].sort((a: any, b: any) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()));
-        if (Array.isArray(confRes.data)) setConfessionsList(confRes.data.map((c: any) => ({ id: c.id, author: c.display_name, text: c.body, dayKey: c.study_day || String(c.created_at || "").slice(0,10) })));
         setDiscussions(enrichedDisc);
         setLiveSessions(enrichedLive);
 
@@ -1179,29 +1134,6 @@ export default function Home() {
       setLoading(false);
     }
   }
-
-  useEffect(() => {
-    if (!supabase || submissions.length === 0) return;
-    let cancelled = false;
-    const loadProofLinks = async () => {
-      const next: Record<string, string> = {};
-      for (const item of submissions) {
-        const raw = String(item.proof_image_url || item.task?.proof_image_url || "");
-        if (!raw) continue;
-        const marker = "/storage/v1/object/public/task-proofs/";
-        const signedMarker = "/storage/v1/object/sign/task-proofs/";
-        let objectPath = raw;
-        if (raw.includes(marker)) objectPath = raw.split(marker)[1].split("?")[0];
-        else if (raw.includes(signedMarker)) objectPath = raw.split(signedMarker)[1].split("?")[0];
-        try { objectPath = decodeURIComponent(objectPath); } catch (_e) {}
-        const { data } = await supabase!.storage.from("task-proofs").createSignedUrl(objectPath, 300);
-        if (data?.signedUrl) next[item.id] = data.signedUrl;
-      }
-      if (!cancelled) setProofSignedUrls(next);
-    };
-    void loadProofLinks();
-    return () => { cancelled = true; };
-  }, [submissions]);
 
   useEffect(() => {
     if (!supabase || !session?.user?.id) return;
@@ -1274,7 +1206,7 @@ export default function Home() {
           .from("study_sessions")
           .update({
             focus_minutes: totalMins,
-            ended_at: null,
+            ended_at: nowIso,
             status: "active",
             last_ping_at: nowIso,
             session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"} (${formatDurationHoursMins(totalMins)})`
@@ -1286,12 +1218,11 @@ export default function Home() {
           .insert({
             camp_id: camp.id,
             student_id: session.user.id,
-            task_id: activeTimerTaskId,
             subject: activeTask?.subject || "مهمة شخصية",
             focus_minutes: totalMins,
             status: "active",
             started_at: nowIso,
-            ended_at: null,
+            ended_at: nowIso,
             study_day: getStudyDayKey(new Date()),
             last_ping_at: nowIso,
             session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
@@ -1357,7 +1288,7 @@ export default function Home() {
     if (!supabase || !session) return;
     const unread = notifications.filter(n => !n.is_read);
     if (unread.length === 0) {
-      setMessage("جميع التنبيهات مقروءة بالفعل.");
+      setMessage("جميع الإشعارات مقروءة بالفعل.");
       return;
     }
     const { error } = await supabase
@@ -1368,10 +1299,10 @@ export default function Home() {
 
     if (error) {
       setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
-      setMessage("تم تمييز التنبيهات كمقروءة في الجلسة الحالية.");
+      setMessage("تم تمييز الإشعارات كمقروءة في الجلسة الحالية.");
       return;
     }
-    setMessage("تم تحديد جميع التنبيهات كمقروءة.");
+    setMessage("تم تحديد جميع الإشعارات كمقروءة.");
     await refresh();
   }
 
@@ -1554,7 +1485,7 @@ export default function Home() {
     try {
       const res = await fetch("/api/student-ai", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: studentAiPrompt,
           mode: studentAiMode,
@@ -1614,15 +1545,9 @@ export default function Home() {
     setTomorrowPlanRows(prev => (prev.length > 1 ? prev.filter(row => row.id !== id) : prev));
   }
 
-  function isTaskCompletedForStudent(t: Row, studentId: string): boolean {
-    const sub = submissions.find(s => s.task_id === t.id && s.student_id === studentId);
-    return (Boolean(t.completed) && t.student_id === studentId) || sub?.status === "approved" || sub?.status === "submitted";
-  }
-
   function isTaskCompletedRow(t: Row): boolean {
-    const targetStudentId = t.student_id || session?.user?.id;
-    if (!targetStudentId) return Boolean(t.completed);
-    return isTaskCompletedForStudent(t, targetStudentId);
+    const sub = submissions.find(s => s.task_id === t.id);
+    return Boolean(t.completed) || sub?.status === "approved" || sub?.status === "submitted";
   }
 
   function getTaskScheduleBucket(t: Row): "today" | "tomorrow" | "completed" | "expired" {
@@ -1675,15 +1600,10 @@ export default function Home() {
   function getSessionApprovedMinutes(sessionRow: Row): number {
     const sid = sessionRow?.id;
     const rawMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(sessionRow?.focus_minutes) || 0)));
-    if (sessionRow?.approval_status === "approved") {
-      const approved = Number(sessionRow?.approved_minutes);
-      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Number.isFinite(approved) ? approved : rawMins));
-    }
-    if (sessionRow?.approval_status === "rejected" || sessionRow?.approval_status === "pending") return 0;
     if (sid && approvedSessionMinsMap[sid] !== undefined) {
-      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Number(approvedSessionMinsMap[sid]) || 0));
+      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Number(approvedSessionMinsMap[sid]) || rawMins));
     }
-    return 0;
+    return rawMins;
   }
 
   function getTaskRecordedMinutes(taskRow: Row): number {
@@ -1696,63 +1616,68 @@ export default function Home() {
   function getTaskApprovedMinutes(taskRow: Row): number {
     const tid = taskRow?.id;
     if (!tid) return 0;
-    if (taskRow?.hours_approved === true) {
-      const approved = Number(taskRow?.approved_minutes);
-      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number.isFinite(approved) ? approved : Number(taskRow?.time_spent) || 0)));
+    if (approvedTaskHoursMap[tid] !== undefined) {
+      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(approvedTaskHoursMap[tid].minutes) || getTaskRecordedMinutes(taskRow))));
     }
-    if (taskRow?.hours_approved === false) return 0;
-    if (approvedTaskHoursMap[tid] !== undefined && taskRow?.hours_approved === undefined) {
-      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(approvedTaskHoursMap[tid].minutes) || 0)));
-    }
-    return 0;
+    return getTaskRecordedMinutes(taskRow);
   }
 
   async function handleDoctorApproveTaskHours(taskRow: Row, customMins?: number, customNote?: string) {
-    if (!taskRow?.id || !supabase || !isDoctor) return;
-    if (!taskRow.student_id) {
-      setMessage("المهمة دي عامة لكل الطلاب؛ اعتمدي وقت كل طالب من جلساته في مراجعة الجلسات.");
-      return;
-    }
+    if (!taskRow?.id) return;
     const recordedMins = getTaskRecordedMinutes(taskRow);
-    const chosenMins = typeof customMins === "number" && Number.isFinite(customMins)
-      ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(customMins)))
-      : recordedMins;
+    const chosenMins =
+      typeof customMins === "number" && Number.isFinite(customMins)
+        ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(customMins)))
+        : recordedMins;
     const noteTrimmed = (customNote ?? taskApprovalDraftNote[taskRow.id] ?? "").trim();
+
     setApprovingTaskId(taskRow.id);
     try {
-      const { error: approvalError } = await supabase.rpc("doctor_approve_task_hours", {
-        p_task_id: taskRow.id,
-        p_minutes_override: chosenMins
-      });
-      if (approvalError) {
-        setMessage("ما قدرناش نعتمد الساعات في قاعدة البيانات: " + approvalError.message);
-        return;
-      }
-      if (noteTrimmed) {
-        const { error: noteError } = await supabase.from("tasks").update({ doctor_hours_note: noteTrimmed }).eq("id", taskRow.id);
-        if (noteError) { setMessage("الساعات اتعمدت، لكن الملاحظة ما اتحفظتش: " + noteError.message); return; }
-      }
       const nextMap = {
         ...approvedTaskHoursMap,
-        [taskRow.id]: { minutes: chosenMins, note: noteTrimmed || undefined, approvedAt: new Date().toISOString() }
+        [taskRow.id]: {
+          minutes: chosenMins,
+          note: noteTrimmed || undefined,
+          approvedAt: new Date().toISOString()
+        }
       };
       setApprovedTaskHoursMap(nextMap);
-      try { localStorage.setItem("qemma_doctor_approved_task_hours", JSON.stringify(nextMap)); } catch (_e) {}
       try {
-        await supabase.from("notifications").insert([{
-          user_id: taskRow.student_id,
-          notification_type: "task_hours_approved",
-          title: `⏱️ تم اعتماد ${formatDurationHoursMins(chosenMins)} لمهمة "${taskRow.title}"`,
-          body: noteTrimmed
-            ? `اعتمد الدكتور ${formatDurationHoursMins(chosenMins)} للمهمة (${taskRow.subject || "عام"}) — ملاحظة: ${noteTrimmed}`
-            : `اعتمد الدكتور ${formatDurationHoursMins(chosenMins)} للمهمة (${taskRow.subject || "عام"}) وتم ربطها بساعاتك.`
-        }]);
+        localStorage.setItem("qemma_doctor_approved_task_hours", JSON.stringify(nextMap));
       } catch (_e) {}
-      const stName = members.find(m => m.student_id === taskRow.student_id)?.student?.full_name || "الطالب";
-      setMessage(`تم اعتماد ${formatDurationHoursMins(chosenMins)} لمهمة "${taskRow.title}" الخاصة بـ ${stName}.`);
+
+      if (supabase && isDoctor) {
+        try {
+          await supabase
+            .from("tasks")
+            .update({
+              approved_minutes: chosenMins,
+              hours_approved: true,
+              doctor_hours_note: noteTrimmed || null
+            })
+            .eq("id", taskRow.id);
+        } catch (_e) {}
+
+        if (taskRow.student_id) {
+          try {
+            await supabase.from("notifications").insert([{
+              user_id: taskRow.student_id,
+              notification_type: "task_hours_approved",
+              title: `⏱️ تم اعتماد ${formatDurationHoursMins(chosenMins)} لمهمة "${taskRow.title}"`,
+              body: noteTrimmed
+                ? `اعتمد الدكتور ${formatDurationHoursMins(chosenMins)} للمهمة (${taskRow.subject || "عام"}) — ملاحظة: ${noteTrimmed}`
+                : `اعتمد الدكتور ${formatDurationHoursMins(chosenMins)} للمهمة (${taskRow.subject || "عام"}) وتم ربطها بساعاتك.`
+            }]);
+          } catch (_e) {}
+        }
+      }
+
+      const stName =
+        members.find(m => m.student_id === taskRow.student_id)?.student?.full_name || "الطالبة";
+      setMessage(
+        `تم اعتماد ${formatDurationHoursMins(chosenMins)} لمهمة "${taskRow.title}" الخاصة بـ ${stName} وربطها بساعاتها.`
+      );
       await refresh();
-    } catch (err: any) {
-      setMessage("حصلت مشكلة أثناء اعتماد الساعات: " + (err?.message || "حاولي تاني."));
     } finally {
       setApprovingTaskId(null);
     }
@@ -1767,19 +1692,22 @@ export default function Home() {
 
     setApprovingSessionId(sessionRow.id);
     try {
-      if (supabase && isDoctor) {
-        const { error: sessionApprovalError } = await supabase.rpc("doctor_approve_study_session", {
-          p_session_id: sessionRow.id,
-          p_minutes_override: finalApprovedMins
-        });
-        if (sessionApprovalError) {
-          setMessage("ما قدرناش نعتمد الجلسة في قاعدة البيانات: " + sessionApprovalError.message);
-          return;
-        }
-      }
       const nextMap = { ...approvedSessionMinsMap, [sessionRow.id]: finalApprovedMins };
       setApprovedSessionMinsMap(nextMap);
-      try { localStorage.setItem("qemma_doctor_approved_session_mins", JSON.stringify(nextMap)); } catch (_e) {}
+      try {
+        localStorage.setItem("qemma_doctor_approved_session_mins", JSON.stringify(nextMap));
+      } catch (_e) {}
+
+      if (supabase && isDoctor) {
+        await supabase
+          .from("study_sessions")
+          .update({
+            approved_minutes: finalApprovedMins,
+            approval_status: "approved",
+            reviewed_at: new Date().toISOString()
+          })
+          .eq("id", sessionRow.id);
+      }
       setMessage(`تم اعتماد ${formatDurationHoursMins(finalApprovedMins)} للطالبة ${sessionRow.student?.full_name || "الطالبة"} واحتسابها في الترتيب.`);
       await refresh();
     } finally {
@@ -1793,58 +1721,104 @@ export default function Home() {
     }
     const fromMembers = members.find(m => m.student_id === uid)?.student?.full_name;
     if (fromMembers && fromMembers.trim()) return fromMembers.trim();
-    const lbRow = leaderboard.find((l: any) => l.student_id === uid);
-    const fromLb = lbRow?.full_name || lbRow?.student_name;
+    const fromLb = leaderboard.find((l: any) => l.student_id === uid)?.student_name;
     if (fromLb && fromLb.trim() && fromLb.trim() !== "طالب") return fromLb.trim();
     if (uid === session?.user?.id && profile?.full_name) return profile.full_name;
     return "طالب";
   };
 
-  function getApprovedTimeTotals(startDay: string, endDay: string): Record<string, { totalMins: number }> {
-    const byStudent: Record<string, Record<string, number>> = {};
-    const seenSessions = new Set<string>();
-    liveSessions.forEach(row => {
-      if (!row?.student_id || !row.id || seenSessions.has(row.id)) return;
-      seenSessions.add(row.id);
-      const refTime = row.started_at || row.ended_at || row.created_at;
-      const day = row.study_day || (refTime ? getStudyDayKey(refTime) : "");
-      if (!day || day < startDay || day > endDay) return;
-      const minutes = getSessionApprovedMinutes(row);
-      if (minutes <= 0) return;
-      const key = row.task_id ? `task:${row.task_id}` : `session:${row.id}`;
-      byStudent[row.student_id] ||= {};
-      byStudent[row.student_id][key] = (byStudent[row.student_id][key] || 0) + Math.min(MAX_SINGLE_SESSION_MINUTES, Math.floor(minutes));
-    });
-    tasks.forEach(task => {
-      if (!task?.student_id || !task.hours_approved || !task.id) return;
-      const hasLinkedSessions = liveSessions.some(row => row.task_id === task.id && row.ended_at);
-      if (hasLinkedSessions) return;
-      const ref = task.created_at;
-      const day = (task.due_date || task.scheduled_day || (ref ? getStudyDayKey(ref) : "")).toString().slice(0,10);
-      if (!day || day < startDay || day > endDay) return;
-      const minutes = getTaskApprovedMinutes(task);
-      if (minutes <= 0) return;
-      const key = `task:${task.id}`;
-      byStudent[task.student_id] ||= {};
-      byStudent[task.student_id][key] = Math.max(byStudent[task.student_id][key] || 0, minutes);
-    });
-    return Object.fromEntries(Object.entries(byStudent).map(([uid, values]) => [uid, { totalMins: Object.values(values).reduce((sum, value) => sum + value, 0) }]));
-  }
-
   const todayStats = useMemo(() => {
-    const totals = getApprovedTimeTotals(currentStudyDayKey, currentStudyDayKey);
-    return Object.entries(totals).map(([uid, info]) => [uid, {
-      name: members.find(m => m.student_id === uid)?.student?.full_name || leaderboard.find(r => r.student_id === uid)?.full_name || (uid === session?.user?.id ? profile?.full_name : "") || "طالب",
-      totalMins: info.totalMins
-    }] as [string, { name: string; totalMins: number }]).sort((a,b) => b[1].totalMins-a[1].totalMins);
-  }, [liveSessions, tasks, currentStudyDayKey, approvedSessionMinsMap, approvedTaskHoursMap, members, leaderboard, profile, session?.user?.id]);
+    const map: Record<string, { name: string; totalMins: number }> = {};
+    const seenSessionKeys = new Set<string>();
 
+    liveSessions.forEach(s => {
+      const refTime = s.started_at || s.ended_at || s.created_at;
+      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
+      if (!sessDay || sessDay !== currentStudyDayKey) return;
+      const uid = s.student_id;
+      if (!uid) return;
+
+      const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
+      const isOpen = s.status === "active" && !s.ended_at;
+      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 3 * 60 * 60 * 1000) {
+        return;
+      }
+
+      const dedupKey = `${uid}|${sessDay}|${Math.floor(Number(s.focus_minutes) || 0)}|${(s.session_note || "").trim()}`;
+      if (s.id && seenSessionKeys.has(`id:${s.id}`)) return;
+      if (s.id) seenSessionKeys.add(`id:${s.id}`);
+      if (seenSessionKeys.has(dedupKey) && (!s.ended_at || Number(s.focus_minutes) === 0)) {
+        return;
+      }
+      seenSessionKeys.add(dedupKey);
+
+      const resolvedName = resolveStudentDisplayName(uid, s.student?.full_name);
+
+      if (!map[uid]) {
+        map[uid] = { name: resolvedName, totalMins: 0 };
+      } else if (map[uid].name === "طالب" && resolvedName !== "طالب") {
+        map[uid].name = resolvedName;
+      }
+
+      const approvedSavedMins = getSessionApprovedMinutes(s);
+      const liveElapsedMins =
+        isOpen && uid === session?.user?.id && activeTimerTaskId
+          ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.floor(taskSeconds / 60))
+          : 0;
+
+      const effectiveMins = Math.max(approvedSavedMins, liveElapsedMins);
+      map[uid].totalMins += effectiveMins;
+    });
+
+    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions, currentStudyDayKey, session, profile, activeTimerTaskId, taskSeconds, members, leaderboard, approvedSessionMinsMap, submissions]);
+
+  const weeklyStudyChart = useMemo(() => {
+    const base = new Date(`${currentStudyDayKey}T12:00:00Z`);
+    const uid = session?.user?.id;
+    return Array.from({ length: 7 }, (_, index) => {
+      const day = new Date(base);
+      day.setUTCDate(base.getUTCDate() - (6 - index));
+      const key = day.toISOString().slice(0, 10);
+      const minutes = liveSessions.reduce((sum, row) => {
+        if (row.student_id !== uid) return sum;
+        const refTime = row.started_at || row.ended_at || row.created_at;
+        const rowDay = row.study_day || (refTime ? getStudyDayKey(refTime) : "");
+        if (rowDay !== key) return sum;
+        return sum + Math.max(0, Math.min(MAX_SINGLE_SESSION_MINUTES, Number(row.focus_minutes) || 0));
+      }, 0);
+      return { key, label: new Intl.DateTimeFormat("ar-EG", { weekday: "short", timeZone: "UTC" }).format(day), hours: minutes / 60 };
+    });
+  }, [liveSessions, session?.user?.id, currentStudyDayKey]);
+
+  const approvedTaskMinsByStudentToday = useMemo(() => {
+    const map: Record<string, { totalMins: number; approvedTasksCount: number; recordedOnlyMins: number }> = {};
+    tasks.forEach(t => {
+      if (!t?.student_id) return;
+      if (getTaskScheduleBucket(t) === "expired") return;
+      const uid = t.student_id;
+      if (!map[uid]) {
+        map[uid] = { totalMins: 0, approvedTasksCount: 0, recordedOnlyMins: 0 };
+      }
+      const appMins = getTaskApprovedMinutes(t);
+      const recMins = getTaskRecordedMinutes(t);
+      if (appMins > 0) {
+        map[uid].totalMins += appMins;
+        map[uid].approvedTasksCount += 1;
+      } else if (recMins > 0) {
+        map[uid].recordedOnlyMins += recMins;
+      }
+    });
+    return map;
+  }, [tasks, approvedTaskHoursMap, taskSecondsById, currentStudyDayKey, submissions]);
 
   const currentStudentFocusMinsToday = useMemo(() => {
     const uid = session?.user?.id;
     if (!uid) return 0;
-    return todayStats.find(([id]) => id === uid)?.[1]?.totalMins || 0;
-  }, [todayStats, session?.user?.id]);
+    const fromApprovedTasks = approvedTaskMinsByStudentToday[uid]?.totalMins || 0;
+    const found = todayStats.find(([id]) => id === uid)?.[1]?.totalMins || 0;
+    return Math.max(fromApprovedTasks, found);
+  }, [todayStats, approvedTaskMinsByStudentToday, session?.user?.id]);
 
   const currentStudentCompletedTasksCount = useMemo(() => {
     const uid = session?.user?.id;
@@ -2015,7 +1989,7 @@ export default function Home() {
     try {
       const res = await fetch("/api/doctor-ai", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: docAiAction,
           studentName: targetName,
@@ -2072,7 +2046,7 @@ export default function Home() {
         user_id: docTargetStudentId,
         notification_type: docAiAction === "weekly_schedule" ? "weekly_schedule" : "daily_report",
         title: docAiAction === "weekly_schedule" ? "تم اعتماد جدولك الأسبوعي الجديد!" : "وصلتك تقرير يومي جديد من الدكتور!",
-        body: "راجع قسم تقاريري للاطلاع على: " + titleToSave
+        body: "راجع قسم تقارير الأداء للاطلاع على: " + titleToSave
       }]);
 
       if (docAiAction === "weekly_schedule" && docSelectedRequestId) {
@@ -2101,13 +2075,13 @@ export default function Home() {
       const report = buildAutomaticStudentAchievementReport(achStudentId, parsedPts, achDoctorNote);
 
       if (typeof parsedPts === "number" && Number.isFinite(parsedPts) && parsedPts !== 0 && camp?.id && session?.user?.id) {
-        const { error: pointsError } = await supabase.rpc("doctor_adjust_student_points", {
-          p_camp_id: camp.id,
-          p_student_id: achStudentId,
-          p_points: Math.trunc(parsedPts),
-          p_reason: `نقاط تقرير إنجاز ${report.studentName} (${currentStudyDayKey})`
-        });
-        if (pointsError) { setMessage("تعذر تسجيل النقاط: " + pointsError.message); return; }
+        await supabase.from("bonus_points").insert([{
+          camp_id: camp.id,
+          student_id: achStudentId,
+          points: parsedPts,
+          reason: `تقرير إنجاز ${report.studentName} (${currentStudyDayKey})`,
+          created_by: session.user.id
+        }]);
       }
 
       const targetAchCampId = camp?.id || members.find(m => m.student_id === achStudentId)?.camp_id;
@@ -2133,7 +2107,7 @@ export default function Home() {
         user_id: achStudentId,
         notification_type: "achievement_report",
         title: `📋 وصلكِ ${report.title}`,
-        body: `راجعي قسم (تقاريري) للاطلاع على تقرير إنجازك اليوم (${report.pointsVal} نقطة).`
+        body: `راجعي قسم (تقارير الأداء) للاطلاع على تقرير إنجازك اليوم (${report.pointsVal} نقطة).`
       }]);
 
       setAchDoctorNote("");
@@ -2188,119 +2162,6 @@ export default function Home() {
     await refresh();
   }
 
-  function printAchievementCertificate(achievementTitle: string) {
-    const escapeHtml = (value: string) => value.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch] || ch));
-    const certificateWindow = window.open("", "_blank", "width=900,height=700");
-    if (!certificateWindow) { setMessage("اسمحي بفتح نافذة الشهادة من المتصفح وجربي تاني."); return; }
-    const studentName = escapeHtml(profile?.full_name || "الطالب");
-    const achievement = escapeHtml(achievementTitle);
-    const dateLabel = new Date().toLocaleDateString("ar-EG", { timeZone: "Africa/Cairo", year: "numeric", month: "long", day: "numeric" });
-    certificateWindow.document.open();
-    certificateWindow.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>شهادة إنجاز - منصة دكتور عمر جمال</title><style>body{margin:0;background:#f4f1e8;font-family:Tahoma,Arial,sans-serif;color:#14213d;display:grid;place-items:center;min-height:100vh}.sheet{width:82%;max-width:900px;min-height:540px;background:#fffdf7;border:12px double #c69b45;outline:2px solid #14213d;outline-offset:-24px;padding:55px 45px;text-align:center;box-sizing:border-box}.brand{font-size:20px;color:#52617b}.title{font-size:42px;margin:28px 0;color:#14213d}.name{font-size:34px;color:#9b742d;margin:24px 0}.achievement{font-size:24px;line-height:1.8;margin:22px auto;max-width:680px}.date{margin-top:38px;color:#64748b}.sign{margin-top:48px;font-weight:bold}@media print{body{background:white}.sheet{width:100%;max-width:none;min-height:90vh}}</style></head><body><main class="sheet"><div class="brand">منصة دكتور عمر جمال</div><h1 class="title">شهادة تقدير وإنجاز</h1><div>تُمنح هذه الشهادة إلى</div><div class="name">${studentName}</div><div class="achievement">تقديرًا لإنجاز: <b>${achievement}</b><br>مع تمنياتنا بدوام التوفيق والنجاح</div><div class="date">${dateLabel}</div><div class="sign">دكتور عمر جمال · فريق المتابعة</div></main><script>window.onload=()=>setTimeout(()=>window.print(),350)</script></body></html>`);
-    certificateWindow.document.close();
-    certificateWindow.focus();
-  }
-
-  async function submitDailyReport(e: FormEvent) {
-    e.preventDefault();
-    if (!supabase || !session || !camp || dailyReportBusy) return;
-    setDailyReportBusy(true);
-    try {
-      const myTasks = tasks.filter(t => {
-        if (!(t.student_id === session.user.id || !t.student_id)) return false;
-        const taskDay = (t.due_date || t.scheduled_day || (t.created_at ? getStudyDayKey(t.created_at) : "")).toString().slice(0, 10);
-        return !taskDay || taskDay === currentStudyDayKey;
-      });
-      const done = myTasks.filter(t => isTaskCompletedRow(t));
-      const pending = myTasks.filter(t => !isTaskCompletedRow(t));
-      let screenTimePath: string | null = null;
-      if (dailyReportScreenTime) {
-        if (!dailyReportScreenTime.type.startsWith("image/") || dailyReportScreenTime.size > 5 * 1024 * 1024) {
-          setMessage("صورة وقت الشاشة لازم تكون صورة وأقل من 5 ميجا.");
-          return;
-        }
-        const ext = (dailyReportScreenTime.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
-        screenTimePath = `${session.user.id}/${currentStudyDayKey}-${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage.from("student-report-files").upload(screenTimePath, dailyReportScreenTime, { upsert: false });
-        if (uploadError) throw uploadError;
-      }
-      const { error } = await supabase.from("student_daily_reports").upsert({
-        camp_id: camp.id,
-        student_id: session.user.id,
-        study_day: currentStudyDayKey,
-        tasks_done: done.map(t => ({ id: t.id, title: t.title, subject: t.subject || "عام", status: "done" })),
-        tasks_pending: pending.map(t => ({ id: t.id, title: t.title, subject: t.subject || "عام", status: "pending" })),
-        focus_minutes: currentStudentFocusMinsToday,
-        subjects_summary: dailyReportSubjects.trim() || [...new Set(done.map(t => t.subject).filter(Boolean))].join("، "),
-        student_notes: dailyReportNotes.trim() || null,
-        blockers: dailyReportBlockers.trim() || null,
-        screen_time_path: screenTimePath,
-        status: "submitted",
-        submitted_at: new Date().toISOString()
-      }, { onConflict: "camp_id,student_id,study_day" });
-      if (error) throw error;
-      await notifyDoctorAccount(
-        "daily_report_submitted",
-        `تقرير يوم جديد من ${profile?.full_name || "طالب"}`,
-        `تم تسليم تقرير يوم ${currentStudyDayKey} ويحتاج مراجعة.`
-      );
-      setMessage("تقرير يومك اتبعت للدكتور بنجاح. هتلاقي حالته هنا بعد المراجعة.");
-      setDailyReportScreenTime(null);
-      await refresh();
-    } catch (err: any) {
-      setMessage("ما قدرناش نبعت التقرير: " + (err?.message || "حصل خطأ غير متوقع."));
-    } finally {
-      setDailyReportBusy(false);
-    }
-  }
-
-  async function reviewDailyReport(reportId: string, status: "reviewed" | "needs_followup") {
-    if (!supabase || !isDoctor || !session) return;
-    const feedback = (supportReplyDrafts[`report:${reportId}`] || "").trim();
-    const { error } = await supabase.from("student_daily_reports").update({
-      status,
-      doctor_feedback: feedback || null,
-      reviewed_by: session.user.id,
-      reviewed_at: new Date().toISOString()
-    }).eq("id", reportId);
-    if (error) { setMessage("تعذر تحديث التقرير: " + error.message); return; }
-    setMessage(status === "reviewed" ? "تم اعتماد مراجعة التقرير." : "تم طلب متابعة إضافية من الطالب.");
-    await refresh();
-  }
-
-  async function submitSupportTicket(e: FormEvent) {
-    e.preventDefault();
-    if (!supabase || !session || !supportTitle.trim() || !supportBody.trim() || supportBusy) return;
-    setSupportBusy(true);
-    try {
-      const { error } = await supabase.from("support_tickets").insert({
-        camp_id: camp?.id || null,
-        student_id: session.user.id,
-        title: supportTitle.trim(),
-        body: supportBody.trim(),
-        category: supportCategory
-      });
-      if (error) throw error;
-      await notifyDoctorAccount("support_ticket", `بلاغ دعم جديد من ${profile?.full_name || "طالب"}`, supportTitle.trim());
-      setSupportTitle(""); setSupportBody("");
-      setMessage("وصل بلاغك للدعم، وهيظهر هنا أول ما يتم الرد عليه.");
-      await refresh();
-    } catch (err: any) {
-      setMessage("تعذر إرسال البلاغ: " + (err?.message || "حصل خطأ."));
-    } finally { setSupportBusy(false); }
-  }
-
-  async function replySupportTicket(ticketId: string) {
-    if (!supabase || !isDoctor || !session) return;
-    const reply = (supportReplyDrafts[ticketId] || "").trim();
-    if (!reply) { setMessage("اكتبي الرد الأول."); return; }
-    const { error } = await supabase.from("support_tickets").update({ doctor_reply: reply, status: "answered", assigned_to: session.user.id }).eq("id", ticketId);
-    if (error) { setMessage("تعذر إرسال الرد: " + error.message); return; }
-    setSupportReplyDrafts(prev => ({ ...prev, [ticketId]: "" }));
-    setMessage("تم إرسال الرد لصاحب البلاغ.");
-    await refresh();
-  }
-
   async function addDiscussion(e: FormEvent) {
     e.preventDefault();
     if (!supabase || !camp || !session || !newDiscTitle.trim()) return;
@@ -2316,7 +2177,7 @@ export default function Home() {
     }
     setNewDiscTitle("");
     setNewDiscBody("");
-    setMessage("تم نشر موضوعك في المناقشات.");
+    setMessage("تم نشر موضوعك في منتدى المناقشات.");
     await refresh();
   }
 
@@ -2333,21 +2194,23 @@ export default function Home() {
 
     setManualBonusBusyId(studentId);
     try {
-      if (!reasonVal) {
-        setMessage("اكتبي سبب إضافة أو خصم النقاط عشان يفضل كل تعديل موثق.");
-        return;
-      }
-      const { error } = await supabase.rpc("doctor_adjust_student_points", {
-        p_camp_id: camp.id,
-        p_student_id: studentId,
-        p_points: Math.trunc(ptsVal),
-        p_reason: reasonVal
-      });
+      const { error } = await supabase.from("bonus_points").insert([{
+        camp_id: camp.id,
+        student_id: studentId,
+        points: ptsVal,
+        reason: reasonVal || "إضافة يدوية من الدكتور",
+        created_by: session.user.id
+      }]);
+
       if (error) {
-        setMessage("تعذر تسجيل النقاط: " + error.message + " — تأكدي إن ملف ترقية قاعدة البيانات اتنفّذ.");
+        setMessage("تعذر إضافة النقاط: تأكد من إنشاء جدول bonus_points في Supabase (" + error.message + ")");
         return;
       }
 
+      setBonusPointsByStudent(prev => ({
+        ...prev,
+        [studentId]: (prev[studentId] || 0) + ptsVal
+      }));
       setLeaderboard(prev => {
         const exists = prev.some((row: any) => row.student_id === studentId);
         if (exists) {
@@ -2364,8 +2227,10 @@ export default function Home() {
         await supabase.from("notifications").insert([{
           user_id: studentId,
           notification_type: "bonus_points",
-          title: ptsVal > 0 ? `🎉 الدكتور أضاف ${ptsVal} نقطة لرصيدك!` : `تم خصم ${Math.abs(ptsVal)} نقطة من رصيدك`,
-          body: `سبب التعديل: ${reasonVal}`
+          title: ptsVal > 0 ? `🎉 تمت إضافة ${ptsVal} نقطة جديدة إلى رصيدك!` : `تنبيه بخصوص تعديل النقاط (${ptsVal})`,
+          body: reasonVal
+            ? `تمت إضافة ${ptsVal} نقطة من الدكتور بسبب: ${reasonVal}`
+            : `تمت إضافة ${ptsVal} نقطة يدوية إلى رصيدك من الدكتور.`
         }]);
       } catch (_notifErr) {}
 
@@ -2468,12 +2333,11 @@ export default function Home() {
       if (camp?.id) {
         const startIso = new Date(startedAt).toISOString();
         await closePreviousActiveSessions(camp.id, session.user.id, startIso);
-        const { data: insertedSession, error: insertSessionError } = await supabase
+        const { data: insertedSession } = await supabase
           .from("study_sessions")
           .insert({
             camp_id: camp.id,
             student_id: session.user.id,
-            task_id: taskId,
             subject: activeTask?.subject || "مهمة شخصية",
             focus_minutes: 0,
             status: "active",
@@ -2484,11 +2348,7 @@ export default function Home() {
           })
           .select("id")
           .maybeSingle();
-        if (insertSessionError || !insertedSession?.id) {
-          setMessage("ما قدرناش نفتح جلسة المذاكرة على السيرفر: " + (insertSessionError?.message || "حاولي تاني."));
-          return;
-        }
-        createdSessionId = insertedSession.id;
+        createdSessionId = insertedSession?.id || null;
       }
 
       try {
@@ -2502,8 +2362,6 @@ export default function Home() {
       setTaskSeconds(baseSeconds);
       setMessage("تم تشغيل مؤقت المذاكرة.");
       await refresh();
-    } catch (err: any) {
-      setMessage("تعذر تنفيذ خطوة المؤقت: " + (err?.message || "حصل خطأ غير متوقع."));
     } finally {
       setTimerActionBusy(false);
     }
@@ -2552,14 +2410,10 @@ export default function Home() {
   async function confirmProofAndSubmitTask() {
     if (!supabase || !session || !proofTask) return;
     if (!proofFile) {
-      setMessage("ابعت إثبات إنجازك إجباري: لازم ترفعي صورة للي ذاكرتيه قبل الإرسال للدكتور.");
+      setMessage("إثبات الإنجاز إجباري: لازم ترفعي صورة للي ذاكرتيه قبل الإرسال للدكتور.");
       return;
     }
 
-    if (!proofFile.type.startsWith("image/") || proofFile.size > 10 * 1024 * 1024) {
-      setMessage("صورة الإثبات لازم تكون صورة واضحة وحجمها أقل من 10 ميجا.");
-      return;
-    }
     setProofSubmitting(true);
     try {
       const ext = (proofFile.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
@@ -2574,8 +2428,27 @@ export default function Home() {
         return;
       }
 
-      const proofUrl = filePath;
+      const { data: pubUrlData } = supabase.storage
+        .from("task-proofs")
+        .getPublicUrl(filePath);
+
+      const proofUrl = pubUrlData?.publicUrl;
+      if (!proofUrl) {
+        setMessage("تعذر استخراج رابط صورة الإثبات.");
+        return;
+      }
+
       const nowIso = new Date().toISOString();
+
+      await supabase
+        .from("tasks")
+        .update({
+          completed: true,
+          proof_image_url: proofUrl,
+          proof_submitted_at: nowIso,
+          proof_status: "submitted"
+        })
+        .eq("id", proofTask.id);
 
       const { error: subError } = await supabase
         .from("task_submissions")
@@ -2583,17 +2456,17 @@ export default function Home() {
           task_id: proofTask.id,
           student_id: session.user.id,
           status: "submitted",
-          student_note: "تم إرفاق صورة ابعت إثبات إنجازك",
+          student_note: "تم إرفاق صورة إثبات الإنجاز",
           proof_image_url: proofUrl,
           proof_submitted_at: nowIso
         });
 
       if (subError) {
-        setMessage("تعذر حفظ ابعت إثبات إنجازك: " + subError.message);
+        setMessage("تعذر حفظ إثبات الإنجاز: " + subError.message);
         return;
       }
 
-      setMessage("تم رفع صورة ابعت إثبات إنجازك وإرسال المهمة للدكتور بنجاح!");
+      setMessage("تم رفع صورة إثبات الإنجاز وإرسال المهمة للدكتور بنجاح!");
       closeProofModal();
       await refresh();
     } finally {
@@ -2606,10 +2479,31 @@ export default function Home() {
       setMessage("هذه العملية متاحة لمشرف المنصة فقط.");
       return;
     }
+    const targetSub = submissions.find((item: any) => item.id === id);
     const { error } = await supabase
       .from("task_submissions")
       .update({ status, reviewed_by: session.user.id })
       .eq("id", id);
+    if (!error && status === "approved" && targetSub?.student_id && camp?.id) {
+      const matchingSessions = liveSessions.filter(
+        (s: any) =>
+          s.student_id === targetSub.student_id &&
+          (s.study_day || (s.started_at ? getStudyDayKey(s.started_at) : "")) === currentStudyDayKey
+      );
+      const nextApprovedMap = { ...approvedSessionMinsMap };
+      matchingSessions.forEach((ms: any) => {
+        if (ms?.id) {
+          nextApprovedMap[ms.id] = Math.min(
+            MAX_SINGLE_SESSION_MINUTES,
+            Math.max(0, Math.floor(Number(ms.focus_minutes) || 0))
+          );
+        }
+      });
+      setApprovedSessionMinsMap(nextApprovedMap);
+      try {
+        localStorage.setItem("qemma_doctor_approved_session_mins", JSON.stringify(nextApprovedMap));
+      } catch (_e) {}
+    }
     if (error) {
       setMessage("تعذر تحديث حالة الإنجاز: " + error.message);
       return;
@@ -2640,12 +2534,6 @@ export default function Home() {
   }
 
   const isDoctor = profile?.role === "doctor";
-  const mobilePrimaryNav = isDoctor
-    ? [{ id: "home", label: "الرئيسية" }, { id: "students", label: "الطلاب" }, { id: "daily_reports", label: "التقارير" }, { id: "smart_analytics", label: "الإحصائيات" }]
-    : [{ id: "home", label: "الرئيسية" }, { id: "tasks", label: "مهامي" }, { id: "live_room", label: "المذاكرة" }, { id: "competitions", label: "التحديات" }];
-  const mobileMoreNav = isDoctor
-    ? [{id:"doctor_ai",label:"مساعد الدكتور"},{id:"doctor_inbox",label:"رسائل الطلاب"},{id:"followup",label:"حالات محتاجة متابعة"},{id:"requests",label:"طلبات الانضمام"},{id:"reviews",label:"مراجعة الإثباتات"},{id:"discussions",label:"المناقشات"},{id:"competitions",label:"المنافسات"},{id:"challenge_100",label:"تحدي 100 ساعة"},{id:"announcements",label:"الإعلانات"},{id:"support",label:"الدعم الفني"},{id:"audit",label:"سجل العمليات"}]
-    : [{id:"student_ai",label:"مساعد المذاكرة"},{id:"weekly_req",label:"طلب جدول أسبوعي"},{id:"subject_progress",label:"موادي ومستوايا"},{id:"submission",label:"ابعت إثبات إنجازك"},{id:"analytics_dashboard",label:"تقرير الأداء"},{id:"daily_report",label:"تقرير نهاية اليوم"},{id:"backlog_plan",label:"خطة التراكمات"},{id:"ibadah",label:"وردي وعبادتي"},{id:"discussions",label:"المناقشات"},{id:"reports",label:"تقاريري"},{id:"doctor_chat",label:"كلمي الدكتور"},{id:"notifications",label:"التنبيهات"},{id:"support",label:"الدعم الفني"},{id:"profile",label:"حسابي"}];
   const activeMember = isDoctor || membership?.status === "active";
   const pending = membership?.status === "pending";
   const mySub = (id: string) => submissions.find(s => s.task_id === id);
@@ -2845,19 +2733,69 @@ export default function Home() {
 
   const weeklyHonorStats = useMemo(() => {
     const minWeekStudyDay = getStudyDayKey(new Date(getAuthoritativeNow().getTime() - 6 * 24 * 60 * 60 * 1000));
-    const totals = getApprovedTimeTotals(minWeekStudyDay, currentStudyDayKey);
-    return Object.entries(totals).map(([uid, info]) => [uid, {
-      name: resolveStudentDisplayName(uid), totalMins: info.totalMins
-    }] as [string, { name: string; totalMins: number }]).sort((a,b) => b[1].totalMins-a[1].totalMins);
-  }, [liveSessions, tasks, currentStudyDayKey, members, leaderboard, session?.user?.id, profile?.full_name, approvedSessionMinsMap, approvedTaskHoursMap]);
+    const map: Record<string, { name: string; totalMins: number }> = {};
+    const seenIds = new Set<string>();
+    liveSessions.forEach(s => {
+      if (s.id && seenIds.has(s.id)) return;
+      if (s.id) seenIds.add(s.id);
+      const refTime = s.started_at || s.ended_at || s.created_at;
+      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
+      if (!sessDay || sessDay < minWeekStudyDay) return;
+      const uid = s.student_id;
+      if (!uid) return;
+      const displayName = resolveStudentDisplayName(uid, s.student?.full_name);
+      const mins = getSessionApprovedMinutes(s);
+      if (!map[uid]) {
+        map[uid] = { name: displayName, totalMins: 0 };
+      } else if (map[uid].name === "طالب" && displayName !== "طالب") {
+        map[uid].name = displayName;
+      }
+      map[uid].totalMins += Math.min(MAX_SINGLE_SESSION_MINUTES, mins);
+    });
+    todayStats.forEach(([uid, info]) => {
+      const displayName = resolveStudentDisplayName(uid, info.name);
+      if (!map[uid]) {
+        map[uid] = { name: displayName, totalMins: info.totalMins };
+      } else {
+        if (map[uid].name === "طالب" && displayName !== "طالب") map[uid].name = displayName;
+        map[uid].totalMins = Math.max(map[uid].totalMins, info.totalMins);
+      }
+    });
+    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions, todayStats, members, leaderboard, session?.user?.id, profile?.full_name, approvedSessionMinsMap, tasks, submissions, currentStudyDayKey]);
 
   const monthlyHonorStats = useMemo(() => {
     const currentStudyMonth = currentStudyDayKey.slice(0, 7);
-    const totals = getApprovedTimeTotals(`${currentStudyMonth}-01`, currentStudyDayKey);
-    return Object.entries(totals).map(([uid, info]) => [uid, {
-      name: resolveStudentDisplayName(uid), totalMins: info.totalMins
-    }] as [string, { name: string; totalMins: number }]).sort((a,b) => b[1].totalMins-a[1].totalMins);
-  }, [liveSessions, tasks, currentStudyDayKey, members, leaderboard, session?.user?.id, profile?.full_name, approvedSessionMinsMap, approvedTaskHoursMap]);
+    const map: Record<string, { name: string; totalMins: number }> = {};
+    const seenIds = new Set<string>();
+    liveSessions.forEach(s => {
+      if (s.id && seenIds.has(s.id)) return;
+      if (s.id) seenIds.add(s.id);
+      const refTime = s.started_at || s.ended_at || s.created_at;
+      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
+      if (!sessDay || sessDay.slice(0, 7) !== currentStudyMonth) return;
+      const uid = s.student_id;
+      if (!uid) return;
+      const displayName = resolveStudentDisplayName(uid, s.student?.full_name);
+      const mins = getSessionApprovedMinutes(s);
+      if (!map[uid]) {
+        map[uid] = { name: displayName, totalMins: 0 };
+      } else if (map[uid].name === "طالب" && displayName !== "طالب") {
+        map[uid].name = displayName;
+      }
+      map[uid].totalMins += Math.min(MAX_SINGLE_SESSION_MINUTES, mins);
+    });
+    todayStats.forEach(([uid, info]) => {
+      const displayName = resolveStudentDisplayName(uid, info.name);
+      if (!map[uid]) {
+        map[uid] = { name: displayName, totalMins: info.totalMins };
+      } else {
+        if (map[uid].name === "طالب" && displayName !== "طالب") map[uid].name = displayName;
+        map[uid].totalMins = Math.max(map[uid].totalMins, info.totalMins);
+      }
+    });
+    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions, todayStats, members, leaderboard, session?.user?.id, profile?.full_name, approvedSessionMinsMap, tasks, submissions, currentStudyDayKey]);
 
   const challenge100Stats = useMemo(() => {
     const TARGET_MINUTES = 100 * 60;
@@ -2873,20 +2811,64 @@ export default function Home() {
     }
 
     const minutesByStudent: Record<string, { name: string; totalMins: number }> = {};
-    const challengeTotals = getApprovedTimeTotals(challenge100StartKey, currentStudyDayKey);
-    members.filter(m => m.status === "active").forEach(m => {
-      minutesByStudent[m.student_id] = {
-        name: m.student?.full_name || resolveStudentDisplayName(m.student_id),
-        totalMins: challengeTotals[m.student_id]?.totalMins || 0
-      };
+    const ensureEntry = (uid: string, fallbackName?: string) => {
+      if (!uid) return null;
+      const resolvedName = resolveStudentDisplayName(uid, fallbackName);
+      if (!minutesByStudent[uid]) {
+        minutesByStudent[uid] = { name: resolvedName, totalMins: 0 };
+      } else if (resolvedName !== "طالب" && minutesByStudent[uid].name === "طالب") {
+        minutesByStudent[uid].name = resolvedName;
+      }
+      return minutesByStudent[uid];
+    };
+
+    const seenChallengeSessionIds = new Set<string>();
+    const MAX_CHALLENGE_SESSION_MINS = MAX_SINGLE_SESSION_MINUTES;
+
+    const approvedSessionMinsByStudent: Record<string, number> = {};
+    liveSessions.forEach(s => {
+      const refTime = s.started_at || s.ended_at || s.created_at;
+      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
+      if (!sessDay || sessDay < challenge100StartKey) return;
+
+      const uid = s.student_id;
+      if (!uid) return;
+      if (s.id && seenChallengeSessionIds.has(s.id)) return;
+      if (s.id) seenChallengeSessionIds.add(s.id);
+
+      const approvedMins = getSessionApprovedMinutes(s);
+      if (approvedMins <= 0) return;
+
+      const safeMins = Math.min(MAX_CHALLENGE_SESSION_MINS, Math.floor(approvedMins));
+      ensureEntry(uid, s.student?.full_name);
+      approvedSessionMinsByStudent[uid] = (approvedSessionMinsByStudent[uid] || 0) + safeMins;
     });
-    leaderboard.forEach(row => {
-      if (row.student_id && !minutesByStudent[row.student_id]) {
-        minutesByStudent[row.student_id] = { name: row.full_name || resolveStudentDisplayName(row.student_id), totalMins: challengeTotals[row.student_id]?.totalMins || 0 };
+
+    const approvedTaskMinsByStudentChallenge: Record<string, number> = {};
+    tasks.forEach(t => {
+      if (!t?.student_id) return;
+      const tDay = (t.due_date || t.scheduled_day || (t.created_at ? getStudyDayKey(t.created_at) : "")).toString().slice(0, 10);
+      if (tDay && tDay < challenge100StartKey) return;
+      const appMins = getTaskApprovedMinutes(t);
+      if (appMins > 0) {
+        ensureEntry(t.student_id);
+        approvedTaskMinsByStudentChallenge[t.student_id] =
+          (approvedTaskMinsByStudentChallenge[t.student_id] || 0) + Math.min(MAX_CHALLENGE_SESSION_MINS, appMins);
       }
     });
-    Object.entries(challengeTotals).forEach(([uid, info]) => {
-      if (!minutesByStudent[uid]) minutesByStudent[uid] = { name: resolveStudentDisplayName(uid), totalMins: info.totalMins };
+
+    const allTrackedUids = new Set([
+      ...Object.keys(approvedSessionMinsByStudent),
+      ...Object.keys(approvedTaskMinsByStudentChallenge)
+    ]);
+    allTrackedUids.forEach(uid => {
+      const entry = ensureEntry(uid);
+      if (entry) {
+        entry.totalMins = Math.max(
+          approvedSessionMinsByStudent[uid] || 0,
+          approvedTaskMinsByStudentChallenge[uid] || 0
+        );
+      }
     });
 
     const ranked = Object.entries(minutesByStudent)
@@ -3031,9 +3013,9 @@ export default function Home() {
     setMessage("تم بدء دورة جديدة لتحدي الـ 100 ساعة خلال 12 يوماً اعتباراً من اليوم ومزامنتها مع قاعدة البيانات.");
   };
 
-  const handleAddConfession = async (e: FormEvent) => {
+  const handleAddConfession = (e: FormEvent) => {
     e.preventDefault();
-    if (!supabase || !session || !camp || (!confessionInput.trim() && !confessionBlocked.trim())) return;
+    if (!confessionInput.trim() && !confessionBlocked.trim()) return;
     const composedParts = [
       confessionInput.trim() ? `✅ ما أنجزته اليوم: ${confessionInput.trim()}` : "",
       confessionBlocked.trim() ? `⚠️ ما عطّلني اليوم: ${confessionBlocked.trim()}` : "",
@@ -3041,21 +3023,17 @@ export default function Home() {
       confessionTomorrowGoal.trim() ? `🎯 هدف الغد: ${confessionTomorrowGoal.trim()}` : ""
     ].filter(Boolean);
 
-    const body = composedParts.join("\n");
-    const displayName = confessionAnon ? "طالب في كرسي الاعتراف" : (profile?.full_name || "طالب");
-    const { data: savedConfession, error: confessionError } = await supabase.from("study_confessions").insert({
-      camp_id: camp.id,
-      student_id: session.user.id,
-      display_name: displayName,
-      body,
-      is_anonymous: confessionAnon,
-      is_public: true,
-      study_day: currentStudyDayKey
-    }).select("id,display_name,body,study_day").single();
-    if (confessionError) { setMessage("تعذر حفظ الاعتراف الدراسي: " + confessionError.message); return; }
-    const item = { id: savedConfession.id, author: savedConfession.display_name, text: savedConfession.body, dayKey: savedConfession.study_day };
-    const next = [item, ...confessionsList].slice(0, 50);
+    const item = {
+      id: `conf-${Date.now()}`,
+      author: confessionAnon ? "طالب في كرسي الاعتراف" : (profile?.full_name || "طالب"),
+      text: composedParts.join("\n"),
+      dayKey: currentStudyDayKey
+    };
+    const next = [item, ...confessionsList].slice(0, 30);
     setConfessionsList(next);
+    try {
+      localStorage.setItem("qemma_study_confessions", JSON.stringify(next));
+    } catch (_e) {}
     setConfessionInput("");
     setConfessionBlocked("");
     setConfessionTomorrowGoal("");
@@ -3261,43 +3239,36 @@ export default function Home() {
                 ["home", "الرئيسية"],
                 ["doctor_ai", "لوحة الـ AI (جداول وتقارير)"],
                 ["daily_report", "إرسال تقرير اليوم للطالب 📋"],
-                ["smart_analytics", "إحصائيات الطلاب 📊"],
-                ["students", "كل الطلاب وملفاتهم"],
-                ["followup", "مين محتاج متابعة؟ 🚨"],
-                ["daily_reports", "تقارير نهاية اليوم 📋"],
-                ["support", "الدعم الفني والبلاغات"],
-                ["audit", "سجل العمليات والتعديلات"],
+                ["smart_analytics", "لوحة إحصائيات الطلاب والرسوم البيانية 📊"],
                 ["challenge_100", "تحدي 100 ساعة (12 يوم) ⚡"],
                 ["badges_hall", "الشارات والألقاب والاعتراف 🏅"],
-                ["doctor_inbox", "رسائل الطلاب"],
+                ["doctor_inbox", "صندوق رسائل الطلاب"],
                 ["requests", "طلبات الانضمام"],
-                ["reviews", "مراجعة الإثباتات والإنجازات"],
-                ["live_room", "غرفة المذاكرة"],
-                ["discussions", "المناقشات"],
-                ["competitions", "أبطال التيم ولوحة الشرف"],
+                ["reviews", "مراجعة إنجازات الطلاب"],
+                ["live_room", "غرفة المذاكرة الحية"],
+                ["discussions", "منتدى المناقشات"],
+                ["competitions", "لوحة الشرف وأبطال الأسبوع"],
                 ["announcements", "الإعلانات"]
               ] : [
                 ["home", "الرئيسية"],
-                ["student_ai", "مساعد المذاكرة الذكي"],
-                ["weekly_req", "اطلبي جدول من الدكتور"],
-                ["tasks", "مهامي وخطتي"],
-                ["subject_progress", "موادي ومستوايا 📚"],
-                ["submission", "ابعت إثبات إنجازك"],
-                ["analytics_dashboard", "تقدمي وإحصائياتي 📊"],
-                ["daily_report", "تقرير نهاية يومك 📋"],
-                ["backlog_plan", "خطة التراكمات"],
-                ["ibadah", "وردي وعبادتي"],
-                ["live_room", "وقت المذاكرة وغرفتها"],
-                ["discussions", "المناقشات"],
-                ["reports", "تقاريري"],
-                ["doctor_chat", "كلمي الدكتور"],
+                ["student_ai", "مساعد المذاكرة الذكي (AI)"],
+                ["weekly_req", "طلب جدول أسبوعي من الدكتور"],
+                ["tasks", "جدول المهام"],
+                ["subject_progress", "لوحة إنجاز المواد الدراسية 📚"],
+                ["submission", "إثبات الإنجاز"],
+                ["analytics_dashboard", "تقرير الأداء وإحصائيات الإنجاز 📊"],
+                ["backlog_plan", "خطة إنقاذ التراكمات"],
+                ["ibadah", "جدول العبادات"],
+                ["live_room", "غرفة المذاكرة وساعة التركيز"],
+                ["discussions", "منتدى المناقشات"],
+                ["reports", "تقارير الأداء"],
+                ["doctor_chat", "تواصل مع الدكتور"],
                 ["challenge_100", "تحدي 100 ساعة (12 يوم) ⚡"],
                 ["badges_hall", "الشارات والألقاب والاعتراف 🏅"],
-                ["competitions", "التحديات وأبطال التيم"],
-                ["notifications", "التنبيهات"],
-                ["support", "الدعم الفني"],
-                ["profile", "حسابي"]
-              ]).map(([id, label]) => <button key={id} type="button" className={tab === id ? "navActive" : ""} onClick={() => { setTab(id); setMobileMoreOpen(false); }}>{label}</button>)}
+                ["competitions", "المنافسات وأبطال الأسبوع"],
+                ["notifications", "الإشعارات"],
+                ["profile", "ملفي الشخصي"]
+              ]).map(([id, label]) => <button key={id} type="button" className={tab === id ? "navActive" : ""} onClick={() => setTab(id)}>{label}</button>)}
             </nav>
             <div style={{ display: "flex", flexDirection: "column", gap: "5px", marginTop: "auto" }}>
               <button type="button" className="logout" onClick={logout}>تسجيل الخروج</button>
@@ -3395,16 +3366,16 @@ export default function Home() {
                       else if (hr >= 17 && hr < 19 && !ibadah.maghrib) prayerPrompt = { key: "maghrib", label: "صلاة المغرب" };
                       else if (hr >= 19 && hr <= 23 && !ibadah.isha) prayerPrompt = { key: "isha", label: "صلاة العشاء" };
 
-                      let stepText = "يلا يا بطل سجل مهمتك الأول في مهامي وخطتي، شغل المؤقت بتاعها، واتكل على الله وشد حيلك!";
-                      let stepActionLabel = "افتح مهامي وخطتي";
+                      let stepText = "يلا يا بطل سجل مهمتك الأول في جدول المهام، شغل المؤقت بتاعها، واتكل على الله وشد حيلك!";
+                      let stepActionLabel = "افتح جدول المهام";
                       let stepTargetTab = "tasks";
                       if (myTasksToday.length > 0 && !hasAnyTimeToday) {
-                        stepText = "مهمتك جاهزة يا بطل! ادخل المهمة وشغل المؤقت بتاعها عشان وقتك يتحسب صح، ومتنساش تبعت ابعت إثبات إنجازك للدكتور بعد ما تخلص.";
+                        stepText = "مهمتك جاهزة يا بطل! ادخل المهمة وشغل المؤقت بتاعها عشان وقتك يتحسب صح، ومتنساش تبعت إثبات الإنجاز للدكتور بعد ما تخلص.";
                         stepActionLabel = "شغل مؤقت المهمة";
                         stepTargetTab = "tasks";
                       } else if (hasAnyTimeToday && !hasApprovedOrSubmitted) {
-                        stepText = "عاش جداً على شغلك! ما تنساش تبعت ابعت إثبات إنجازك للدكتور عشان يراجع ويعتمد ساعاتك وتظهر في الترتيب.";
-                        stepActionLabel = "إرسال ابعت إثبات إنجازك";
+                        stepText = "عاش جداً على شغلك! ما تنساش تبعت إثبات الإنجاز للدكتور عشان يراجع ويعتمد ساعاتك وتظهر في الترتيب.";
+                        stepActionLabel = "إرسال إثبات الإنجاز";
                         stepTargetTab = "submission";
                       }
 
@@ -3424,7 +3395,7 @@ export default function Home() {
                               {stepActionLabel}
                             </button>
                             <button type="button" className="soft small" onClick={() => setTab("ibadah")}>
-                              وردي وعبادتي
+                              جدول العبادات
                             </button>
                           </div>
 
@@ -3549,7 +3520,7 @@ export default function Home() {
                           <button type="button" className="textBtn" onClick={() => setTab("requests")}>مراجعة الطلبات</button>
                         </section>
                         <section className="card">
-                          <h3>رسائل الطلاب</h3>
+                          <h3>صندوق رسائل الطلاب</h3>
                           <b className="number">{studentNotes.filter(n => !archivedNoteIds.includes(n.id)).length}</b>
                           <button type="button" className="textBtn" onClick={() => setTab("doctor_inbox")}>مراجعة الردود والرسائل</button>
                         </section>
@@ -3606,146 +3577,6 @@ export default function Home() {
                   </section>
                 )}
 
-                {tab === "students" && isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>كل الطلاب والملف الشامل لكل طالب</h2>
-                    <p style={{ color: "#94a3b8" }}>اختاري أي طالب عشان تشوفي مهامه وتقاريره وإثباتاته وجلساته ونقاطه في مكان واحد.</p>
-                    <input value={studentSearch} onChange={e => setStudentSearch(e.target.value)} placeholder="ابحثي باسم الطالب..." style={{ width: "100%", padding: "12px", borderRadius: "10px", marginBottom: "16px" }} />
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: "12px" }}>
-                      {members.filter(m => m.status === "active" && (m.student?.full_name || "").toLowerCase().includes(studentSearch.toLowerCase())).map(m => {
-                        const sid = m.student_id;
-                        const studentSubs = submissions.filter(x => x.student_id === sid);
-                        const stTasks = tasks.filter(t => t.student_id === sid || (!t.student_id && studentSubs.some(x => x.task_id === t.id)));
-                        const doneTasks = stTasks.filter(t => isTaskCompletedForStudent(t, sid));
-                        const stReports = dailyReports.filter(r => r.student_id === sid);
-                        const stSessions = liveSessions.filter(r => r.student_id === sid);
-                        const approvedMins = getApprovedTimeTotals("0001-01-01", currentStudyDayKey)[sid]?.totalMins || 0;
-                        const stPoints = Number(leaderboard.find(r => r.student_id === sid)?.total_points || 0);
-                        return <button key={sid} type="button" onClick={() => setInspectingStudentId(sid)} style={{ textAlign: "right", background: "#1e293b", border: inspectingStudentId === sid ? "2px solid #38bdf8" : "1px solid #334155", borderRadius: "14px", padding: "15px", color: "white" }}>
-                          <b>{m.student?.full_name || "طالب"}</b>
-                          <div style={{ color: "#94a3b8", fontSize: ".82rem", marginTop: "8px" }}>{doneTasks.length}/{stTasks.length} مهام · {stReports.length} تقارير</div>
-                          <div style={{ color: "#34d399", fontSize: ".82rem", marginTop: "4px" }}>{formatDurationHoursMins(approvedMins)} معتمدة · {stPoints} نقطة</div>
-                        </button>;
-                      })}
-                    </div>
-                    {inspectingStudentId && (() => {
-                      const st = members.find(m => m.student_id === inspectingStudentId);
-                      const stSubs = submissions.filter(x => x.student_id === inspectingStudentId);
-                      const stTasks = tasks.filter(t => t.student_id === inspectingStudentId || (!t.student_id && stSubs.some(x => x.task_id === t.id)));
-                      const stReports = dailyReports.filter(x => x.student_id === inspectingStudentId);
-                      const stSessions = liveSessions.filter(x => x.student_id === inspectingStudentId);
-                      const stNotes = studentNotes.filter(x => x.student_id === inspectingStudentId);
-                      const stPointRows = pointsHistory.filter(x => x.student_id === inspectingStudentId);
-                      const stPoints = leaderboard.find(x => x.student_id === inspectingStudentId)?.total_points || 0;
-                      const timeline = [
-                        ...stSessions.map(x => ({ id: `session-${x.id}`, at: x.started_at || x.created_at, title: `جلسة مذاكرة · ${x.subject || "مادة غير محددة"}`, detail: `${formatDurationHoursMins(x.focus_minutes || 0)} · ${x.approval_status === "approved" ? "معتمدة" : "مستنية المراجعة"}` })),
-                        ...stSubs.map(x => ({ id: `proof-${x.id}`, at: x.submitted_at || x.created_at, title: `إثبات مهمة · ${x.task?.title || "مهمة"}`, detail: x.status === "approved" ? "اتعتمد" : x.status === "rejected" ? "مرفوض" : "مستني المراجعة" })),
-                        ...stReports.map(x => ({ id: `report-${x.id}`, at: x.submitted_at || x.created_at, title: "تقرير نهاية اليوم", detail: x.status === "reviewed" ? "اتراجع" : x.status === "needs_followup" ? "محتاج متابعة" : "مستني المراجعة" })),
-                        ...stPointRows.map(x => ({ id: `points-${x.id}`, at: x.created_at, title: `تعديل نقاط (${x.points > 0 ? "+" : ""}${x.points})`, detail: x.reason || "تعديل نقاط" }))
-                      ].filter(x => x.at).sort((a,b) => new Date(b.at).getTime() - new Date(a.at).getTime()).slice(0,40);
-                      return <div style={{ marginTop: "20px", padding: "18px", borderRadius: "16px", background: "#17243d", border: "1px solid #38bdf8" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: "10px", flexWrap: "wrap" }}><h3 style={{ margin: 0, color: "#38bdf8" }}>ملف {st?.student?.full_name || "الطالب"}</h3><button className="soft small" type="button" onClick={() => setInspectingStudentId(null)}>إغلاق</button></div>
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: "10px", margin: "14px 0" }}>
-                          <Stat label="النقاط" value={stPoints} /><Stat label="المهام المنجزة" value={`${stTasks.filter(t => isTaskCompletedForStudent(t, inspectingStudentId)).length}/${stTasks.length}`} /><Stat label="التقارير" value={stReports.length} /><Stat label="جلسات المذاكرة" value={stSessions.length} />
-                        </div>
-                        <h4>المهام وحالتها</h4>
-                        {stTasks.map(t => <div key={t.id} style={{ padding: "9px 0", borderBottom: "1px solid #334155" }}>{t.title} · {t.subject || "عام"} · {isTaskCompletedForStudent(t, inspectingStudentId) ? "منجزة" : "لسه متبقية"} · {formatDurationHoursMins(getTaskApprovedMinutes(t))} معتمدة</div>)}
-                        <h4>التقارير اليومية</h4>
-                        {stReports.length ? stReports.map(r => <div key={r.id} style={{ padding: "9px 0", borderBottom: "1px solid #334155" }}>{r.study_day} · {r.status === "reviewed" ? "اتراجع" : r.status === "needs_followup" ? "محتاج متابعة" : "مستني المراجعة"} · {formatDurationHoursMins(r.focus_minutes || 0)}</div>) : <p style={{ color: "#94a3b8" }}>مفيش تقارير يومية لسه.</p>}
-                        <h4>الإثباتات</h4>
-                        {stSubs.length ? stSubs.map(x => <div key={x.id} style={{ padding: "8px 0" }}>{x.task?.title || "مهمة"} · {x.status === "approved" ? "معتمد" : x.status === "rejected" ? "مرفوض" : "مستني المراجعة"}</div>) : <p style={{ color: "#94a3b8" }}>مفيش إثباتات مسجلة.</p>}
-                        <h4>سجل النقاط</h4>
-                        {stPointRows.length ? stPointRows.map(x => <div key={x.id} style={{ padding: "7px 0", borderBottom: "1px solid #334155" }}>{x.points > 0 ? "+" : ""}{x.points} نقطة · {x.reason || "بدون سبب مسجل"}</div>) : <p style={{ color: "#94a3b8" }}>مفيش تعديلات نقاط مسجلة.</p>}
-                        <h4>الخط الزمني للطالب</h4>
-                        {timeline.map(x => <div key={x.id} style={{ padding: "8px 0", borderBottom: "1px solid #334155" }}><b>{x.title}</b><div style={{ color: "#94a3b8", fontSize: ".8rem" }}>{new Date(x.at).toLocaleString("ar-EG", { timeZone: "Africa/Cairo" })} · {x.detail}</div></div>)}
-                        <h4>ملاحظات المتابعة</h4>
-                        {stNotes.map(n => <div key={n.id} style={{ padding: "8px 0" }}>{n.note_body || n.note || n.note_title}</div>)}
-                      </div>;
-                    })()}
-                  </section>
-                )}
-
-                {tab === "followup" && isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#fbbf24", marginTop: 0 }}>مركز الحالات اللي محتاجة متابعة</h2>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: "12px" }}>
-                      <Stat label="تقارير مستنية المراجعة" value={dailyReports.filter(r => r.status === "submitted").length} />
-                      <Stat label="إثباتات مستنية المراجعة" value={submissions.filter(r => r.status === "submitted").length} />
-                      <Stat label="مهام متأخرة أو غير مكتملة" value={tasks.filter(t => t.student_id && !isTaskCompletedRow(t) && getTaskScheduleBucket(t) === "expired").length} />
-                      <Stat label="بلاغات مفتوحة" value={supportTickets.filter(t => t.status === "open" || t.status === "in_progress").length} />
-                    </div>
-                    <h3>التقارير اللي مستنية مراجعة</h3>
-                    {dailyReports.filter(r => r.status === "submitted").map(r => <div key={r.id} style={{ background: "#1e293b", borderRadius: "12px", padding: "12px", marginBottom: "8px" }}>{r.student?.full_name || members.find(m => m.student_id === r.student_id)?.student?.full_name || "طالب"} · {r.study_day} · <button className="soft small" type="button" onClick={() => setTab("daily_reports")}>افتح التقارير</button></div>)}
-                    <h3>إثباتات مستنية المراجعة</h3>
-                    {submissions.filter(r => r.status === "submitted").slice(0, 12).map(r => <div key={r.id} style={{ background: "#1e293b", borderRadius: "12px", padding: "10px", marginBottom: "7px" }}>{r.student?.full_name || "طالب"} · {r.task?.title || "مهمة"} · <button className="soft small" type="button" onClick={() => setTab("reviews")}>راجع الإثبات</button></div>)}
-                  </section>
-                )}
-
-                {tab === "daily_reports" && isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>تقارير نهاية اليوم</h2>
-                    {dailyReports.length === 0 ? <Empty>لسه مفيش تقارير يومية وصلت.</Empty> : dailyReports.map(r => <div key={r.id} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "14px", padding: "16px", marginBottom: "12px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}><b>{r.student?.full_name || members.find(m => m.student_id === r.student_id)?.student?.full_name || "طالب"}</b><span>{r.study_day} · {r.status === "reviewed" ? "اتراجع" : r.status === "needs_followup" ? "محتاج متابعة" : "مستني المراجعة"}</span></div>
-                      <p>وقت التركيز المسجل: {formatDurationHoursMins(r.focus_minutes || 0)}</p>
-                      <p>المواد: {r.subjects_summary || "مش محددة"}</p>
-                      <p>ملاحظات الطالب: {r.student_notes || "مفيش"}</p>
-                      <p>إيه اللي عطّله: {r.blockers || "مفيش"}</p>
-                      <p>المهام المنجزة: {Array.isArray(r.tasks_done) ? r.tasks_done.map((x: any) => x.title).join("، ") || "مفيش" : "-"}</p>
-                      <p>المهام المتبقية: {Array.isArray(r.tasks_pending) ? r.tasks_pending.map((x: any) => x.title).join("، ") || "مفيش" : "-"}</p>
-                      {r.screen_time_path && <button className="soft small" type="button" onClick={async () => { const { data, error } = await supabase!.storage.from("student-report-files").createSignedUrl(r.screen_time_path, 300); if (error || !data?.signedUrl) setMessage("تعذر فتح صورة وقت الشاشة."); else window.open(data.signedUrl, "_blank", "noopener,noreferrer"); }}>عرض صورة وقت الشاشة</button>}
-                      <textarea rows={2} value={supportReplyDrafts[`report:${r.id}`] || ""} onChange={e => setSupportReplyDrafts(prev => ({ ...prev, [`report:${r.id}`]: e.target.value }))} placeholder="ملاحظة الدكتور للطالب..." style={{ width: "100%", margin: "10px 0", padding: "10px", borderRadius: "8px" }} />
-                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}><button className="primary small" type="button" onClick={() => void reviewDailyReport(r.id, "reviewed")}>اعتماد المراجعة</button><button className="soft small" type="button" onClick={() => void reviewDailyReport(r.id, "needs_followup")}>طلب متابعة إضافية</button></div>
-                      {r.doctor_feedback && <p style={{ color: "#34d399" }}>آخر ملاحظة: {r.doctor_feedback}</p>}
-                    </div>)}
-                  </section>
-                )}
-
-                {tab === "daily_report" && !isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>تقرير يومك للدكتور</h2>
-                    <p style={{ color: "#94a3b8" }}>راجعي مهامك واكتبي اللي حصل خلال اليوم. التقرير بيتحفظ بتاريخ يوم المذاكرة، وتقدري تشوفي رد الدكتور.</p>
-                    <div style={{ background: "#1e293b", padding: "12px", borderRadius: "12px", marginBottom: "14px" }}><b>{currentStudyDayKey}</b> · {formatDurationHoursMins(currentStudentFocusMinsToday)} وقت معتمد · {tasks.filter(t => (t.student_id === session?.user?.id || !t.student_id) && isTaskCompletedRow(t)).length} مهام منجزة</div>
-                    <form onSubmit={submitDailyReport} className="form">
-                      <label style={{ color: "#e2e8f0" }}>المواد اللي ذاكرتيها<input value={dailyReportSubjects} onChange={e => setDailyReportSubjects(e.target.value)} placeholder="مثال: كيمياء، فيزياء، قرآن" /></label>
-                      <label style={{ color: "#e2e8f0" }}>إيه اللي أنجزتيه أو حابة توضحيه؟<textarea rows={3} value={dailyReportNotes} onChange={e => setDailyReportNotes(e.target.value)} placeholder="اكتبي ملخص يومك..." /></label>
-                      <label style={{ color: "#e2e8f0" }}>إيه اللي عطّلك أو مأخرك؟<textarea rows={2} value={dailyReportBlockers} onChange={e => setDailyReportBlockers(e.target.value)} placeholder="اختياري، عشان الدكتور يعرف يساعدك." /></label>
-                      <label style={{ color: "#e2e8f0" }}>صورة وقت الشاشة (اختياري)<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => setDailyReportScreenTime(e.target.files?.[0] || null)} /></label>
-                      <button className="primary" type="submit" disabled={dailyReportBusy}>{dailyReportBusy ? "جاري إرسال التقرير..." : "سلّمي تقرير اليوم للدكتور"}</button>
-                    </form>
-                    <h3>تقاريرك السابقة</h3>
-                    {dailyReports.map(r => <div key={r.id} style={{ background: "#1e293b", padding: "12px", borderRadius: "10px", marginBottom: "8px" }}><b>{r.study_day}</b> · {r.status === "reviewed" ? "اتراجع" : r.status === "needs_followup" ? "الدكتور طالب متابعة" : "مستني مراجعة الدكتور"}{r.doctor_feedback && <p>{r.doctor_feedback}</p>}</div>)}
-                  </section>
-                )}
-
-                {tab === "support" && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>{isDoctor ? "بلاغات الدعم الفني" : "الدعم الفني"}</h2>
-                    {!isDoctor && <form onSubmit={submitSupportTicket} className="form" style={{ marginBottom: "20px" }}>
-                      <label style={{ color: "#e2e8f0" }}>نوع المشكلة<select value={supportCategory} onChange={e => setSupportCategory(e.target.value)}><option value="technical">مشكلة تقنية</option><option value="account">الحساب والدخول</option><option value="study">المهام والمذاكرة</option><option value="other">حاجة تانية</option></select></label>
-                      <label style={{ color: "#e2e8f0" }}>عنوان البلاغ<input value={supportTitle} onChange={e => setSupportTitle(e.target.value)} required placeholder="اكتبي المشكلة باختصار" /></label>
-                      <label style={{ color: "#e2e8f0" }}>تفاصيل المشكلة<textarea value={supportBody} onChange={e => setSupportBody(e.target.value)} required rows={3} placeholder="إيه اللي حصل؟" /></label>
-                      <button className="primary" disabled={supportBusy}>{supportBusy ? "جاري الإرسال..." : "إرسال البلاغ"}</button>
-                    </form>}
-                    {supportTickets.length === 0 ? <Empty>مفيش بلاغات مسجلة.</Empty> : supportTickets.map(t => <div key={t.id} style={{ background: "#1e293b", padding: "14px", borderRadius: "12px", marginBottom: "10px" }}>
-                      <b>{t.student?.full_name || (isDoctor ? members.find(m => m.student_id === t.student_id)?.student?.full_name : "بلاغك") || "بلاغ"} · {t.title}</b><p>{t.body}</p><small style={{ color: "#94a3b8" }}>الحالة: {t.status === "open" ? "مفتوح" : t.status === "in_progress" ? "جاري العمل" : t.status === "answered" ? "تم الرد" : "مغلق"}</small>
-                      {t.doctor_reply && <p style={{ color: "#34d399" }}>رد الدكتور: {t.doctor_reply}</p>}
-                      {isDoctor && <><textarea rows={2} value={supportReplyDrafts[t.id] || ""} onChange={e => setSupportReplyDrafts(prev => ({ ...prev, [t.id]: e.target.value }))} placeholder="اكتبي رد الدكتور..." style={{ width: "100%", padding: "10px", marginTop: "8px" }} /><button className="primary small" type="button" onClick={() => void replySupportTicket(t.id)}>إرسال الرد</button></>}
-                    </div>)}
-                  </section>
-                )}
-
-                {tab === "audit" && isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>سجل العمليات والتعديلات</h2>
-                    <p style={{ color: "#94a3b8" }}>كل اعتماد أو تعديل نقاط أو تغيير مهم بيتسجل بوقته والحساب اللي نفّذه. السجل للعرض فقط.</p>
-                    {auditLogs.length === 0 ? <Empty>لسه مفيش عمليات مسجلة بعد تشغيل ترقية قاعدة البيانات.</Empty> : auditLogs.map(log => <div key={log.id} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "10px", padding: "12px", marginBottom: "8px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}><b>{log.action_key}</b><small style={{ color: "#94a3b8" }}>{new Date(log.created_at).toLocaleString("ar-EG", { timeZone: "Africa/Cairo" })}</small></div>
-                      <small style={{ color: "#94a3b8" }}>الجدول: {log.target_table} · رقم العملية: {log.target_id || "-"} · المنفذ: {log.actor_role}</small>
-                      <details style={{ marginTop: "8px" }}><summary style={{ cursor: "pointer", color: "#38bdf8" }}>تفاصيل العملية</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "#cbd5e1", fontSize: ".75rem" }}>{JSON.stringify(log.details, null, 2)}</pre></details>
-                    </div>)}
-                  </section>
-                )}
-
                 {tab === "smart_analytics" && isDoctor && (
                   <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "22px" }}>
@@ -3764,6 +3595,18 @@ export default function Home() {
                       >
                         🔄 تحديث لحظي للبيانات
                       </button>
+                    </div>
+
+                    <div className="analytics-chart-card doctor-chart-card">
+                      <div className="analytics-chart-heading"><div><span className="analytics-kicker">نظرة سريعة</span><h3>مقارنة إنجاز الطلاب</h3><p>عدد المهام المعتمدة لكل طالب حسب البيانات المحمّلة حاليًا.</p></div><span className="analytics-chart-total">{smartAnalytics.length} <small>طالب</small></span></div>
+                      <div className="doctor-bars">
+                        {smartAnalytics.slice(0, 8).map((st, index) => {
+                          const max = Math.max(1, ...smartAnalytics.map(item => item.approvedCount));
+                          const width = Math.max(2, (st.approvedCount / max) * 100);
+                          return <div className="doctor-bar-row" key={st.studentId}><span title={st.studentName}>{st.studentName}</span><div><i style={{ width: `${width}%` }} /></div><b>{st.approvedCount}</b></div>;
+                        })}
+                        {smartAnalytics.length === 0 && <p className="analytics-empty">لا توجد بيانات طلاب لعرضها حتى الآن.</p>}
+                      </div>
                     </div>
 
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "18px", marginBottom: "30px" }}>
@@ -3799,7 +3642,7 @@ export default function Home() {
                                   type="text"
                                   value={manualBonusReasonMap[st.studentId] ?? ""}
                                   onChange={e => setManualBonusReasonMap(prev => ({ ...prev, [st.studentId]: e.target.value }))}
-                                  placeholder="سبب إضافة أو خصم النقاط (إجباري)"
+                                  placeholder="ملاحظة نهاية اليوم (اختياري)"
                                   style={{ flex: 1, minWidth: "130px", padding: "6px 8px", borderRadius: "6px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.82rem" }}
                                 />
                                 <button
@@ -3858,7 +3701,7 @@ export default function Home() {
                                 "طالبة";
                               const recMins = getTaskRecordedMinutes(t);
                               const appMins = getTaskApprovedMinutes(t);
-                              const isApproved = t.hours_approved === true;
+                              const isApproved = appMins > 0 || approvedTaskHoursMap[t.id] !== undefined;
                               const draftMinsVal =
                                 taskApprovalDraftMins[t.id] !== undefined
                                   ? taskApprovalDraftMins[t.id]
@@ -3866,9 +3709,9 @@ export default function Home() {
                               const draftNoteVal =
                                 taskApprovalDraftNote[t.id] !== undefined
                                   ? taskApprovalDraftNote[t.id]
-                                  : (t.doctor_hours_note || approvedTaskHoursMap[t.id]?.note || "");
-                              const taskSub = submissions.find((s: any) => s.task_id === t.id && s.student_id === t.student_id);
-                              const proofLink = taskSub ? proofSignedUrls[taskSub.id] : "";
+                                  : (approvedTaskHoursMap[t.id]?.note || "");
+                              const taskSub = submissions.find((s: any) => s.task_id === t.id);
+                              const proofLink = taskSub?.proof_image_url || t.proof_image_url;
 
                               return (
                                 <div
@@ -4000,7 +3843,7 @@ export default function Home() {
 
                 {tab === "student_ai" && !isDoctor && (
                   <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>مساعد المذاكرة الذكي</h2>
+                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>مساعد المذاكرة الذكي (AI)</h2>
                     <p style={{ color: "#94a3b8", fontSize: "0.9rem", marginBottom: "16px" }}>
                       اكتب رسالتك كاملة دفعة واحدة بكل تفاصيلها (سؤالك أو النقطة الواقفة معاك، أو مهامك وتراكماتك ووقتك المتاح لتنظيمها)، وسيصلك شرح وافٍ أو خطة منظمة.
                     </p>
@@ -4070,7 +3913,7 @@ export default function Home() {
 
                 {tab === "weekly_req" && !isDoctor && (
                   <section className="card">
-                    <h2>اطلبي جدول من الدكتور</h2>
+                    <h2>طلب جدول أسبوعي من الدكتور</h2>
                     <p className="muted" style={{ marginBottom: "15px" }}>
                       أرسل بياناتك للدكتور ليصمم لك جدولاً أسبوعياً منظماً بناءً على موادك ووقتك وتراكماتك.
                     </p>
@@ -4315,6 +4158,20 @@ export default function Home() {
                             <div style={{ width: `${(Object.values(ibadah).filter(Boolean).length / 8) * 100}%`, background: "linear-gradient(90deg, #3b82f6, #60a5fa)", height: "100%", borderRadius: "7px" }}></div>
                           </div>
                         </div>
+                      </div>
+                    </div>
+
+                    <div className="analytics-chart-card">
+                      <div className="analytics-chart-heading">
+                        <div><span className="analytics-kicker">آخر 7 أيام</span><h3>سجل وقت المذاكرة اليومي</h3><p>الوقت المسجل من جلسات المذاكرة على المنصة، وليس مراقبة لنشاط خارجها.</p></div>
+                        <span className="analytics-chart-total">{weeklyStudyChart.reduce((sum, day) => sum + day.hours, 0).toFixed(1)} <small>ساعة</small></span>
+                      </div>
+                      <div className="weekly-bars" role="img" aria-label="رسم بياني لساعات المذاكرة خلال آخر سبعة أيام">
+                        {weeklyStudyChart.map(day => {
+                          const max = Math.max(1, ...weeklyStudyChart.map(item => item.hours));
+                          const height = day.hours > 0 ? Math.max(8, (day.hours / max) * 100) : 3;
+                          return <div className="weekly-bar-column" key={day.key}><b>{day.hours.toFixed(1)}</b><div className="weekly-bar-track"><i style={{ height: `${height}%` }} /></div><small>{day.label}</small></div>;
+                        })}
                       </div>
                     </div>
 
@@ -4581,7 +4438,7 @@ export default function Home() {
 
                                 {replyingToStudentId === note.id ? (
                                   <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", background: "#fff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
-                                    <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>اكتب ردك للطالب (سيصله في التنبيهات):</label>
+                                    <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>اكتب ردك للطالب (سيصله في الإشعارات):</label>
                                     <textarea value={replyText} onChange={e => setReplyText(e.target.value)} placeholder="اكتب الرد هنا..." style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1" }} />
                                     <div style={{ display: "flex", gap: "8px" }}>
                                       <button
@@ -4613,38 +4470,6 @@ export default function Home() {
                   </section>
                 )}
 
-                {tab === "analytics_dashboard" && !isDoctor && (
-                  <section className="card" style={{ marginTop: "18px" }}>
-                    <h2>تقييم الأسبوع بتاعك</h2>
-                    {(() => {
-                      const todayDate = new Date(`${currentStudyDayKey}T12:00:00`);
-                      const weekStartKey = getStudyDayKey(new Date(todayDate.getTime() - 6 * 86400000));
-                      const weeklyFocusMinutes = getApprovedTimeTotals(weekStartKey, currentStudyDayKey)[session?.user?.id || ""]?.totalMins || 0;
-                      const mySessions = liveSessions.filter(x => x.student_id === session?.user?.id && x.started_at && getStudyDayKey(x.started_at) >= weekStartKey && getStudyDayKey(x.started_at) <= currentStudyDayKey);
-                      const myWeekTasks = tasks.filter(t => {
-                        if (!(t.student_id === session?.user?.id || !t.student_id)) return false;
-                        const day = (t.due_date || t.scheduled_day || (t.created_at ? getStudyDayKey(t.created_at) : "")).toString().slice(0,10);
-                        return day >= weekStartKey && day <= currentStudyDayKey;
-                      });
-                      const doneTasks = myWeekTasks.filter(t => isTaskCompletedRow(t));
-                      const reportCount = dailyReports.filter(r => r.study_day >= weekStartKey && r.study_day <= currentStudyDayKey).length;
-                      const points = Number(leaderboard.find(x => x.student_id === session?.user?.id)?.total_points || 0);
-                      const activeDays = new Set(mySessions.filter(x => getSessionApprovedMinutes(x) > 0).map(x => getStudyDayKey(x.started_at))).size;
-                      const completion = myWeekTasks.length ? Math.round(doneTasks.length / myWeekTasks.length * 100) : 0;
-                      return <>
-                        <p className="muted">من {weekStartKey} لحد {currentStudyDayKey} · الأرقام دي من السجلات الموجودة على المنصة.</p>
-                        <div className="stats">
-                          <Stat label="وقت معتمد" value={formatDurationHoursMins(weeklyFocusMinutes)} />
-                          <Stat label="إنجاز المهام" value={`${completion}%`} />
-                          <Stat label="أيام فيها مذاكرة معتمدة" value={`${activeDays}/7`} />
-                          <Stat label="تقارير اتبعتت" value={reportCount} />
-                        </div>
-                        <div className="notice">رصيد النقاط المسجل عندك: {points} نقطة. خدي بالك إن انتظامك بيتقاس بالمهام والتقارير والساعات المعتمدة مع بعض.</div>
-                      </>;
-                    })()}
-                  </section>
-                )}
-
                 {tab === "backlog_plan" && !isDoctor && (
                   <section className="card">
                     <h2>حاسبة التراكمات وخطة الإنقاذ الذكية</h2>
@@ -4669,7 +4494,7 @@ export default function Home() {
 
                 {tab === "tasks" && !isDoctor && (
                   <section className="card">
-                    <h2>مهامي وخطتي ومؤقت المذاكرة (بلا حدود)</h2>
+                    <h2>جدول المهام ومؤقت المذاكرة (بلا حدود)</h2>
                     <form className="form inlineForm" onSubmit={createMyTask} style={{ marginBottom: "18px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
                       <h3>أضف مهمة جديدة</h3>
                       <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: حفظ ورد القرآن / مذاكرة 3 فصول فيزياء" /></label>
@@ -4805,13 +4630,13 @@ export default function Home() {
 
                 {tab === "submission" && !isDoctor && (
                   <section className="card">
-                    <h2>ابعت إثبات إنجازك وإرساله للدكتور</h2>
+                    <h2>إثبات الإنجاز وإرساله للدكتور</h2>
                     <p className="muted" style={{ marginBottom: "15px" }}>
-                      بعد ما تخلص المهمة، اضغط إرسال للدكتور وهيظهر لك ابعت إثبات إنجازك لتصوير اللي ذاكرته وإرفاق صورته مع المهمة:
+                      بعد ما تخلص المهمة، اضغط إرسال للدكتور وهيظهر لك إثبات الإنجاز لتصوير اللي ذاكرته وإرفاق صورته مع المهمة:
                     </p>
                     {tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) !== "expired").map(t => {
                       const sub = mySub(t.id);
-                      const proofUrl = sub ? proofSignedUrls[sub.id] : "";
+                      const proofUrl = sub?.proof_image_url || t.proof_image_url;
                       return (
                         <div className="task" key={t.id}>
                           <div className="taskTop">
@@ -4821,7 +4646,7 @@ export default function Home() {
                           {proofUrl && (
                             <div style={{ marginTop: "10px" }}>
                               <a href={proofUrl} target="_blank" rel="noreferrer" style={{ fontSize: "0.85rem", color: "#0284c7", fontWeight: "bold" }}>
-                                عرض صورة ابعت إثبات إنجازك المرفوعة
+                                عرض صورة إثبات الإنجاز المرفوعة
                               </a>
                             </div>
                           )}
@@ -4829,7 +4654,7 @@ export default function Home() {
                             {sub ? (
                               <span className={"status " + sub.status}>{sub.status === "approved" ? "معتمدة" : "قيد المراجعة"}</span>
                             ) : (
-                              <button type="button" className="primary small" onClick={() => openProofModal(t)}>تم إنجازها (ابعت إثبات إنجازك وإرسال للدكتور)</button>
+                              <button type="button" className="primary small" onClick={() => openProofModal(t)}>تم إنجازها (إثبات الإنجاز وإرسال للدكتور)</button>
                             )}
                           </div>
                         </div>
@@ -5019,9 +4844,9 @@ export default function Home() {
 
                 {tab === "reports" && !isDoctor && (
                   <section className="card">
-                    <h2>تقاريري وإنجازاتك</h2>
+                    <h2>تقارير الأداء وإنجازاتك</h2>
                     {studentReports.length === 0 ? (
-                      <Empty>لا توجد تقارير مسجلة بعد. كلمي الدكتور للمزيد من التوجيهات.</Empty>
+                      <Empty>لا توجد تقارير مسجلة بعد. تواصل مع الدكتور للمزيد من التوجيهات.</Empty>
                     ) : (
                       studentReports.map((r, i) => (
                         <div key={i} className="task">
@@ -5035,7 +4860,7 @@ export default function Home() {
 
                 {tab === "doctor_chat" && !isDoctor && (
                   <section className="card">
-                    <h2>كلمي الدكتور / اسأل الدكتور</h2>
+                    <h2>تواصل مع الدكتور / اسأل الدكتور</h2>
                     <p className="muted" style={{ marginBottom: "15px" }}>أسئلتك واستفساراتك هنا خاصة وترسل بشكل مباشر إلى الدكتور ليطلع عليها ويرد عليك.</p>
                     <form className="form" onSubmit={sendDoctorMessage} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
                       <h3>إرسال رسالة أو استفسار خاص للدكتور</h3>
@@ -5224,7 +5049,7 @@ export default function Home() {
                 {tab === "notifications" && !isDoctor && (
                   <section className="card">
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "14px" }}>
-                      <h2 style={{ margin: 0 }}>التنبيهات ورسائل التشجيع وردود الدكتور</h2>
+                      <h2 style={{ margin: 0 }}>الإشعارات ورسائل التشجيع وردود الدكتور</h2>
                       {notifications.length > 0 && (
                         <button type="button" className="soft small" onClick={markAllNotificationsRead}>
                           تحديد الكل كمقروء
@@ -5246,7 +5071,7 @@ export default function Home() {
 
                 {tab === "profile" && !isDoctor && (
                   <section className="card">
-                    <h2>حسابي</h2>
+                    <h2>ملفي الشخصي</h2>
                     <p><b>الاسم:</b> {profile.full_name}</p>
                     <p><b>المستوى الحالي:</b> {levelInfo.title}</p>
                     <p><b>إجمالي النقاط:</b> {totalPoints} نقطة</p>
@@ -5256,9 +5081,9 @@ export default function Home() {
                 {tab === "ibadah" && !isDoctor && (
                   <section className="card">
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
-                      <h2 style={{ margin: 0 }}>وردي وعبادتي اليومي والأذكار (+10 نقاط لكل عبادة)</h2>
+                      <h2 style={{ margin: 0 }}>جدول العبادات اليومي والأذكار (+10 نقاط لكل عبادة)</h2>
                       <button type="button" className="soft small" onClick={resetTodayIbadah}>
-                        🔄 تحديث وردي وعبادتي لليوم الجديد
+                        🔄 تحديث جدول العبادات لليوم الجديد
                       </button>
                     </div>
 
@@ -5354,29 +5179,6 @@ export default function Home() {
                   </section>
                 )}
 
-                {tab === "competitions" && !isDoctor && (
-                  <section className="card" style={{ marginTop: "18px" }}>
-                    <h2>شهادات إنجازك</h2>
-                    <p className="muted">اطبعي شهادة تقدير باسمك لما تحققي إنجاز يستاهل الاحتفاظ بيه.</p>
-                    <div className="actions">
-                      {challenge100Stats.myMins >= challenge100Stats.targetMinutes && <button type="button" className="primary" onClick={() => printAchievementCertificate("إتمام تحدي 100 ساعة خلال 12 يومًا")}>طباعة شهادة تحدي الـ100 ساعة</button>}
-                      {unlockedBadges.some(b => b.earned) && <button type="button" className="soft" onClick={() => printAchievementCertificate(`الحصول على ${unlockedBadges.filter(b => b.earned).map(b => b.title).join("، ")}`)}>طباعة شهادة إنجازاتك</button>}
-                    </div>
-                    {!unlockedBadges.some(b => b.earned) && challenge100Stats.myMins < challenge100Stats.targetMinutes && <p className="muted">لما تحققي أول إنجاز أو شارة، هتظهر لكِ إمكانية طباعة الشهادة هنا.</p>}
-                  </section>
-                )}
-
-                {tab === "competitions" && !isDoctor && (
-                  <section className="card" style={{ marginTop: "18px" }}>
-                    <h2>سجل نقاطك بالتفصيل</h2>
-                    <p className="muted">كل نقطة بتظهر بسببها ووقت تسجيلها، سواء كانت مكافأة أو خصم.</p>
-                    {pointsHistory.length === 0 ? <Empty>لسه مفيش نقاط مسجلة في السجل.</Empty> : pointsHistory.map(point => <div key={point.id} className="listrow">
-                      <div><b style={{ color: point.points >= 0 ? "#15803d" : "#b91c1c" }}>{point.points > 0 ? "+" : ""}{point.points} نقطة</b><small>{point.reason || "تعديل نقاط"}</small></div>
-                      <small>{new Date(point.created_at).toLocaleDateString("ar-EG", { timeZone: "Africa/Cairo" })}</small>
-                    </div>)}
-                  </section>
-                )}
-
                 {tab === "requests" && isDoctor && (
                   <section className="card">
                     <h2>طلبات الانضمام للمنصة</h2>
@@ -5467,9 +5269,9 @@ export default function Home() {
 
                 {tab === "reviews" && isDoctor && (
                   <section className="card">
-                    <h2>مراجعة الإثباتات والإنجازات وإثباتات المذاكرة</h2>
+                    <h2>مراجعة إنجازات الطلاب وإثباتات المذاكرة</h2>
                     {submissions.length === 0 ? <Empty>لا توجد إنجازات للمراجعة حالياً.</Empty> : submissions.map(s => {
-                      const proofImg = proofSignedUrls[s.id] || "";
+                      const proofImg = s.proof_image_url || s.task?.proof_image_url;
                       return (
                         <div className="task" key={s.id}>
                           <div className="taskTop">
@@ -5481,7 +5283,7 @@ export default function Home() {
                               <a href={proofImg} target="_blank" rel="noreferrer">
                                 <img
                                   src={proofImg}
-                                  alt="ابعت إثبات إنجازك"
+                                  alt="إثبات الإنجاز"
                                   style={{ maxWidth: "240px", maxHeight: "180px", borderRadius: "8px", border: "1px solid #cbd5e1", objectFit: "cover" }}
                                 />
                               </a>
@@ -5758,7 +5560,7 @@ export default function Home() {
               boxShadow: "0 20px 35px rgba(0, 0, 0, 0.35)"
             }}
           >
-            <h3 style={{ margin: "0 0 8px", color: "#0f172a" }}>ابعت إثبات إنجازك: {proofTask.title}</h3>
+            <h3 style={{ margin: "0 0 8px", color: "#0f172a" }}>إثبات الإنجاز: {proofTask.title}</h3>
             <p style={{ margin: "0 0 14px", fontSize: "0.88rem", color: "#475569", lineHeight: "1.6" }}>
               ارفع صورة للي ذاكرته أو حليته كإثبات إنجاز قبل إرسال المهمة للدكتور (رفع الصورة إجباري).
             </p>
@@ -5890,29 +5692,29 @@ export default function Home() {
               {
                 badge: "1 / 4 · البداية الصح",
                 title: "إزاي تبدأي يومك وتضيفي مهامك؟",
-                body: "ادخلي على (مهامي وخطتي) أو (لوحة إنجاز المواد)، اكتبي المهمة والمادة والموعد (اليوم أو غداً)، وشغلي المؤقت الخاص بالمهمة نفسها عشان وقتك يتحسب بدقة. المؤقت بيقفل تلقائي بعد 120 دقيقة عشان محدش يسيبه مفتوح بالغلط.",
-                ctaLabel: "افتح مهامي وخطتي",
+                body: "ادخلي على (جدول المهام) أو (لوحة إنجاز المواد)، اكتبي المهمة والمادة والموعد (اليوم أو غداً)، وشغلي المؤقت الخاص بالمهمة نفسها عشان وقتك يتحسب بدقة. المؤقت بيقفل تلقائي بعد 120 دقيقة عشان محدش يسيبه مفتوح بالغلط.",
+                ctaLabel: "افتح جدول المهام",
                 ctaTab: "tasks"
               },
               {
                 badge: "2 / 4 · الساعات والإثبات",
                 title: "إزاي الساعات بتتحسب وتعتمد من الدكتور؟",
-                body: "بعد ما تخلصي مذاكرة المهمة وتوقفي المؤقت، روحي على (ابعت إثبات إنجازك) وارفعي صورة واضحة للي ذاكرتيه أو حليته. الدكتور بيراجع الإثبات وبيعتمد الساعات عشان تدخل في ترتيب اليوم والأوسمة.",
-                ctaLabel: "افتح ابعت إثبات إنجازك",
+                body: "بعد ما تخلصي مذاكرة المهمة وتوقفي المؤقت، روحي على (إثبات الإنجاز) وارفعي صورة واضحة للي ذاكرتيه أو حليته. الدكتور بيراجع الإثبات وبيعتمد الساعات عشان تدخل في ترتيب اليوم والأوسمة.",
+                ctaLabel: "افتح إثبات الإنجاز",
                 ctaTab: "submission"
               },
               {
                 badge: "3 / 4 · العبادات والورد",
                 title: "إزاي تتابعي صلاتك وأذكارك وورد القرآن؟",
-                body: "في (وردي وعبادتي) بتسجلي صلواتك الخمس، أذكار الصباح والمساء، وورد القرآن اللي بيتحدث تلقائياً خطوة بخطوة، وبتجمعي نقاط البركة من غير أي لخبطة مع ساعات المذاكرة.",
-                ctaLabel: "افتح وردي وعبادتي",
+                body: "في (جدول العبادات) بتسجلي صلواتك الخمس، أذكار الصباح والمساء، وورد القرآن اللي بيتحدث تلقائياً خطوة بخطوة، وبتجمعي نقاط البركة من غير أي لخبطة مع ساعات المذاكرة.",
+                ctaLabel: "افتح جدول العبادات",
                 ctaTab: "ibadah"
               },
               {
-                badge: "4 / 4 · الكلمي الدكتور",
+                badge: "4 / 4 · التواصل مع الدكتور",
                 title: "إمتى وإزاي توصلي للدكتور؟",
-                body: "لو عندك سؤال خاص أو مشكلة: استخدمي (كلمي الدكتور). لو عايزة جدول أسبوعي منظم: استخدمي (اطلبي جدول من الدكتور). ولو عايزة تبعتي إنجاز اليوم وخطة بكرة: كمليهم في (تقرير الأداء) واضغطي إرسال تقرير اليوم للدكتور.",
-                ctaLabel: "افتح كلمي الدكتور",
+                body: "لو عندك سؤال خاص أو مشكلة: استخدمي (تواصل مع الدكتور). لو عايزة جدول أسبوعي منظم: استخدمي (طلب جدول أسبوعي من الدكتور). ولو عايزة تبعتي إنجاز اليوم وخطة بكرة: كمليهم في (تقرير الأداء) واضغطي إرسال تقرير اليوم للدكتور.",
+                ctaLabel: "افتح تواصل مع الدكتور",
                 ctaTab: "doctor_chat"
               }
             ];
@@ -6029,23 +5831,8 @@ export default function Home() {
           </div>
         </div>
       )}
-      {session && camp && (
-        <>
-          {mobileMoreOpen && <div className="mobileMorePanel" role="dialog" aria-label="باقي أقسام المنصة">
-            <div className="mobileMoreHead"><b>باقي الأقسام</b><button type="button" onClick={() => setMobileMoreOpen(false)}>إغلاق</button></div>
-            <div className="mobileMoreGrid">{mobileMoreNav.map(item => <button key={item.id} type="button" className={tab === item.id ? "selected" : ""} onClick={() => { setTab(item.id); setMobileMoreOpen(false); }}>{item.label}</button>)}</div>
-          </div>}
-          <nav className="mobileBottomNav" aria-label="التنقل السريع">
-            {mobilePrimaryNav.map(item => <button key={item.id} type="button" className={tab === item.id ? "selected" : ""} onClick={() => { setTab(item.id); setMobileMoreOpen(false); }}>{item.label}</button>)}
-            <button type="button" className={mobileMoreOpen ? "selected" : ""} onClick={() => setMobileMoreOpen(v => !v)}>المزيد ☰</button>
-          </nav>
-        </>
-      )}
-      {session && camp && (
-        <button type="button" className="floatingSupportShortcut" onClick={() => setTab("support")} aria-label="افتح الدعم الفني" style={{ position: "fixed", zIndex: 9000, right: 18, borderRadius: 999, padding: "12px 17px", background: "#101b36", color: "#fff", border: "1px solid #d9b66c", boxShadow: "0 8px 24px #0003", fontWeight: 800 }}>
-          ؟ محتاجة مساعدة؟
-        </button>
-      )}
+    
+        <Challenge100TrackerWidget approvedMinutes={0} startDayKey="2026-12-08" />
     </main>
   );
 }
