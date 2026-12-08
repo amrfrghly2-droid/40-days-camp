@@ -922,3 +922,234 @@ select:focus-visible {
     animation-iteration-count: 1 !important;
   }
 }
+
+
+
+/* =========================================================
+   DR OMAR PLATFORM — COMPLETE DARK UI THEME
+   Overrides presentation only; no data or Supabase logic changed.
+   ========================================================= */
+:root {
+  color-scheme: dark;
+  --navy: #10172D;
+  --navy2: #171F3A;
+  --gold: #F0B95B;
+  --ivory: #10172D;
+  --paper: #171F3A;
+  --teal: #39C6D8;
+  --ink: #F4F6FC;
+  --muted: #AAB3CC;
+  --line: rgba(170, 179, 204, .15);
+  --red: #FB7185;
+  --dp-bg: #10172D;
+  --dp-surface: #171F3A;
+  --dp-glass: rgba(23, 31, 58, .88);
+  --dp-border: rgba(170, 179, 204, .16);
+  --dp-gold: #F0B95B;
+  --dp-emerald: #34D399;
+  --dp-cyan: #39C6D8;
+  --dp-ink: #F4F6FC;
+  --dp-muted: #AAB3CC;
+}
+
+html, body {
+  background: #10172D !important;
+  color: #F4F6FC !important;
+}
+
+body {
+  background-image:
+    radial-gradient(ellipse at 8% 0%, rgba(109, 85, 217, .13), transparent 34%),
+    radial-gradient(ellipse at 95% 85%, rgba(57, 198, 216, .08), transparent 30%) !important;
+}
+
+.shell {
+  background:
+    radial-gradient(circle at 8% 5%, rgba(109, 85, 217, .16), transparent 28%),
+    radial-gradient(circle at 92% 82%, rgba(57, 198, 216, .08), transparent 25%),
+    #10172D !important;
+}
+
+.brand { color: #F4F6FC !important; }
+.brand small { color: #AAB3CC !important; }
+.brandMark {
+  background: linear-gradient(145deg, #6D55D9, #30265F) !important;
+  color: #F0B95B !important;
+  border: 1px solid rgba(240,185,91,.45) !important;
+  box-shadow: 0 8px 28px rgba(0,0,0,.25) !important;
+}
+
+.card, .stat {
+  background: rgba(23, 31, 58, .92) !important;
+  color: #F4F6FC !important;
+  border: 1px solid rgba(170,179,204,.14) !important;
+  box-shadow: 0 14px 36px rgba(0,0,0,.16) !important;
+}
+.card h2, .card h3, .pageHead h1,
+.stat b, .taskTop b, .listrow b {
+  color: #F4F6FC !important;
+}
+.card p, .muted, .stat small, .task small, .listrow small,
+.brand small, .tiny, .footer {
+  color: #AAB3CC !important;
+}
+.eyebrow, .number { color: #F0B95B !important; }
+
+.auth { color: #F4F6FC !important; }
+.auth h1 { color: #F4F6FC !important; }
+.auth h1 em { color: #39C6D8 !important; }
+.form label { color: #D7DEEF !important; }
+.form input, .form textarea, .form select,
+input, textarea, select {
+  background: #10172D !important;
+  color: #F4F6FC !important;
+  border-color: rgba(170,179,204,.22) !important;
+}
+.form input::placeholder, textarea::placeholder, input::placeholder {
+  color: #7885A3 !important;
+}
+.form input:focus, .form textarea:focus, .form select:focus {
+  border-color: #39C6D8 !important;
+  box-shadow: 0 0 0 3px rgba(57,198,216,.13) !important;
+}
+.switch { background: #10172D !important; border: 1px solid var(--line); }
+.switch button { color: #AAB3CC !important; }
+.switch .chosen {
+  background: #6D55D9 !important;
+  color: #fff !important;
+  box-shadow: none !important;
+}
+.primary {
+  background: linear-gradient(135deg, #6D55D9, #5140AE) !important;
+  color: #fff !important;
+}
+.primary:hover { background: linear-gradient(135deg, #7965E4, #5B49BC) !important; }
+.soft {
+  background: rgba(57,198,216,.12) !important;
+  color: #65D9E7 !important;
+  border: 1px solid rgba(57,198,216,.18) !important;
+}
+.danger {
+  background: rgba(251,113,133,.12) !important;
+  color: #FDA4AF !important;
+  border: 1px solid rgba(251,113,133,.18) !important;
+}
+.notice {
+  background: rgba(52,211,153,.10) !important;
+  color: #6EE7B7 !important;
+  border: 1px solid rgba(52,211,153,.16) !important;
+}
+.points {
+  color: #F0C979 !important;
+  background: rgba(240,185,91,.12) !important;
+}
+.status { background: rgba(170,179,204,.12) !important; color: #CBD5E1 !important; }
+.status.approved { background: rgba(52,211,153,.12) !important; color: #6EE7B7 !important; }
+.status.submitted { background: rgba(240,185,91,.12) !important; color: #F0C979 !important; }
+.status.rejected { background: rgba(251,113,133,.12) !important; color: #FDA4AF !important; }
+.task, .listrow { border-color: rgba(170,179,204,.13) !important; }
+.empty {
+  background: rgba(16,23,45,.72) !important;
+  color: #AAB3CC !important;
+  border: 1px dashed rgba(170,179,204,.18);
+}
+.textBtn { color: #65D9E7 !important; }
+.pendingCard { background: rgba(23,31,58,.96) !important; }
+.pendingCard h2 { color: #F4F6FC !important; }
+.pendingCard p { color: #AAB3CC !important; }
+
+.appShell { background: transparent !important; }
+.sidebar {
+  background: linear-gradient(180deg, #171F3A 0%, #111A32 100%) !important;
+  color: #F4F6FC !important;
+  border-left: 1px solid rgba(170,179,204,.12);
+}
+.sidebar .brand { color: #F4F6FC !important; }
+.sidebar .brandMark {
+  background: linear-gradient(145deg, #6D55D9, #30265F) !important;
+  color: #F0B95B !important;
+}
+.userbox {
+  background: rgba(255,255,255,.045) !important;
+  border-color: rgba(170,179,204,.13) !important;
+}
+.userbox b { color: #F4F6FC !important; }
+.userbox small { color: #AAB3CC !important; }
+.avatar { background: #6D55D9 !important; color: #fff !important; }
+.sidebar nav button { color: #C7D0E5 !important; }
+.sidebar nav button:hover, .sidebar nav .navActive {
+  background: rgba(109,85,217,.22) !important;
+  color: #fff !important;
+  box-shadow: inset -3px 0 #39C6D8;
+}
+.logout {
+  background: rgba(251,113,133,.10) !important;
+  color: #FDA4AF !important;
+  border: 1px solid rgba(251,113,133,.15) !important;
+}
+.content { color: #F4F6FC !important; }
+.pageHead h1 { color: #F4F6FC !important; }
+.pageHead p { color: #AAB3CC !important; }
+
+.dp-challenge-card {
+  background: linear-gradient(145deg, #171F3A, #10172D) !important;
+  border-color: rgba(109,85,217,.34) !important;
+}
+.dp-metric-box { background: rgba(16,23,45,.85) !important; }
+.dp-progress-fill {
+  background: linear-gradient(90deg, #39C6D8, #6D55D9, #F0B95B) !important;
+}
+.dp-badge-chip {
+  color: #F0C979 !important;
+  border-color: rgba(240,185,91,.32) !important;
+  background: rgba(240,185,91,.10) !important;
+}
+.dp-audit-item { background: rgba(16,23,45,.72) !important; }
+
+.mobileBottomNav {
+  background: rgba(23,31,58,.97) !important;
+  border-color: rgba(109,85,217,.45) !important;
+}
+.mobileBottomNav button { color: #C7D0E5 !important; }
+.mobileBottomNav button.selected {
+  background: rgba(109,85,217,.28) !important;
+  color: #F0C979 !important;
+}
+.mobileMorePanel {
+  background: #171F3A !important;
+  color: #F4F6FC !important;
+  border-color: rgba(109,85,217,.42) !important;
+}
+.mobileMoreHead { color: #F0C979 !important; }
+.mobileMoreGrid button {
+  background: rgba(255,255,255,.055) !important;
+  color: #E6EBF7 !important;
+}
+.mobileMoreGrid button.selected {
+  background: rgba(109,85,217,.28) !important;
+  color: #F0C979 !important;
+}
+
+/* Darken the inline-styled analytics panels without changing their data. */
+.content [style*="background: rgb(255, 255, 255)"],
+.content [style*="background: white"],
+.content [style*="background: #fff"],
+.content [style*="background: #ffffff"] {
+  background-color: #171F3A !important;
+  color: #F4F6FC !important;
+}
+.content [style*="border: 1px solid #e"],
+.content [style*="border: 1px solid rgb(2"] {
+  border-color: rgba(170,179,204,.16) !important;
+}
+
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 3px solid rgba(57,198,216,.55) !important;
+}
+.card:hover, .stat:hover {
+  box-shadow: 0 18px 42px rgba(0,0,0,.24) !important;
+}
+@media (max-width: 850px) {
+  .sidebar { border-left: 0 !important; border-bottom: 1px solid rgba(170,179,204,.12); }
+  .mobileBottomNav { box-shadow: 0 12px 35px rgba(0,0,0,.42) !important; }
+}
