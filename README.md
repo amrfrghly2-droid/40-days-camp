@@ -1,65 +1,42 @@
-# 40 DAYS CAMP — starter project
+# منصة دكتور عمر جمال
 
-Arabic-first responsive web app for a 40-day study camp (target: 50 students, one admin). Includes a landing page, email/password login, student task list with live updates, study timer/session logging, and a basic admin dashboard to add per-student tasks and review student/session data.
+منصة متابعة دراسية عربية RTL لطلاب الثانوية العامة والأزهرية، مبنية باستخدام Next.js 15 وReact 19 وTypeScript وSupabase.
 
-## Important status
-This is a **starter implementation**, not a deployed or production-ready service. It needs a Supabase project, environment variables, an admin account, security review, and testing before real students use it. No student data has been created or uploaded.
+## أهم الوظائف
+- حسابات الطالب والدكتور وطلبات الانضمام.
+- المهام اليومية والشخصية والجداول وطلبات الجداول.
+- مؤقت وجلسات مذاكرة بحساب وقت السيرفر ومنع الجلسات المتداخلة.
+- إثباتات إنجاز خاصة، وتقارير نهاية اليوم، ومراجعة الدكتور.
+- ملف متابعة شامل للطالب، وإحصائيات وترتيب ونقاط وسجل نقاط.
+- تحدي 100 ساعة خلال 12 يومًا، والشارات والألقاب وكرسي الاعترافات.
+- العبادات والمناقشات والاختبارات والإعلانات والإشعارات.
+- الدعم الفني وسجل العمليات.
 
-## Stack
-- Next.js 15 + React + TypeScript
-- Supabase Auth + PostgreSQL + Row Level Security + Realtime
-- Responsive Arabic RTL interface
-
-## Setup
-1. Create a Supabase project at https://supabase.com.
-2. Open **SQL Editor** in Supabase and run `supabase/schema.sql`.
-3. In Supabase **Project Settings → API**, copy the Project URL and anon/public key.
-4. Copy `.env.example` to `.env.local` and fill in:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-5. Install Node.js 20+ and run:
+## التشغيل المحلي
+1. انسخي `.env.example` إلى `.env.local`.
+2. أضيفي بيانات مشروع Supabase العامة في المتغيرات الموضحة.
+3. شغّلي:
    ```bash
-   npm install
+   npm ci
    npm run dev
    ```
-6. Open http://localhost:3000.
+4. افتحي `http://localhost:3000`.
 
-## Create the admin safely
-1. In Supabase Authentication, create the admin user with a strong password.
-2. In SQL Editor, run the following, replacing the email with the admin email:
-   ```sql
-   update public.profiles
-   set role = 'admin', full_name = 'مدير المعسكر'
-   where email = 'admin@example.com';
-   ```
-3. Create student accounts from Supabase Authentication → Users (or implement an admin-only invitation function before public launch). The auth trigger automatically creates each student's profile with the `student` role.
-4. To set student names:
-   ```sql
-   update public.profiles set full_name = 'اسم الطالبة' where email = 'student@example.com';
-   ```
+## النشر
+- إطار العمل: Next.js
+- مجلد المشروع: `./`
+- أمر البناء: `npm run build`
+- متغيرات البيئة: `NEXT_PUBLIC_SUPABASE_URL` و`NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+- `GROQ_API_KEY` و`GROQ_MODEL` اختياريان لمساعد الذكاء الاصطناعي.
 
-Never expose the Supabase `service_role` key in the browser or commit it to this project. Only the anon/public key belongs in `.env.local`.
+## ترقية قاعدة البيانات
+قبل تشغيل الموقع المحدّث على بيانات حقيقية:
+1. خدي نسخة احتياطية من Supabase.
+2. راجعي `supabase/migrations/20261208_platform_upgrade.sql`.
+3. شغّلي ملف الترقية مرة واحدة من Supabase SQL Editor.
+4. لا تعيدي تشغيل مخطط نوفمبر القديم ولا تحذفي أي بيانات.
+5. اختبري حساب دكتور وحساب طالب تجريبي قبل الاستخدام العام.
 
-## Current functionality
-- Student login and role-based redirect.
-- Student sees only their own assigned tasks and can mark them complete/pending.
-- Study timer records subject, session type and duration.
-- Admin can view registered student profiles, assign tasks, and review recent study sessions.
-- Task changes are subscribed through Supabase Realtime.
-- Habit tracking tables are prepared in the database but the UI is not yet connected.
+راجعي `README_AR.md` و`UPLOAD_TO_GITHUB_AR.md` للتعليمات العربية التفصيلية.
 
-## Before public launch — required next work
-- Add admin-only server-side user invitation/creation (do not allow public role changes).
-- Move timer session creation to a server-validated flow with start/end session records; current browser timer is a convenience timer, not tamper-proof proof of study.
-- Restrict student task updates to `status` and `completed_at` only using a database function/column-level grants or RPC; review RLS policies with a security professional.
-- Add daily habit UI with privacy choices; habits are private to each student by default.
-- Add leaderboards with transparent scoring rules and safeguards against duplicate/false sessions.
-- Add teams, announcements, daily reports, weekly summaries, CSV export, and student support tickets.
-- Add rate limits, backups, privacy notice, retention policy, and test accounts.
-- Test with 5–10 volunteers before onboarding all 50 students.
-
-## Data model
-`profiles`, `tasks`, `study_sessions`, `daily_habits`, `teams`, `team_members`, `announcements`.
-
-## Deployment
-Deploy the Next.js app to Vercel (or another Next.js host), add the same two public environment variables, and set the deployed URL in Supabase Auth → URL Configuration. Configure allowed redirect URLs before enabling email confirmation.
+**الأمان:** لا ترفعي `.env.local`، ولا تضعي مفتاح `service_role` في الواجهة أو في متغير يبدأ بـ `NEXT_PUBLIC_`.
