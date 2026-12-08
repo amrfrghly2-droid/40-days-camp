@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import { supabase } from "../lib/supabase";
-import { Challenge100TrackerWidget } from "../components/Challenge100TrackerWidget";
+import {
+  Challenge100TrackerWidget,
+  type SubmitToDoctorPayload,
+} from "../components/Challenge100TrackerWidget";
 
 type Profile = { id: string; full_name: string; role: "student" | "doctor" };
 type Camp = { id: string; name: string; description?: string; status: string; capacity: number };
@@ -1311,6 +1314,91 @@ export default function Home() {
   async function refresh() {
     if (session) await loadAll(session.user.id, false);
   }
+
+  const handleSubmitToDoctor = async (payload: SubmitToDoctorPayload) => {
+    if (!supabase) {
+      throw new Error("اتصال قاعدة البيانات غير متاح حاليًا.");
+    }
+
+    const currentUserId = session?.user?.id || profile?.id;
+    const targetStudentId = payload.studentId || currentUserId;
+
+    if (!targetStudentId) {
+      throw new Error("تعذر تحديد هوية الطالبة، يرجى إعادة تسجيل الدخول.");
+    }
+
+    const cleanSubject = (payload.subject || "مهمة / جلسة مذاكرة").trim();
+    const cleanMinutes = Math.max(0, Number(payload.minutes) || 0);
+    const cleanNote = (payload.note || "").trim();
+    const formattedNote = `${cleanSubject} (${cleanMinutes} دقيقة)${
+      cleanNote ? `: ${cleanNote}` : ""
+    }`;
+
+    // 1) تسجيل تسليم المهمة/الجلسة في task_submissions
+    const submissionRow: Record<string, any> = {
+      student_id: targetStudentId,
+      status: "submitted",
+      student_note: formattedNote,
+      submitted_at: new Date().toISOString(),
+    };
+    if (payload.sessionId) {
+      submissionRow.session_id = payload.sessionId;
+    }
+
+    let { error: subError } = await supabase
+      .from("task_submissions")
+      .insert(submissionRow);
+
+    if (subError && payload.sessionId && /session_id|column/i.test(subError.message || "")) {
+      const fallbackRes = await supabase
+        .from("task_submissions")
+        .insert({
+          student_id: targetStudentId,
+          status: "submitted",
+          student_note: `${formattedNote} [جلسة: ${payload.sessionId}]`,
+          submitted_at: new Date().toISOString(),
+        });
+      subError = fallbackRes.error;
+    }
+
+    if (subError) {
+      throw new Error(subError.message);
+    }
+
+    // 2) تحديد حساب الدكتور وإرسال إشعار فوري له
+    let resolvedDoctorId: string | null =
+      (camp as any)?.doctor_id ||
+      (camp as any)?.owner_id ||
+      (camp as any)?.created_by ||
+      null;
+
+    if (!resolvedDoctorId) {
+      const { data: docProfile } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("role", "doctor")
+        .limit(1)
+        .maybeSingle();
+      resolvedDoctorId = docProfile?.id || null;
+    }
+
+    if (resolvedDoctorId) {
+      const { error: notifError } = await supabase.from("notifications").insert({
+        user_id: resolvedDoctorId,
+        title: `تسليم ${cleanSubject} (${cleanMinutes} دقيقة)`,
+        body: cleanNote || formattedNote,
+        notification_type: "submission",
+        is_read: false,
+      });
+
+      if (notifError) {
+        setMessage("تم تسجيل التسليم، لكن تعذر إرسال الإشعار الفوري للدكتور: " + notifError.message);
+      }
+    }
+
+    // 3) إعادة تحميل الجلسات والترتيب الموحّد بعد الإرسال
+    await refresh();
+  };
 
   async function markAllNotificationsRead() {
     if (!supabase || !session) return;
@@ -2833,6 +2921,39 @@ export default function Home() {
       }
     });
 
+    const todayMinsByStudent: Record<string, number> = {};
+    const seenTodaySessionIds = new Set<string>();
+    liveSessions.forEach(s => {
+      const uid = s.student_id;
+      if (!uid) return;
+      const refTime = s.started_at || s.ended_at || s.created_at;
+      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
+      if (sessDay !== currentStudyDayKey) return;
+      if (s.id && seenTodaySessionIds.has(s.id)) return;
+      if (s.id) seenTodaySessionIds.add(s.id);
+      const focusMins = Math.min(
+        MAX_SINGLE_SESSION_MINUTES,
+        Math.max(0, Math.floor(Number(s.focus_minutes) || 0))
+      );
+      if (focusMins > 0) {
+        todayMinsByStudent[uid] = (todayMinsByStudent[uid] || 0) + focusMins;
+      }
+    });
+
+    const pointsByStudent: Record<string, number> = {};
+    leaderboard.forEach((row: any) => {
+      const uid = row?.student_id;
+      if (!uid) return;
+      const pts = Number(row?.total_points ?? row?.rpc_points ?? 0) || 0;
+      const extra = bonusPointsByStudent[uid] || 0;
+      pointsByStudent[uid] = Math.max(pointsByStudent[uid] || 0, pts, extra);
+    });
+    Object.entries(bonusPointsByStudent).forEach(([uid, bPts]) => {
+      if (!pointsByStudent[uid]) {
+        pointsByStudent[uid] = Number(bPts) || 0;
+      }
+    });
+
     const ranked = Object.entries(minutesByStudent)
       .map(([uid, info]) => {
         const pct = Math.min(100, Math.round((info.totalMins / TARGET_MINUTES) * 100));
@@ -2843,16 +2964,30 @@ export default function Home() {
           totalMins: info.totalMins,
           hoursDecimal: (info.totalMins / 60).toFixed(1),
           pct,
-          reached100
+          reached100,
+          todayStudyDayMinutes: todayMinsByStudent[uid] || 0,
+          cumulativePoints: pointsByStudent[uid] || 0,
         };
       })
-      .sort((a, b) => b.totalMins - a.totalMins);
+      .sort((a, b) => {
+        if (b.totalMins !== a.totalMins) return b.totalMins - a.totalMins;
+        return (b.cumulativePoints || 0) - (a.cumulativePoints || 0);
+      })
+      .map((item, idx) => ({
+        ...item,
+        rankPosition: idx + 1,
+      }));
 
     const autoBreaker = ranked.find(r => r.reached100)?.studentId || "";
     const effectiveBreakerId = firstBreakerStudentId || autoBreaker;
     const breakerEntry = ranked.find(r => r.studentId === effectiveBreakerId);
 
-    const myMins = session?.user?.id ? (minutesByStudent[session.user.id]?.totalMins || 0) : 0;
+    const currentUid = session?.user?.id || profile?.id || "";
+    const myRankIndex = currentUid ? ranked.findIndex(r => r.studentId === currentUid) : -1;
+    const myRankedEntry = myRankIndex >= 0 ? ranked[myRankIndex] : null;
+    const myMins = currentUid
+      ? (myRankedEntry ? myRankedEntry.totalMins : (minutesByStudent[currentUid]?.totalMins || 0))
+      : 0;
     const myPct = Math.min(100, Math.round((myMins / TARGET_MINUTES) * 100));
     const expectedMinsByToday = Math.round((TARGET_MINUTES / TOTAL_DAYS) * elapsedDays);
     const onTrack = myMins >= expectedMinsByToday;
@@ -2872,7 +3007,10 @@ export default function Home() {
       myHours: (myMins / 60).toFixed(1),
       myPct,
       onTrack,
-      expectedHoursByToday: (expectedMinsByToday / 60).toFixed(1)
+      expectedHoursByToday: (expectedMinsByToday / 60).toFixed(1),
+      myRankPosition: myRankIndex >= 0 ? myRankIndex + 1 : undefined,
+      myTodayStudyDayMinutes: currentUid ? (todayMinsByStudent[currentUid] || 0) : 0,
+      myCumulativePoints: currentUid ? (pointsByStudent[currentUid] || 0) : 0,
     };
   }, [challenge100StartKey, currentStudyDayKey, members, leaderboard, session?.user?.id, profile?.full_name, liveSessions, tasks, firstBreakerStudentId, approvedSessionMinsMap, approvedTaskHoursMap, submissions]);
 
@@ -5124,6 +5262,7 @@ export default function Home() {
                     )}
 
                     <Challenge100TrackerWidget
+                      approvedMinutes={challenge100Stats.myMins}
                       elapsedDays={challenge100Stats.elapsedDays}
                       totalDays={challenge100Stats.totalDays}
                       myHours={challenge100Stats.myHours}
@@ -5135,6 +5274,26 @@ export default function Home() {
                       ranked={challenge100Stats.ranked}
                       breakerStudentId={challenge100Stats.breakerStudentId}
                       onSetFirstBreaker={handleSetFirstBreaker}
+                      sessions={liveSessions
+                        .filter((s: any) =>
+                          (session?.user?.id || profile?.id)
+                            ? s.student_id === (session?.user?.id || profile?.id)
+                            : true
+                        )
+                        .map((s: any) => ({
+                          id: String(s.id),
+                          subject: s.subject || s.title || "جلسة مذاكرة",
+                          minutes: Math.max(0, Math.floor(Number(s.focus_minutes ?? s.minutes ?? 0) || 0)),
+                          status: s.status || null,
+                          approvalStatus: s.approval_status || s.status || null,
+                          studyDay: s.study_day || (s.started_at ? getStudyDayKey(s.started_at) : null),
+                          createdAt: s.created_at || s.started_at || null,
+                        }))}
+                      todayStudyDayMinutes={challenge100Stats.myTodayStudyDayMinutes}
+                      cumulativePoints={challenge100Stats.myCumulativePoints}
+                      myRankPosition={challenge100Stats.myRankPosition}
+                      studentId={session?.user?.id || profile?.id}
+                      onSubmitToDoctor={handleSubmitToDoctor}
                     />
 
                     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
