@@ -37,6 +37,24 @@ type ConfessionEntry = {
   dayKey: string;
 };
 
+const THEME = {
+  bgMain: "#07120e",
+  bgSidebar: "#0b1a15",
+  bgCard: "#0f221b",
+  bgCardAlt: "#142c23",
+  border: "#1e4235",
+  borderGold: "#d97706",
+  emerald: "#10b981",
+  emeraldBright: "#34d399",
+  emeraldDark: "#065f46",
+  gold: "#fbbf24",
+  goldSoft: "rgba(251, 191, 36, 0.16)",
+  emeraldSoft: "rgba(16, 185, 129, 0.22)",
+  textPrimary: "#f0fdf4",
+  textSecondary: "#a7f3d0",
+  textMuted: "#86efac"
+};
+
 function getCairoDateParts(dateInput: string | Date) {
   const d = new Date(dateInput);
   if (Number.isNaN(d.getTime())) {
@@ -294,7 +312,6 @@ export default function Home() {
   const [achDoctorNote, setAchDoctorNote] = useState<string>("");
   const [achSending, setAchSending] = useState<boolean>(false);
 
-  // Today achievement & tomorrow plan builder
   const [todayAchievementRows, setTodayAchievementRows] = useState<TodayAchievementRow[]>([
     { id: "ach-row-1", subject: "القرآن الكريم", activityType: "حفظ ومراجعة", sourceBook: "", completedCount: "" }
   ]);
@@ -305,7 +322,6 @@ export default function Home() {
   const [sendingDailyPayload, setSendingDailyPayload] = useState<boolean>(false);
   const [copiedInboxNoteId, setCopiedInboxNoteId] = useState<string | null>(null);
 
-  // Quick daily check-in widget on Home
   const [dailyCheckinChoice, setDailyCheckinChoice] = useState<"all_done" | "partial" | "not_started" | null>(null);
   const [dailyCheckinNote, setDailyCheckinNote] = useState<string>("");
   const [sendingDailyCheckin, setSendingDailyCheckin] = useState<boolean>(false);
@@ -320,7 +336,6 @@ export default function Home() {
   });
   const [showArchivedNotes, setShowArchivedNotes] = useState<boolean>(false);
 
-  // Challenge 100h / 12d + confessions
   const [challenge100StartKey, setChallenge100StartKey] = useState<string>(() => {
     try {
       return (typeof window !== "undefined" && localStorage.getItem("qemma_100h_start_day")) || "2026-12-08";
@@ -350,7 +365,6 @@ export default function Home() {
     }
   });
 
-  // Cumulative ibadah points preserved across days without automatic reset wipe
   const [cumulativeIbadahPoints, setCumulativeIbadahPoints] = useState<number>(() => {
     try {
       const raw = typeof window !== "undefined" ? localStorage.getItem("qemma_ibadah_cumulative_points") : null;
@@ -495,7 +509,6 @@ export default function Home() {
     };
   }, [session?.user?.id, lastIbadahCountedDay]);
 
-  // Load confessions from study_confessions table with local fallback
   useEffect(() => {
     let active = true;
     const loadConfessions = async () => {
@@ -528,7 +541,6 @@ export default function Home() {
     };
   }, [camp?.id, currentStudyDayKey]);
 
-  // Auto-save today achievement & tomorrow plan draft per study day
   useEffect(() => {
     const uid = session?.user?.id || "guest";
     const draftKey = `qemma_structured_report_draft_${uid}_${currentStudyDayKey}`;
@@ -691,7 +703,6 @@ export default function Home() {
     void syncIbadahToSupabase(updated, currentStudyDayKey);
   };
 
-  // Refresh today's ibadah checkboxes without deleting cumulative points or subject progress
   const refreshTodayTasksAndIbadah = async () => {
     const emptyIbadah = {
       fajr: false,
@@ -1478,7 +1489,6 @@ export default function Home() {
     });
   }
 
-  // Today achievement & tomorrow plan helpers
   function addAchievementRow() {
     setTodayAchievementRows(prev => [
       ...prev,
@@ -2637,7 +2647,6 @@ export default function Home() {
     }).sort((a, b) => b.studentPoints - a.studentPoints);
   }, [members, submissions, leaderboard, liveSessions, bonusPointsByStudent]);
 
-  // Cumulative subject progress across all tasks without resetting on day change
   const subjectProgress = useMemo(() => {
     const myTasks = tasks.filter(t => t.student_id === session?.user?.id || !t.student_id);
     const map: Record<string, { total: number; completed: number; totalMins: number }> = {};
@@ -3096,43 +3105,141 @@ export default function Home() {
     return tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && isTaskCompletedRow(t)).length;
   }, [tasks, session?.user?.id, submissions]);
 
+  const complianceRatePct = useMemo(() => {
+    const total = myTodayTasks.length + myCompletedTasksCount;
+    if (total === 0) return 100;
+    return Math.min(100, Math.round((myCompletedTasksCount / total) * 100));
+  }, [myTodayTasks.length, myCompletedTasksCount]);
+
   return (
-    <main className="appShell">
+    <main
+      className="appShell"
+      style={{
+        background: `radial-gradient(circle at top right, rgba(16, 185, 129, 0.14), transparent 45%), linear-gradient(180deg, ${THEME.bgMain}, #050d0a)`,
+        color: THEME.textPrimary,
+        minHeight: "100vh"
+      }}
+    >
       {!supabase ? (
-        <section className="auth card"><h1>ربط المنصة مطلوب</h1></section>
+        <section className="auth card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+          <h1>ربط المنصة مطلوب</h1>
+        </section>
       ) : !session ? (
-        <section className="auth card">
-          <div className="eyebrow">منصة تيم متابعة دكتور عمر جمال</div>
-          <h1>كل يوم فرصة<br /><em>لإنجاز جديد.</em></h1>
+        <section className="auth card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+          <div className="eyebrow" style={{ color: THEME.gold }}>منصة تيم متابعة دكتور عمر جمال</div>
+          <h1 style={{ color: THEME.textPrimary }}>كل يوم فرصة<br /><em style={{ color: THEME.emeraldBright }}>لإنجاز جديد.</em></h1>
           <div className="switch">
-            <button type="button" className={mode === "login" ? "chosen" : ""} onClick={() => setMode("login")}>دخول</button>
-            <button type="button" className={mode === "signup" ? "chosen" : ""} onClick={() => setMode("signup")}>حساب جديد</button>
+            <button
+              type="button"
+              className={mode === "login" ? "chosen" : ""}
+              style={{
+                background: mode === "login" ? THEME.emeraldDark : THEME.bgCardAlt,
+                color: "#ffffff",
+                border: `1px solid ${mode === "login" ? THEME.emeraldBright : THEME.border}`
+              }}
+              onClick={() => setMode("login")}
+            >
+              دخول
+            </button>
+            <button
+              type="button"
+              className={mode === "signup" ? "chosen" : ""}
+              style={{
+                background: mode === "signup" ? THEME.emeraldDark : THEME.bgCardAlt,
+                color: "#ffffff",
+                border: `1px solid ${mode === "signup" ? THEME.emeraldBright : THEME.border}`
+              }}
+              onClick={() => setMode("signup")}
+            >
+              حساب جديد
+            </button>
           </div>
           <form onSubmit={authSubmit} className="form">
-            {mode === "signup" && <label>الاسم<input value={name} onChange={e => setName(e.target.value)} required /></label>}
-            <label>البريد الإلكتروني<input type="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
-            <label>كلمة المرور<input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} /></label>
-            <button className="primary" disabled={busy}>{busy ? "جارٍ..." : "تنفيذ"}</button>
+            {mode === "signup" && (
+              <label style={{ color: THEME.textSecondary }}>
+                الاسم
+                <input
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  required
+                  style={{ background: THEME.bgMain, color: "#ffffff", border: `1px solid ${THEME.border}` }}
+                />
+              </label>
+            )}
+            <label style={{ color: THEME.textSecondary }}>
+              البريد الإلكتروني
+              <input
+                type="email"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                required
+                style={{ background: THEME.bgMain, color: "#ffffff", border: `1px solid ${THEME.border}` }}
+              />
+            </label>
+            <label style={{ color: THEME.textSecondary }}>
+              كلمة المرور
+              <input
+                type="password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required
+                minLength={6}
+                style={{ background: THEME.bgMain, color: "#ffffff", border: `1px solid ${THEME.border}` }}
+              />
+            </label>
+            <button
+              className="primary"
+              disabled={busy}
+              style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
+            >
+              {busy ? "جارٍ..." : "تنفيذ"}
+            </button>
           </form>
           {message && <Notice onDismiss={() => setMessage("")}>{message}</Notice>}
         </section>
       ) : loading ? (
-        <section className="card"><p>جارٍ التحميل...</p></section>
+        <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+          <p>جارٍ التحميل...</p>
+        </section>
       ) : !profile ? (
-        <section className="card"><h2>الحساب غير مكتمل</h2><button type="button" onClick={logout}>خروج</button></section>
+        <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+          <h2>الحساب غير مكتمل</h2>
+          <button type="button" onClick={logout}>خروج</button>
+        </section>
       ) : (
         <>
-          <aside className="sidebar">
+          <aside
+            className="sidebar"
+            style={{
+              background: THEME.bgSidebar,
+              borderLeft: `1px solid ${THEME.border}`,
+              color: THEME.textPrimary
+            }}
+          >
             <Brand />
-            <div className="userbox">
-              <div className="avatar">{profile.full_name?.slice(0, 1) || "م"}</div>
-              <div><b>{profile.full_name}</b><small>{isDoctor ? "إدارة المنصة" : "طالبة مجتهدة"}</small></div>
+            <div className="userbox" style={{ background: THEME.bgCard, border: `1px solid ${THEME.border}` }}>
+              <div className="avatar" style={{ background: THEME.emeraldDark, color: THEME.gold, border: `1px solid ${THEME.gold}` }}>
+                {profile.full_name?.slice(0, 1) || "م"}
+              </div>
+              <div>
+                <b style={{ color: "#ffffff" }}>{profile.full_name}</b>
+                <small style={{ color: THEME.textMuted }}>{isDoctor ? "إدارة المنصة" : "طالبة مجتهدة"}</small>
+              </div>
             </div>
             {!isDoctor && (
-              <div style={{ background: "rgba(16, 185, 129, 0.1)", border: "1px solid #10b981", borderRadius: "12px", padding: "12px", margin: "10px 0", textAlign: "center" }}>
+              <div
+                style={{
+                  background: `linear-gradient(135deg, ${THEME.emeraldSoft}, ${THEME.goldSoft})`,
+                  border: `1px solid ${THEME.gold}`,
+                  borderRadius: "12px",
+                  padding: "12px",
+                  margin: "10px 0",
+                  textAlign: "center"
+                }}
+              >
                 <div style={{ fontSize: "2rem" }}>{levelInfo.stage}</div>
-                <div style={{ fontSize: "0.8rem", fontWeight: "bold", color: "#10b981" }}>{levelInfo.title}</div>
-                <div style={{ fontSize: "0.75rem", color: "#94a3b8" }}>إجمالي النقاط التراكمية: {totalPoints}</div>
+                <div style={{ fontSize: "0.82rem", fontWeight: "bold", color: THEME.gold }}>{levelInfo.title}</div>
+                <div style={{ fontSize: "0.76rem", color: THEME.textSecondary }}>إجمالي النقاط التراكمية: {totalPoints}</div>
               </div>
             )}
             <nav>
@@ -3167,11 +3274,25 @@ export default function Home() {
                 ["competitions", "الأسبوع والشهر ولوحة الشرف"],
                 ["notifications", "الإشعارات"],
                 ["profile", "ملفي الشخصي"]
-              ]).map(([id, label]) => (
-                <button key={id} type="button" className={tab === id ? "navActive" : ""} onClick={() => setTab(id)}>
-                  {label}
-                </button>
-              ))}
+              ]).map(([id, label]) => {
+                const isSelected = tab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={isSelected ? "navActive" : ""}
+                    style={{
+                      background: isSelected ? THEME.emeraldSoft : "transparent",
+                      color: isSelected ? "#ffffff" : THEME.textSecondary,
+                      borderRight: isSelected ? `3px solid ${THEME.gold}` : "3px solid transparent",
+                      fontWeight: isSelected ? "bold" : "normal"
+                    }}
+                    onClick={() => setTab(id)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </nav>
             <div style={{ display: "flex", flexDirection: "column", gap: "5px", marginTop: "auto" }}>
               <button type="button" className="logout" onClick={logout}>تسجيل الخروج</button>
@@ -3179,54 +3300,144 @@ export default function Home() {
           </aside>
 
           <section className="content">
-            <header className="pageHead" style={{ borderBottom: "2px solid #334155", paddingBottom: "15px", marginBottom: "20px" }}>
+            <header
+              className="pageHead"
+              style={{
+                borderBottom: `2px solid ${THEME.border}`,
+                paddingBottom: "15px",
+                marginBottom: "20px"
+              }}
+            >
               <div>
-                <div className="eyebrow" style={{ color: "#38bdf8", fontWeight: "bold" }}>منصة تيم متابعة دكتور عمر جمال</div>
-                <h1>{isDoctor ? "لوحة متابعة وإدارة المنصة الاحترافية" : "لوحة الطالبة — متابعة الإنجاز والتركيز"}</h1>
-                <p className="muted">{camp?.name || "المنصة"} · {today()}</p>
+                <div className="eyebrow" style={{ color: THEME.gold, fontWeight: "bold" }}>منصة تيم متابعة دكتور عمر جمال</div>
+                <h1 style={{ color: "#ffffff" }}>
+                  {isDoctor ? "لوحة متابعة وإدارة المنصة الاحترافية" : "لوحة الطالبة — متابعة الإنجاز والتركيز"}
+                </h1>
+                <p className="muted" style={{ color: THEME.textMuted }}>{camp?.name || "المنصة"} · {today()}</p>
               </div>
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                <button type="button" className="soft" onClick={refresh}>تحديث البيانات</button>
+                <button
+                  type="button"
+                  className="soft"
+                  style={{ background: THEME.bgCardAlt, color: "#ffffff", border: `1px solid ${THEME.border}` }}
+                  onClick={refresh}
+                >
+                  تحديث البيانات
+                </button>
               </div>
             </header>
 
             {message && <Notice onDismiss={() => setMessage("")}>{message}</Notice>}
 
             {!camp ? (
-              <section className="card"><h2>لم يتم إنشاء المنصة بعد</h2></section>
+              <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                <h2>لم يتم إنشاء المنصة بعد</h2>
+              </section>
             ) : !isDoctor && !activeMember ? (
-              <section className="card pendingCard">
+              <section className="card pendingCard" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.borderGold}` }}>
                 <div className="bigIcon">⌛</div>
                 <h2>{pending ? "طلبكِ قيد المراجعة من الإدارة" : "أهلاً بكِ في منصة تيم متابعة دكتور عمر جمال"}</h2>
-                {!pending && <button type="button" className="primary" onClick={applyToCamp}>إرسال طلب الانضمام للمنصة</button>}
+                {!pending && (
+                  <button
+                    type="button"
+                    className="primary"
+                    style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
+                    onClick={applyToCamp}
+                  >
+                    إرسال طلب الانضمام للمنصة
+                  </button>
+                )}
               </section>
             ) : (
               <>
                 {tab === "home" && (
                   <>
+                    <div
+                      className="card"
+                      style={{
+                        background: `linear-gradient(135deg, ${THEME.bgCard}, ${THEME.emeraldDark})`,
+                        border: `1px solid ${THEME.gold}`,
+                        borderRadius: "18px",
+                        padding: "20px",
+                        color: "#ffffff",
+                        marginBottom: "18px",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "12px"
+                      }}
+                    >
+                      <div>
+                        <span
+                          style={{
+                            background: THEME.goldSoft,
+                            color: THEME.gold,
+                            padding: "3px 12px",
+                            borderRadius: "20px",
+                            fontSize: "0.78rem",
+                            fontWeight: "bold",
+                            border: `1px solid ${THEME.borderGold}`
+                          }}
+                        >
+                          {isDoctor ? "واجهة الدكتور — متابعة التيم" : "واجهة الطالبة — التركيز والالتزام"}
+                        </span>
+                        <h2 style={{ margin: "8px 0 4px", color: "#ffffff", fontSize: "1.25rem" }}>
+                          {isDoctor
+                            ? `مرحباً د. عمر جمال — متابعة شاملة لأداء ${members.length} طالبة`
+                            : `مرحباً يا ${profile.full_name} — معاً نحو القمة والالتزام اليومي`}
+                        </h2>
+                        <p style={{ margin: 0, fontSize: "0.86rem", color: THEME.textSecondary }}>
+                          {isDoctor
+                            ? "راقب المهام والرسائل والطلبات والوقت المسجل لحظة بلحظة."
+                            : `نسبة التزامك الحالية: ${complianceRatePct}% · ${levelInfo.title}`}
+                        </p>
+                      </div>
+                      {!isDoctor && (
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="soft small"
+                            style={{ background: THEME.bgCard, color: THEME.gold, border: `1px solid ${THEME.gold}` }}
+                            onClick={() => setTab("today_tomorrow_plan")}
+                          >
+                            إنجاز اليوم وخطة الغد
+                          </button>
+                          <button
+                            type="button"
+                            className="soft small"
+                            style={{ background: THEME.bgCard, color: THEME.emeraldBright, border: `1px solid ${THEME.emerald}` }}
+                            onClick={() => setTab("challenge_100")}
+                          >
+                            تحدي 100 ساعة
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
                     {!isDoctor && (
                       <div
                         className="card"
                         style={{
-                          background: "linear-gradient(135deg, #0f172a, #1e293b)",
-                          border: "1px solid #38bdf8",
+                          background: THEME.bgCard,
+                          border: `1px solid ${THEME.emerald}`,
                           borderRadius: "18px",
                           padding: "20px",
-                          color: "#f8fafc",
+                          color: THEME.textPrimary,
                           marginBottom: "18px"
                         }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
                           <div>
-                            <span style={{ background: "rgba(56, 189, 248, 0.16)", color: "#38bdf8", padding: "3px 10px", borderRadius: "20px", fontSize: "0.78rem", fontWeight: "bold" }}>
-                              متابعة سريعة لليوم
+                            <span style={{ background: THEME.emeraldSoft, color: THEME.emeraldBright, padding: "3px 10px", borderRadius: "20px", fontSize: "0.78rem", fontWeight: "bold" }}>
+                              متابعة إنجاز مهام اليوم
                             </span>
-                            <h2 style={{ margin: "6px 0 0", color: "#ffffff", fontSize: "1.2rem" }}>
+                            <h2 style={{ margin: "6px 0 0", color: "#ffffff", fontSize: "1.18rem" }}>
                               خلصتِ مهامك النهاردة؟
                             </h2>
                           </div>
-                          <span style={{ fontSize: "0.84rem", color: "#94a3b8" }}>
-                            المهام المكتملة: <b style={{ color: "#34d399" }}>{myCompletedTasksCount}</b>
+                          <span style={{ fontSize: "0.84rem", color: THEME.textMuted }}>
+                            المهام المكتملة: <b style={{ color: THEME.gold }}>{myCompletedTasksCount}</b>
                           </span>
                         </div>
 
@@ -3234,7 +3445,7 @@ export default function Home() {
                           {[
                             { id: "all_done", label: "✅ خلصتها كلها" },
                             { id: "partial", label: "⚡ خلصت جزء منها" },
-                            { id: "not_started", label: "🕒 ما اشتغلتش في المهام النهاردة" }
+                            { id: "not_started", label: "🕒 ما خلصتش حاجة من المهام" }
                           ].map(opt => {
                             const selected = dailyCheckinChoice === opt.id;
                             return (
@@ -3245,8 +3456,8 @@ export default function Home() {
                                 style={{
                                   padding: "12px 14px",
                                   borderRadius: "12px",
-                                  border: selected ? "2px solid #38bdf8" : "1px solid #334155",
-                                  background: selected ? "rgba(56, 189, 248, 0.18)" : "#0f172a",
+                                  border: selected ? `2px solid ${THEME.gold}` : `1px solid ${THEME.border}`,
+                                  background: selected ? THEME.emeraldDark : THEME.bgCardAlt,
                                   color: "#ffffff",
                                   fontWeight: "bold",
                                   cursor: "pointer",
@@ -3261,17 +3472,17 @@ export default function Home() {
                         </div>
 
                         {dailyCheckinChoice && (
-                          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center", paddingTop: "10px", borderTop: "1px solid #334155" }}>
+                          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center", paddingTop: "10px", borderTop: `1px solid ${THEME.border}` }}>
                             <input
                               value={dailyCheckinNote}
                               onChange={e => setDailyCheckinNote(e.target.value)}
-                              placeholder="ملاحظة مختصرة للدكتور (اختياري)..."
-                              style={{ flex: 1, minWidth: "200px", background: "#0f172a", color: "#fff", border: "1px solid #475569", borderRadius: "10px", padding: "9px 12px" }}
+                              placeholder="اكتبي ملاحظة مختصرة للدكتور (اختياري)..."
+                              style={{ flex: 1, minWidth: "200px", background: THEME.bgMain, color: "#ffffff", border: `1px solid ${THEME.border}`, borderRadius: "10px", padding: "9px 12px" }}
                             />
                             <button
                               type="button"
                               className="primary small"
-                              style={{ background: "#10b981", color: "#fff", padding: "10px 18px" }}
+                              style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold", padding: "10px 20px" }}
                               disabled={sendingDailyCheckin}
                               onClick={submitDailyCheckinToDoctor}
                             >
@@ -3293,9 +3504,9 @@ export default function Home() {
                       <section
                         className="card"
                         style={{
-                          background: "#0f172a",
-                          color: "#f8fafc",
-                          border: "1px solid #334155",
+                          background: THEME.bgCard,
+                          color: THEME.textPrimary,
+                          border: `1px solid ${THEME.border}`,
                           borderRadius: "18px",
                           padding: "20px",
                           marginTop: "18px"
@@ -3303,12 +3514,17 @@ export default function Home() {
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
                           <div>
-                            <h3 style={{ margin: 0, color: "#38bdf8", fontSize: "1.12rem" }}>مهام اليوم التفاعلية</h3>
-                            <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "#94a3b8" }}>
+                            <h3 style={{ margin: 0, color: THEME.emeraldBright, fontSize: "1.12rem" }}>مهام اليوم التفاعلية</h3>
+                            <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: THEME.textMuted }}>
                               تحديث فوري لحالة إنجاز المهام في قاعدة البيانات ولوحة الدكتور والرسوم البيانية.
                             </p>
                           </div>
-                          <button type="button" className="soft small" onClick={() => setTab("tasks")}>
+                          <button
+                            type="button"
+                            className="soft small"
+                            style={{ background: THEME.bgCardAlt, color: "#ffffff", border: `1px solid ${THEME.border}` }}
+                            onClick={() => setTab("tasks")}
+                          >
                             إدارة جميع المهام
                           </button>
                         </div>
@@ -3329,8 +3545,8 @@ export default function Home() {
                                     alignItems: "center",
                                     flexWrap: "wrap",
                                     gap: "12px",
-                                    background: "#1e293b",
-                                    border: done ? "1px solid #10b981" : "1px solid #334155",
+                                    background: THEME.bgCardAlt,
+                                    border: done ? `1px solid ${THEME.emerald}` : `1px solid ${THEME.border}`,
                                     borderRadius: "12px",
                                     padding: "12px 16px"
                                   }}
@@ -3344,8 +3560,8 @@ export default function Home() {
                                         width: "26px",
                                         height: "26px",
                                         borderRadius: "999px",
-                                        border: done ? "2px solid #10b981" : "2px solid #38bdf8",
-                                        background: done ? "#10b981" : "transparent",
+                                        border: done ? `2px solid ${THEME.emeraldBright}` : `2px solid ${THEME.gold}`,
+                                        background: done ? THEME.emerald : "transparent",
                                         color: "#ffffff",
                                         fontWeight: "bold",
                                         display: "inline-flex",
@@ -3358,11 +3574,11 @@ export default function Home() {
                                       {done ? "✓" : ""}
                                     </button>
                                     <div>
-                                      <b style={{ color: done ? "#a7f3d0" : "#ffffff", textDecoration: done ? "line-through" : "none" }}>
+                                      <b style={{ color: done ? THEME.textMuted : "#ffffff", textDecoration: done ? "line-through" : "none" }}>
                                         {t.title}
                                       </b>
-                                      <div style={{ fontSize: "0.8rem", color: "#94a3b8" }}>
-                                        {t.subject || "عام"} · المسجل: <b>{formatDurationHoursMins(getTaskRecordedMinutes(t))}</b>
+                                      <div style={{ fontSize: "0.8rem", color: THEME.textMuted }}>
+                                        {t.subject || "عام"} · المسجل: <b style={{ color: THEME.gold }}>{formatDurationHoursMins(getTaskRecordedMinutes(t))}</b>
                                       </div>
                                     </div>
                                   </div>
@@ -3371,12 +3587,18 @@ export default function Home() {
                                     <button
                                       type="button"
                                       className={isRunning ? "danger small" : "soft small"}
+                                      style={!isRunning ? { background: THEME.bgMain, color: "#ffffff", border: `1px solid ${THEME.border}` } : undefined}
                                       onClick={() => toggleTaskTimer(t.id, t.time_spent)}
                                     >
                                       {isRunning ? `إيقاف (${formatClockFromSeconds(taskSeconds)})` : "تشغيل المؤقت"}
                                     </button>
                                     {!done && (
-                                      <button type="button" className="primary small" onClick={() => openProofModal(t)}>
+                                      <button
+                                        type="button"
+                                        className="primary small"
+                                        style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
+                                        onClick={() => openProofModal(t)}
+                                      >
                                         إثبات وإرسال
                                       </button>
                                     )}
@@ -3391,15 +3613,15 @@ export default function Home() {
 
                     {isDoctor && (
                       <div className="grid2" style={{ marginTop: "16px" }}>
-                        <section className="card">
-                          <h3>طلبات الانضمام المعلقة</h3>
-                          <b className="number">{members.filter(m => m.status === "pending").length}</b>
-                          <button type="button" className="textBtn" onClick={() => setTab("requests")}>مراجعة الطلبات</button>
+                        <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                          <h3 style={{ color: THEME.emeraldBright }}>طلبات الانضمام المعلقة</h3>
+                          <b className="number" style={{ color: THEME.gold }}>{members.filter(m => m.status === "pending").length}</b>
+                          <button type="button" className="textBtn" style={{ color: THEME.emeraldBright }} onClick={() => setTab("requests")}>مراجعة الطلبات</button>
                         </section>
-                        <section className="card">
-                          <h3>صندوق رسائل وتقارير الطلاب</h3>
-                          <b className="number">{studentNotes.filter(n => !archivedNoteIds.includes(n.id)).length}</b>
-                          <button type="button" className="textBtn" onClick={() => setTab("doctor_inbox")}>فتح الصندوق</button>
+                        <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                          <h3 style={{ color: THEME.emeraldBright }}>صندوق رسائل وتقارير الطلاب</h3>
+                          <b className="number" style={{ color: THEME.gold }}>{studentNotes.filter(n => !archivedNoteIds.includes(n.id)).length}</b>
+                          <button type="button" className="textBtn" style={{ color: THEME.emeraldBright }} onClick={() => setTab("doctor_inbox")}>فتح الصندوق</button>
                         </section>
                       </div>
                     )}
@@ -3407,47 +3629,47 @@ export default function Home() {
                 )}
 
                 {tab === "subject_progress" && !isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRadius: "20px", padding: "24px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
                       <span style={{ fontSize: "2rem" }}>📚</span>
                       <div>
-                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>تقدم المواد الدراسية (تراكمي وثابت)</h2>
-                        <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>
+                        <h2 style={{ color: THEME.emeraldBright, margin: 0, fontSize: "1.4rem" }}>تقدم المواد الدراسية (تراكمي وثابت)</h2>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: THEME.textMuted }}>
                           نسب الإنجاز والساعات تراكمية وثابتة لجميع المواد العلمية والأدبية والشرعية واللغات دون تصفير تلقائي.
                         </p>
                       </div>
                     </div>
 
-                    <form className="form" onSubmit={createMyTask} style={{ background: "#1e293b", border: "1px solid #334155", padding: "16px", borderRadius: "14px", marginBottom: "24px" }}>
-                      <h3 style={{ color: "#38bdf8", marginTop: 0, marginBottom: "12px", fontSize: "1.05rem" }}>إضافة مهمة لمادة دراسية</h3>
+                    <form className="form" onSubmit={createMyTask} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "16px", borderRadius: "14px", marginBottom: "24px" }}>
+                      <h3 style={{ color: THEME.gold, marginTop: 0, marginBottom: "12px", fontSize: "1.05rem" }}>إضافة مهمة لمادة دراسية</h3>
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
-                        <label style={{ color: "#cbd5e1" }}>المادة
-                          <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}>
+                        <label style={{ color: THEME.textSecondary }}>المادة
+                          <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "10px", borderRadius: "8px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, width: "100%", marginTop: "4px" }}>
                             {AVAILABLE_SUBJECTS.map(sub => <option key={sub} value={sub}>{sub}</option>)}
                           </select>
                         </label>
-                        <label style={{ color: "#cbd5e1" }}>عنوان المهمة
-                          <input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: فصل التاريخ / درس الجغرافيا / باب الفقه" style={{ marginTop: "4px" }} />
+                        <label style={{ color: THEME.textSecondary }}>عنوان المهمة
+                          <input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: فصل التاريخ / درس الجغرافيا / باب الفقه" style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} />
                         </label>
                       </div>
-                      <button type="submit" className="primary" style={{ marginTop: "12px", background: "#0284c7" }}>إضافة المهمة</button>
+                      <button type="submit" className="primary" style={{ marginTop: "12px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}>إضافة المهمة</button>
                     </form>
 
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))", gap: "16px" }}>
                       {subjectProgress.map(item => (
-                        <div key={item.subject} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "18px" }}>
+                        <div key={item.subject} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "16px", padding: "18px" }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
                             <b style={{ color: "#fff", fontSize: "1.05rem" }}>{item.subject}</b>
-                            <span style={{ background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", padding: "3px 10px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>{item.percent}%</span>
+                            <span style={{ background: THEME.emeraldSoft, color: THEME.emeraldBright, padding: "3px 10px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>{item.percent}%</span>
                           </div>
-                          <div style={{ fontSize: "0.82rem", color: "#94a3b8", marginBottom: "6px" }}>
+                          <div style={{ fontSize: "0.82rem", color: THEME.textMuted, marginBottom: "6px" }}>
                             <span>المهام المنجزة: <b>{item.completed} من {item.total}</b></span>
-                            <span style={{ float: "left" }}>الوقت التراكمي: <b>{formatDurationHoursMins(item.totalMins)}</b></span>
+                            <span style={{ float: "left", color: THEME.gold }}>الوقت التراكمي: <b>{formatDurationHoursMins(item.totalMins)}</b></span>
                           </div>
-                          <div style={{ width: "100%", background: "#0f172a", height: "10px", borderRadius: "5px", overflow: "hidden", marginBottom: "12px" }}>
-                            <div style={{ width: `${item.percent}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "5px", transition: "width 0.5s ease" }} />
+                          <div style={{ width: "100%", background: THEME.bgMain, height: "10px", borderRadius: "5px", overflow: "hidden", marginBottom: "12px" }}>
+                            <div style={{ width: `${item.percent}%`, background: `linear-gradient(90deg, ${THEME.emerald}, ${THEME.gold})`, height: "100%", borderRadius: "5px", transition: "width 0.5s ease" }} />
                           </div>
-                          <button type="button" className="soft small" style={{ width: "100%", background: "#334155", color: "#fff", border: "none" }} onClick={() => setTab("tasks")}>
+                          <button type="button" className="soft small" style={{ width: "100%", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => setTab("tasks")}>
                             إدارة مهام {item.subject}
                           </button>
                         </div>
@@ -3457,13 +3679,13 @@ export default function Home() {
                 )}
 
                 {tab === "smart_analytics" && isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRadius: "20px", padding: "24px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "22px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
                         <span style={{ fontSize: "2rem" }}>📊</span>
                         <div>
-                          <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>ملفات الطلاب والساعات المعتمدة والنقاط التراكمية</h2>
-                          <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#94a3b8" }}>
+                          <h2 style={{ color: THEME.emeraldBright, margin: 0, fontSize: "1.4rem" }}>ملفات الطلاب والساعات المعتمدة والنقاط التراكمية</h2>
+                          <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: THEME.textMuted }}>
                             فتح ملف أي طالبة، متابعة ساعاتها ومهامها وحالتها، وتحديد نقاط المهام المحفوظة والمتراكمة.
                           </p>
                         </div>
@@ -3471,16 +3693,16 @@ export default function Home() {
                       <button
                         type="button"
                         className="primary small"
-                        style={{ background: "#0284c7", color: "#fff" }}
+                        style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
                         onClick={() => { void refresh(); setMessage("تم تحديث بيانات الطلاب والإحصائيات لحظياً."); }}
                       >
                         🔄 تحديث لحظي
                       </button>
                     </div>
 
-                    <div className="analytics-chart-card doctor-chart-card">
+                    <div className="analytics-chart-card doctor-chart-card" style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}` }}>
                       <div className="analytics-chart-heading">
-                        <div><span className="analytics-kicker">نظرة سريعة</span><h3>مقارنة إنجاز الطلاب</h3><p>عدد المهام المعتمدة لكل طالبة حسب البيانات المحمّلة.</p></div>
+                        <div><span className="analytics-kicker" style={{ color: THEME.gold }}>نظرة سريعة</span><h3>مقارنة إنجاز الطلاب</h3><p>عدد المهام المعتمدة لكل طالبة حسب البيانات المحمّلة.</p></div>
                         <span className="analytics-chart-total">{smartAnalytics.length} <small>طالبة</small></span>
                       </div>
                       <div className="doctor-bars">
@@ -3490,7 +3712,7 @@ export default function Home() {
                           return (
                             <div className="doctor-bar-row" key={st.studentId}>
                               <span title={st.studentName}>{st.studentName}</span>
-                              <div><i style={{ width: `${width}%` }} /></div>
+                              <div><i style={{ width: `${width}%`, background: THEME.emerald }} /></div>
                               <b>{st.approvedCount}</b>
                             </div>
                           );
@@ -3505,20 +3727,20 @@ export default function Home() {
                         const pct = Math.min(Math.round((st.studentPoints / maxPts) * 100), 100);
                         const isLiveNow = currentlyStudying.some(c => c.id === st.studentId);
                         return (
-                          <div key={st.membershipId || st.studentId} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "20px" }}>
+                          <div key={st.membershipId || st.studentId} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "16px", padding: "20px" }}>
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", gap: "8px", flexWrap: "wrap" }}>
                               <b style={{ color: "#ffffff", fontSize: "1.08rem" }}>{st.studentName}</b>
-                              <span style={{ background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>{st.studentPoints} نقطة</span>
+                              <span style={{ background: THEME.goldSoft, color: THEME.gold, padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold", border: `1px solid ${THEME.borderGold}` }}>{st.studentPoints} نقطة</span>
                             </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.84rem", color: "#94a3b8", marginBottom: "8px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.84rem", color: THEME.textMuted, marginBottom: "8px" }}>
                               <span>المهام المعتمدة: <b>{st.approvedCount}</b></span>
-                              <span>الحالة: <b style={{ color: isLiveNow ? "#34d399" : "#cbd5e1" }}>{isLiveNow ? "تذاكر الآن" : membershipStatusArabic(st.membershipStatus)}</b></span>
+                              <span>الحالة: <b style={{ color: isLiveNow ? THEME.emeraldBright : THEME.textSecondary }}>{isLiveNow ? "تذاكر الآن" : membershipStatusArabic(st.membershipStatus)}</b></span>
                             </div>
-                            <div style={{ width: "100%", background: "#0f172a", height: "10px", borderRadius: "5px", overflow: "hidden", marginBottom: "14px" }}>
-                              <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "5px" }} />
+                            <div style={{ width: "100%", background: THEME.bgMain, height: "10px", borderRadius: "5px", overflow: "hidden", marginBottom: "14px" }}>
+                              <div style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${THEME.emerald}, ${THEME.gold})`, height: "100%", borderRadius: "5px" }} />
                             </div>
-                            <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "10px", padding: "10px", marginBottom: "12px" }}>
-                              <div style={{ fontSize: "0.78rem", color: "#fbbf24", fontWeight: "bold", marginBottom: "6px" }}>
+                            <div style={{ background: THEME.bgMain, border: `1px solid ${THEME.border}`, borderRadius: "10px", padding: "10px", marginBottom: "12px" }}>
+                              <div style={{ fontSize: "0.78rem", color: THEME.gold, fontWeight: "bold", marginBottom: "6px" }}>
                                 نقاط المهام (تحفظ وتُراكم في رصيد الطالبة):
                               </div>
                               <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
@@ -3527,19 +3749,19 @@ export default function Home() {
                                   value={manualBonusPointsMap[st.studentId] ?? ""}
                                   onChange={e => setManualBonusPointsMap(prev => ({ ...prev, [st.studentId]: e.target.value }))}
                                   placeholder="نقاط (مثال: 50)"
-                                  style={{ flex: "0 0 115px", padding: "6px 8px", borderRadius: "6px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.82rem" }}
+                                  style={{ flex: "0 0 115px", padding: "6px 8px", borderRadius: "6px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.82rem" }}
                                 />
                                 <input
                                   type="text"
                                   value={manualBonusReasonMap[st.studentId] ?? ""}
                                   onChange={e => setManualBonusReasonMap(prev => ({ ...prev, [st.studentId]: e.target.value }))}
                                   placeholder="سبب أو ملاحظة (اختياري)"
-                                  style={{ flex: 1, minWidth: "120px", padding: "6px 8px", borderRadius: "6px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.82rem" }}
+                                  style={{ flex: 1, minWidth: "120px", padding: "6px 8px", borderRadius: "6px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.82rem" }}
                                 />
                                 <button
                                   type="button"
                                   className="primary small"
-                                  style={{ background: "#10b981", color: "#fff", border: "none" }}
+                                  style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold", border: "none" }}
                                   disabled={manualBonusBusyId === st.studentId}
                                   onClick={() => addManualPointsToStudent(st.studentId, st.studentName)}
                                 >
@@ -3548,8 +3770,8 @@ export default function Home() {
                               </div>
                             </div>
                             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                              <button type="button" className="soft small" style={{ flex: 1, background: "#334155", color: "#fff", border: "none" }} onClick={() => setInspectingStudentId(st.studentId)}>فتح ملف الطالبة</button>
-                              <button type="button" className="primary small" style={{ flex: 1, background: "#0284c7", color: "#fff", border: "none" }} onClick={() => sendEncouragementNudge(st.studentId, st.studentName)}>إرسال تشجيع</button>
+                              <button type="button" className="soft small" style={{ flex: 1, background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => setInspectingStudentId(st.studentId)}>فتح ملف الطالبة</button>
+                              <button type="button" className="primary small" style={{ flex: 1, background: THEME.emeraldDark, color: "#fff", border: `1px solid ${THEME.emerald}` }} onClick={() => sendEncouragementNudge(st.studentId, st.studentName)}>إرسال تشجيع</button>
                               <button type="button" className="danger small" style={{ border: "none" }} onClick={() => requestRemoveStudentFromCamp(st.membershipId, st.studentId, st.studentName)}>إزالة</button>
                             </div>
                           </div>
@@ -3557,11 +3779,11 @@ export default function Home() {
                       })}
                     </div>
 
-                    <div style={{ background: "#1e293b", border: "2px solid #10b981", padding: "22px", borderRadius: "16px", marginBottom: "24px" }}>
-                      <h3 style={{ color: "#34d399", margin: 0, fontSize: "1.12rem" }}>
+                    <div style={{ background: THEME.bgCardAlt, border: `2px solid ${THEME.emerald}`, padding: "22px", borderRadius: "16px", marginBottom: "24px" }}>
+                      <h3 style={{ color: THEME.emeraldBright, margin: 0, fontSize: "1.12rem" }}>
                         ⏱️ اعتماد ساعات المهام (حد أقصى 120 دقيقة للجلسة/المهمة الواحدة)
                       </h3>
-                      <p style={{ margin: "4px 0 12px", fontSize: "0.84rem", color: "#cbd5e1" }}>
+                      <p style={{ margin: "4px 0 12px", fontSize: "0.84rem", color: THEME.textSecondary }}>
                         الساعات المعتمدة من الدكتور تُحسب بدقة في إجمالي الساعات وتحدي الـ 100 ساعة.
                       </p>
 
@@ -3574,7 +3796,7 @@ export default function Home() {
                         );
                         if (relevantTasks.length === 0) {
                           return (
-                            <p style={{ color: "#94a3b8", fontSize: "0.88rem", margin: 0 }}>
+                            <p style={{ color: THEME.textMuted, fontSize: "0.88rem", margin: 0 }}>
                               لا توجد مهام مسجلة بوقت أو إنجاز حالياً بانتظار اعتماد الساعات.
                             </p>
                           );
@@ -3604,8 +3826,8 @@ export default function Home() {
                                 <div
                                   key={t.id}
                                   style={{
-                                    background: "#0f172a",
-                                    border: isApproved ? "1px solid #10b981" : "1px solid #334155",
+                                    background: THEME.bgMain,
+                                    border: isApproved ? `1px solid ${THEME.emerald}` : `1px solid ${THEME.border}`,
                                     borderRadius: "12px",
                                     padding: "14px",
                                     display: "flex",
@@ -3616,21 +3838,21 @@ export default function Home() {
                                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "8px" }}>
                                     <div>
                                       <b style={{ color: "#ffffff", fontSize: "0.98rem" }}>{stName}</b>
-                                      <span style={{ color: "#38bdf8", fontWeight: "bold", marginRight: "8px", fontSize: "0.88rem" }}>
+                                      <span style={{ color: THEME.gold, fontWeight: "bold", marginRight: "8px", fontSize: "0.88rem" }}>
                                         [{t.subject || "عام"}]
                                       </span>
-                                      <div style={{ color: "#e2e8f0", fontSize: "0.9rem", marginTop: "3px" }}>
+                                      <div style={{ color: THEME.textSecondary, fontSize: "0.9rem", marginTop: "3px" }}>
                                         المهمة: <b>{t.title}</b>
                                       </div>
-                                      <div style={{ color: "#94a3b8", fontSize: "0.82rem", marginTop: "3px" }}>
+                                      <div style={{ color: THEME.textMuted, fontSize: "0.82rem", marginTop: "3px" }}>
                                         المسجل: <b>{formatDurationHoursMins(recMins)}</b> · المعتمد:{" "}
-                                        <b style={{ color: isApproved ? "#34d399" : "#fbbf24" }}>
+                                        <b style={{ color: isApproved ? THEME.emeraldBright : THEME.gold }}>
                                           {isApproved ? formatDurationHoursMins(appMins) : "بانتظار الاعتماد"}
                                         </b>
                                         {proofLink && (
                                           <>
                                             {" · "}
-                                            <a href={proofLink} target="_blank" rel="noreferrer" style={{ color: "#38bdf8", textDecoration: "underline" }}>
+                                            <a href={proofLink} target="_blank" rel="noreferrer" style={{ color: THEME.gold, textDecoration: "underline" }}>
                                               عرض الإثبات
                                             </a>
                                           </>
@@ -3639,8 +3861,8 @@ export default function Home() {
                                     </div>
                                     <span
                                       style={{
-                                        background: isApproved ? "rgba(16, 185, 129, 0.18)" : "rgba(251, 191, 36, 0.16)",
-                                        color: isApproved ? "#34d399" : "#fbbf24",
+                                        background: isApproved ? THEME.emeraldSoft : THEME.goldSoft,
+                                        color: isApproved ? THEME.emeraldBright : THEME.gold,
                                         padding: "4px 10px",
                                         borderRadius: "20px",
                                         fontSize: "0.78rem",
@@ -3652,7 +3874,7 @@ export default function Home() {
                                   </div>
 
                                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                                    <label style={{ fontSize: "0.78rem", color: "#cbd5e1", display: "flex", alignItems: "center", gap: "6px" }}>
+                                    <label style={{ fontSize: "0.78rem", color: THEME.textSecondary, display: "flex", alignItems: "center", gap: "6px" }}>
                                       الدقائق المعتمدة (حد أقصى 120):
                                       <input
                                         type="number"
@@ -3660,7 +3882,7 @@ export default function Home() {
                                         max={MAX_SINGLE_SESSION_MINUTES}
                                         value={draftMinsVal}
                                         onChange={e => setTaskApprovalDraftMins(prev => ({ ...prev, [t.id]: e.target.value }))}
-                                        style={{ width: "86px", padding: "6px 8px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                                        style={{ width: "86px", padding: "6px 8px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.84rem" }}
                                       />
                                     </label>
                                     <input
@@ -3668,12 +3890,12 @@ export default function Home() {
                                       value={draftNoteVal}
                                       onChange={e => setTaskApprovalDraftNote(prev => ({ ...prev, [t.id]: e.target.value }))}
                                       placeholder="ملاحظة للدكتور (اختياري)"
-                                      style={{ flex: 1, minWidth: "180px", padding: "6px 10px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                                      style={{ flex: 1, minWidth: "180px", padding: "6px 10px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.84rem" }}
                                     />
                                     <button
                                       type="button"
                                       className="primary small"
-                                      style={{ background: "#10b981", color: "#fff", border: "none" }}
+                                      style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold", border: "none" }}
                                       disabled={approvingTaskId === t.id}
                                       onClick={() =>
                                         void handleDoctorApproveTaskHours(
@@ -3695,26 +3917,26 @@ export default function Home() {
                     </div>
 
                     {inspectingStudentId ? (
-                      <div style={{ background: "#1e293b", border: "2px solid #38bdf8", padding: "22px", borderRadius: "16px", marginBottom: "20px" }}>
+                      <div style={{ background: THEME.bgCardAlt, border: `2px solid ${THEME.gold}`, padding: "22px", borderRadius: "16px", marginBottom: "20px" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "15px" }}>
-                          <h3 style={{ color: "#38bdf8", margin: 0 }}>
+                          <h3 style={{ color: THEME.gold, margin: 0 }}>
                             ملف الطالبة: {members.find(m => m.student_id === inspectingStudentId)?.student?.full_name}
                           </h3>
-                          <button type="button" className="soft small" style={{ background: "#334155", color: "#fff" }} onClick={() => setInspectingStudentId(null)}>إغلاق الملف</button>
+                          <button type="button" className="soft small" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => setInspectingStudentId(null)}>إغلاق الملف</button>
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                           {tasks.filter(t => t.student_id === inspectingStudentId && getTaskScheduleBucket(t) !== "expired").length === 0 ? (
-                            <p style={{ color: "#94a3b8", fontSize: "0.9rem" }}>لا توجد مهام مسجلة حالياً.</p>
+                            <p style={{ color: THEME.textMuted, fontSize: "0.9rem" }}>لا توجد مهام مسجلة حالياً.</p>
                           ) : (
                             tasks.filter(t => t.student_id === inspectingStudentId && getTaskScheduleBucket(t) !== "expired").map(t => (
-                              <div key={t.id} style={{ background: "#0f172a", padding: "12px 16px", borderRadius: "10px", border: "1px solid #334155", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                              <div key={t.id} style={{ background: THEME.bgMain, padding: "12px 16px", borderRadius: "10px", border: `1px solid ${THEME.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
                                 <div>
                                   <b style={{ color: "#fff" }}>{t.title}</b>
-                                  <small style={{ display: "block", color: "#94a3b8" }}>
+                                  <small style={{ display: "block", color: THEME.textMuted }}>
                                     المادة: {t.subject} · الوقت المسجل: <b>{formatDurationHoursMins(t.time_spent || 0)}</b> · الحالة: <b>{isTaskCompletedRow(t) ? "مكتملة" : "قيد التنفيذ"}</b>
                                   </small>
                                 </div>
-                                <span style={{ color: getTaskApprovedMinutes(t) > 0 ? "#34d399" : "#fbbf24", fontWeight: "bold", fontSize: "0.84rem" }}>
+                                <span style={{ color: getTaskApprovedMinutes(t) > 0 ? THEME.emeraldBright : THEME.gold, fontWeight: "bold", fontSize: "0.84rem" }}>
                                   {getTaskApprovedMinutes(t) > 0
                                     ? `✅ معتمد: ${formatDurationHoursMins(getTaskApprovedMinutes(t))}`
                                     : "⏳ بانتظار الاعتماد"}
@@ -3729,9 +3951,9 @@ export default function Home() {
                 )}
 
                 {tab === "doctor_ai" && isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>لوحة الـ AI للدكتور (جداول وتقارير)</h2>
-                    <p style={{ color: "#94a3b8", fontSize: "0.9rem", marginBottom: "18px" }}>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRadius: "20px", padding: "24px" }}>
+                    <h2 style={{ color: THEME.emeraldBright, marginTop: 0 }}>لوحة الـ AI للدكتور (جداول وتقارير)</h2>
+                    <p style={{ color: THEME.textMuted, fontSize: "0.9rem", marginBottom: "18px" }}>
                       توليد جدول أسبوعي منظم أو تقرير يومي متكامل بناءً على بيانات الطالبة الفعلية وإرساله مباشرة.
                     </p>
 
@@ -3739,6 +3961,7 @@ export default function Home() {
                       <button
                         type="button"
                         className={docAiAction === "daily_report" ? "primary small" : "soft small"}
+                        style={docAiAction === "daily_report" ? { background: THEME.emerald, color: "#05140e", fontWeight: "bold" } : { background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }}
                         onClick={() => setDocAiAction("daily_report")}
                       >
                         تقرير يومي
@@ -3746,21 +3969,22 @@ export default function Home() {
                       <button
                         type="button"
                         className={docAiAction === "weekly_schedule" ? "primary small" : "soft small"}
+                        style={docAiAction === "weekly_schedule" ? { background: THEME.emerald, color: "#05140e", fontWeight: "bold" } : { background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }}
                         onClick={() => setDocAiAction("weekly_schedule")}
                       >
                         جدول أسبوعي
                       </button>
                     </div>
 
-                    <form onSubmit={handleDoctorAiGenerate} className="form" style={{ background: "#1e293b", padding: "18px", borderRadius: "14px", border: "1px solid #334155" }}>
+                    <form onSubmit={handleDoctorAiGenerate} className="form" style={{ background: THEME.bgCardAlt, padding: "18px", borderRadius: "14px", border: `1px solid ${THEME.border}` }}>
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
-                        <label style={{ color: "#cbd5e1" }}>
+                        <label style={{ color: THEME.textSecondary }}>
                           اختر الطالبة
                           <select
                             value={docTargetStudentId}
                             onChange={e => autofillStudentDayData(e.target.value)}
                             required
-                            style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}
+                            style={{ padding: "10px", borderRadius: "8px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, width: "100%", marginTop: "4px" }}
                           >
                             <option value="">-- اختر طالبة --</option>
                             {members.filter(m => m.status === "active").map(m => (
@@ -3769,12 +3993,12 @@ export default function Home() {
                           </select>
                         </label>
 
-                        <label style={{ color: "#cbd5e1" }}>
+                        <label style={{ color: THEME.textSecondary }}>
                           طلب جدول أسبوعي سابق (اختياري)
                           <select
                             value={docSelectedRequestId}
                             onChange={e => handleSelectScheduleRequest(e.target.value)}
-                            style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}
+                            style={{ padding: "10px", borderRadius: "8px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, width: "100%", marginTop: "4px" }}
                           >
                             <option value="">-- بدون طلب محدد --</option>
                             {scheduleRequests.map(r => (
@@ -3786,73 +4010,73 @@ export default function Home() {
                         </label>
                       </div>
 
-                      <label style={{ color: "#cbd5e1", marginTop: "10px" }}>
+                      <label style={{ color: THEME.textSecondary, marginTop: "10px" }}>
                         المواد / المهام المطلوبة
                         <input
                           value={docSubjects}
                           onChange={e => setDocSubjects(e.target.value)}
                           required
                           placeholder="مثال: فيزياء، كيمياء، تاريخ، جغرافيا، فقه"
-                          style={{ marginTop: "4px" }}
+                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
                         />
                       </label>
 
-                      <label style={{ color: "#cbd5e1" }}>
+                      <label style={{ color: THEME.textSecondary }}>
                         الوقت المتاح أو المسجل
                         <input
                           value={docHours}
                           onChange={e => setDocHours(e.target.value)}
                           placeholder="مثال: 4 ساعات مسجلة اليوم"
-                          style={{ marginTop: "4px" }}
+                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
                         />
                       </label>
 
-                      <label style={{ color: "#cbd5e1" }}>
+                      <label style={{ color: THEME.textSecondary }}>
                         التراكمات أو النقاط الحرجة
                         <textarea
                           rows={2}
                           value={docBacklogs}
                           onChange={e => setDocBacklogs(e.target.value)}
                           placeholder="اكتب التراكمات أو الملاحظات المهمة..."
-                          style={{ marginTop: "4px", background: "#0f172a", color: "#fff", border: "1px solid #334155", borderRadius: "8px", padding: "10px", width: "100%" }}
+                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, borderRadius: "8px", padding: "10px", width: "100%" }}
                         />
                       </label>
 
-                      <label style={{ color: "#cbd5e1" }}>
+                      <label style={{ color: THEME.textSecondary }}>
                         ملاحظات إضافية
                         <textarea
                           rows={2}
                           value={docNotes}
                           onChange={e => setDocNotes(e.target.value)}
                           placeholder="ملاحظات حول أداء اليوم..."
-                          style={{ marginTop: "4px", background: "#0f172a", color: "#fff", border: "1px solid #334155", borderRadius: "8px", padding: "10px", width: "100%" }}
+                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, borderRadius: "8px", padding: "10px", width: "100%" }}
                         />
                       </label>
 
-                      <button type="submit" className="primary" disabled={docAiLoading} style={{ marginTop: "12px", background: "#0284c7" }}>
+                      <button type="submit" className="primary" disabled={docAiLoading} style={{ marginTop: "12px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}>
                         {docAiLoading ? "جارٍ التوليد..." : docAiAction === "weekly_schedule" ? "توليد الجدول الأسبوعي" : "توليد التقرير اليومي"}
                       </button>
                     </form>
 
                     {docGeneratedText && (
-                      <div style={{ marginTop: "22px", background: "#1e293b", padding: "18px", borderRadius: "14px", border: "1px solid #38bdf8" }}>
-                        <label style={{ color: "#38bdf8", fontWeight: "bold", display: "block", marginBottom: "6px" }}>
+                      <div style={{ marginTop: "22px", background: THEME.bgCardAlt, padding: "18px", borderRadius: "14px", border: `1px solid ${THEME.gold}` }}>
+                        <label style={{ color: THEME.gold, fontWeight: "bold", display: "block", marginBottom: "6px" }}>
                           عنوان التقرير أو الجدول قبل الإرسال:
                         </label>
                         <input
                           value={docReportTitle}
                           onChange={e => setDocReportTitle(e.target.value)}
-                          style={{ marginBottom: "12px", width: "100%" }}
+                          style={{ marginBottom: "12px", width: "100%", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
                         />
 
-                        <label style={{ color: "#cbd5e1", fontWeight: "bold", display: "block", marginBottom: "6px" }}>
+                        <label style={{ color: THEME.textSecondary, fontWeight: "bold", display: "block", marginBottom: "6px" }}>
                           مراجعة وتعديل النص النهائي:
                         </label>
                         <textarea
                           rows={12}
                           value={docGeneratedText}
                           onChange={e => setDocGeneratedText(e.target.value)}
-                          style={{ width: "100%", background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "10px", padding: "12px", lineHeight: "1.8" }}
+                          style={{ width: "100%", background: THEME.bgMain, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRadius: "10px", padding: "12px", lineHeight: "1.8" }}
                         />
 
                         <button
@@ -3860,7 +4084,7 @@ export default function Home() {
                           className="primary"
                           disabled={docSendingReport || !docTargetStudentId}
                           onClick={sendGeneratedToStudent}
-                          style={{ marginTop: "12px", background: "#10b981", color: "#fff" }}
+                          style={{ marginTop: "12px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
                         >
                           {docSendingReport ? "جارٍ الإرسال..." : "إرسال للطالبة على المنصة"}
                         </button>
@@ -3870,50 +4094,50 @@ export default function Home() {
                 )}
 
                 {tab === "today_tomorrow_plan" && !isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRadius: "20px", padding: "24px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "16px" }}>
                       <div>
-                        <h2 style={{ color: "#38bdf8", margin: 0 }}>إنجاز اليوم وخطة الغد</h2>
-                        <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "#94a3b8" }}>
+                        <h2 style={{ color: THEME.emeraldBright, margin: 0 }}>إنجاز اليوم وخطة الغد</h2>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: THEME.textMuted }}>
                           سجّلي ما ذاكرتيه وحللتيه اليوم مع الكتب وعدد الأسئلة/الأجزاء، واكتبي خطة بكرة وأرسليها للدكتور.
                         </p>
                       </div>
                       <button
                         type="button"
                         className="soft small"
-                        style={{ background: "#1e293b", color: "#38bdf8", border: "1px solid #38bdf8" }}
+                        style={{ background: THEME.bgCardAlt, color: THEME.gold, border: `1px solid ${THEME.gold}` }}
                         onClick={importCompletedTasksIntoAchievement}
                       >
                         استيراد المهام المكتملة اليوم
                       </button>
                     </div>
 
-                    <div style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "14px", padding: "16px", marginBottom: "16px" }}>
-                      <div style={{ fontSize: "0.86rem", fontWeight: "bold", color: "#fbbf24", marginBottom: "8px" }}>
+                    <div style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "14px", padding: "16px", marginBottom: "16px" }}>
+                      <div style={{ fontSize: "0.86rem", fontWeight: "bold", color: THEME.gold, marginBottom: "8px" }}>
                         1. ملخص المنصة التلقائي
                       </div>
-                      <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "0.84rem", color: "#cbd5e1", marginBottom: "10px" }}>
+                      <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "0.84rem", color: THEME.textSecondary, marginBottom: "10px" }}>
                         <span>⏱️ ساعات التركيز اليوم: <b>{formatDurationHoursMins(currentStudentFocusMinsToday)}</b></span>
                         <span>✅ المهام المكتملة: <b>{myCompletedTasksCount}</b></span>
                         <span>⭐ إجمالي النقاط: <b>{totalPoints}</b></span>
                       </div>
-                      <label style={{ fontSize: "0.82rem", color: "#94a3b8", display: "block" }}>
+                      <label style={{ fontSize: "0.82rem", color: THEME.textMuted, display: "block" }}>
                         ملاحظات إضافية (اختياري)
                         <input
                           value={platformSyncNotes}
                           onChange={e => setPlatformSyncNotes(e.target.value)}
                           placeholder="مثال: استكمال حل تدريبات الباب الأول غداً..."
-                          style={{ marginTop: "4px", width: "100%", background: "#0f172a", color: "#fff", border: "1px solid #475569", borderRadius: "8px", padding: "8px 10px" }}
+                          style={{ marginTop: "4px", width: "100%", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, borderRadius: "8px", padding: "8px 10px" }}
                         />
                       </label>
                     </div>
 
-                    <div style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "14px", padding: "16px", marginBottom: "16px" }}>
+                    <div style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "14px", padding: "16px", marginBottom: "16px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
-                        <span style={{ fontSize: "0.9rem", fontWeight: "bold", color: "#34d399" }}>
+                        <span style={{ fontSize: "0.9rem", fontWeight: "bold", color: THEME.emeraldBright }}>
                           2. إنجاز اليوم
                         </span>
-                        <button type="button" className="primary small" style={{ background: "#10b981", color: "#fff" }} onClick={addAchievementRow}>
+                        <button type="button" className="primary small" style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }} onClick={addAchievementRow}>
                           + إضافة مادة منجزة
                         </button>
                       </div>
@@ -3926,17 +4150,17 @@ export default function Home() {
                               display: "grid",
                               gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
                               gap: "8px",
-                              background: "#0f172a",
+                              background: THEME.bgMain,
                               padding: "10px",
                               borderRadius: "10px",
-                              border: "1px solid #334155",
+                              border: `1px solid ${THEME.border}`,
                               alignItems: "center"
                             }}
                           >
                             <select
                               value={row.subject}
                               onChange={e => updateAchievementRow(row.id, "subject", e.target.value)}
-                              style={{ padding: "8px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              style={{ padding: "8px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.84rem" }}
                             >
                               {AVAILABLE_SUBJECTS.map(sub => <option key={sub} value={sub}>{sub}</option>)}
                             </select>
@@ -3944,7 +4168,7 @@ export default function Home() {
                             <select
                               value={row.activityType}
                               onChange={e => updateAchievementRow(row.id, "activityType", e.target.value)}
-                              style={{ padding: "8px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              style={{ padding: "8px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.84rem" }}
                             >
                               {ACTIVITY_TYPES.map(act => <option key={act} value={act}>{act}</option>)}
                             </select>
@@ -3953,14 +4177,14 @@ export default function Home() {
                               value={row.sourceBook}
                               onChange={e => updateAchievementRow(row.id, "sourceBook", e.target.value)}
                               placeholder="الكتاب أو المصدر"
-                              style={{ padding: "8px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              style={{ padding: "8px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.84rem" }}
                             />
 
                             <input
                               value={row.completedCount}
                               onChange={e => updateAchievementRow(row.id, "completedCount", e.target.value)}
                               placeholder="عدد الأسئلة أو الأجزاء"
-                              style={{ padding: "8px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              style={{ padding: "8px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.84rem" }}
                             />
 
                             {todayAchievementRows.length > 1 && (
@@ -3973,12 +4197,12 @@ export default function Home() {
                       </div>
                     </div>
 
-                    <div style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "14px", padding: "16px", marginBottom: "16px" }}>
+                    <div style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "14px", padding: "16px", marginBottom: "16px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
-                        <span style={{ fontSize: "0.9rem", fontWeight: "bold", color: "#38bdf8" }}>
+                        <span style={{ fontSize: "0.9rem", fontWeight: "bold", color: THEME.gold }}>
                           3. خطة الغد
                         </span>
-                        <button type="button" className="primary small" style={{ background: "#0284c7", color: "#fff" }} onClick={addTomorrowPlanRow}>
+                        <button type="button" className="primary small" style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }} onClick={addTomorrowPlanRow}>
                           + إضافة مهمة لخطة الغد
                         </button>
                       </div>
@@ -3991,17 +4215,17 @@ export default function Home() {
                               display: "grid",
                               gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
                               gap: "8px",
-                              background: "#0f172a",
+                              background: THEME.bgMain,
                               padding: "10px",
                               borderRadius: "10px",
-                              border: "1px solid #334155",
+                              border: `1px solid ${THEME.border}`,
                               alignItems: "center"
                             }}
                           >
                             <select
                               value={row.subject}
                               onChange={e => updateTomorrowPlanRow(row.id, "subject", e.target.value)}
-                              style={{ padding: "8px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              style={{ padding: "8px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.84rem" }}
                             >
                               {AVAILABLE_SUBJECTS.map(sub => <option key={sub} value={sub}>{sub}</option>)}
                             </select>
@@ -4010,14 +4234,14 @@ export default function Home() {
                               value={row.sourceBook}
                               onChange={e => updateTomorrowPlanRow(row.id, "sourceBook", e.target.value)}
                               placeholder="الكتاب أو المصدر (اختياري)"
-                              style={{ padding: "8px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              style={{ padding: "8px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.84rem" }}
                             />
 
                             <input
                               value={row.planDetails}
                               onChange={e => updateTomorrowPlanRow(row.id, "planDetails", e.target.value)}
                               placeholder="المطلوب تنفيذه غداً"
-                              style={{ padding: "8px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569", fontSize: "0.84rem" }}
+                              style={{ padding: "8px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.84rem" }}
                             />
 
                             {tomorrowPlanRows.length > 1 && (
@@ -4030,14 +4254,14 @@ export default function Home() {
                       </div>
                     </div>
 
-                    <div style={{ background: "#1e293b", border: "1px solid #38bdf8", borderRadius: "14px", padding: "16px" }}>
+                    <div style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.gold}`, borderRadius: "14px", padding: "16px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" }}>
-                        <b style={{ color: "#f8fafc", fontSize: "0.92rem" }}>معاينة التقرير قبل الإرسال:</b>
+                        <b style={{ color: "#ffffff", fontSize: "0.92rem" }}>معاينة التقرير قبل الإرسال:</b>
                         <button
                           type="button"
                           className="primary small"
                           disabled={sendingDailyPayload}
-                          style={{ background: "#10b981", color: "#ffffff", fontWeight: "bold", padding: "9px 16px" }}
+                          style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold", padding: "9px 16px" }}
                           onClick={sendStructuredDailyReportToDoctor}
                         >
                           {sendingDailyPayload ? "جارٍ الإرسال..." : "📤 إرسال التقرير للدكتور"}
@@ -4049,8 +4273,8 @@ export default function Home() {
                           whiteSpace: "pre-wrap",
                           lineHeight: "1.75",
                           fontSize: "0.84rem",
-                          color: "#e2e8f0",
-                          background: "#0f172a",
+                          color: THEME.textPrimary,
+                          background: THEME.bgMain,
                           padding: "12px",
                           borderRadius: "8px",
                           fontFamily: "inherit"
@@ -4063,13 +4287,14 @@ export default function Home() {
                 )}
 
                 {tab === "doctor_inbox" && isDoctor && (
-                  <section className="card">
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "8px" }}>
-                      <h2 style={{ margin: 0 }}>صندوق رسائل وتقارير الطلاب</h2>
+                      <h2 style={{ margin: 0, color: THEME.emeraldBright }}>صندوق رسائل وتقارير الطلاب</h2>
                       {archivedNoteIds.length > 0 && (
                         <button
                           type="button"
                           className="soft small"
+                          style={{ background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }}
                           onClick={() => setShowArchivedNotes(prev => !prev)}
                         >
                           {showArchivedNotes ? "إخفاء المؤرشفة" : `عرض المؤرشفة (${archivedNoteIds.length})`}
@@ -4088,17 +4313,17 @@ export default function Home() {
                           {visibleNotes.map(note => {
                             const isArchived = archivedNoteIds.includes(note.id);
                             return (
-                              <div key={note.id} style={{ background: isArchived ? "#f1f5f9" : "#f8fafc", border: "1px solid #e2e8f0", padding: "16px", borderRadius: "12px", opacity: isArchived ? 0.78 : 1 }}>
+                              <div key={note.id} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "16px", borderRadius: "12px", opacity: isArchived ? 0.72 : 1 }}>
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                                  <b style={{ color: "#101b36", fontSize: "1.02rem" }}>{note.note_title}</b>
+                                  <b style={{ color: "#ffffff", fontSize: "1.02rem" }}>{note.note_title}</b>
                                   <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                                    <span style={{ color: "#059669", fontWeight: "bold", fontSize: "0.9rem" }}>{note.student?.full_name || "طالبة"}</span>
+                                    <span style={{ color: THEME.gold, fontWeight: "bold", fontSize: "0.9rem" }}>{note.student?.full_name || "طالبة"}</span>
                                     <button
                                       type="button"
                                       className="primary small"
                                       style={{
-                                        background: copiedInboxNoteId === note.id ? "#10b981" : "#0284c7",
-                                        color: "#ffffff",
+                                        background: copiedInboxNoteId === note.id ? THEME.emeraldBright : THEME.emerald,
+                                        color: "#05140e",
                                         fontWeight: "bold"
                                       }}
                                       onClick={() => handleCopyInboxNoteForAi(note.id, note.note_title || "", note.note_body || "")}
@@ -4108,25 +4333,26 @@ export default function Home() {
                                     <button
                                       type="button"
                                       className="soft small"
-                                      style={{ background: isArchived ? "#e2e8f0" : "#dcfce7", color: isArchived ? "#334155" : "#166534", fontWeight: "bold" }}
+                                      style={{ background: THEME.bgMain, color: THEME.emeraldBright, border: `1px solid ${THEME.border}`, fontWeight: "bold" }}
                                       onClick={() => toggleArchiveDoctorNote(note.id)}
                                     >
                                       {isArchived ? "↩️ استعادة للقائمة" : "✅ تمت المراجعة / إخفاء"}
                                     </button>
                                   </div>
                                 </div>
-                                <pre style={{ margin: "5px 0 12px", fontSize: "0.92rem", color: "#1e293b", whiteSpace: "pre-wrap", lineHeight: "1.75", background: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0", fontFamily: "inherit" }}>
+                                <pre style={{ margin: "5px 0 12px", fontSize: "0.92rem", color: THEME.textPrimary, whiteSpace: "pre-wrap", lineHeight: "1.75", background: THEME.bgMain, padding: "12px", borderRadius: "8px", border: `1px solid ${THEME.border}`, fontFamily: "inherit" }}>
                                   {note.note_body}
                                 </pre>
 
                                 {replyingToStudentId === note.id ? (
-                                  <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", background: "#fff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
-                                    <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>اكتب ردك للطالبة (سيصلها في الإشعارات):</label>
-                                    <textarea value={replyText} onChange={e => setReplyText(e.target.value)} placeholder="اكتب الرد هنا..." style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1" }} />
+                                  <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", background: THEME.bgMain, padding: "12px", borderRadius: "8px", border: `1px solid ${THEME.border}` }}>
+                                    <label style={{ fontSize: "0.85rem", fontWeight: "bold", color: THEME.gold }}>اكتب ردك للطالبة (سيصلها في الإشعارات):</label>
+                                    <textarea value={replyText} onChange={e => setReplyText(e.target.value)} placeholder="اكتب الرد هنا..." style={{ padding: "8px", borderRadius: "6px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }} />
                                     <div style={{ display: "flex", gap: "8px" }}>
                                       <button
                                         type="button"
                                         className="primary small"
+                                        style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
                                         onClick={async () => {
                                           await sendReplyToStudent(note.student_id, note.student?.full_name || "الطالبة");
                                           if (!archivedNoteIds.includes(note.id)) {
@@ -4136,11 +4362,11 @@ export default function Home() {
                                       >
                                         إرسال الرد وإنهاء
                                       </button>
-                                      <button type="button" className="soft small" onClick={() => setReplyingToStudentId(null)}>إلغاء</button>
+                                      <button type="button" className="soft small" style={{ background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => setReplyingToStudentId(null)}>إلغاء</button>
                                     </div>
                                   </div>
                                 ) : (
-                                  <button type="button" className="soft small" onClick={() => { setReplyingToStudentId(note.id); setReplyText(""); }}>
+                                  <button type="button" className="soft small" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => { setReplyingToStudentId(note.id); setReplyText(""); }}>
                                     الرد على هذه الرسالة
                                   </button>
                                 )}
@@ -4154,20 +4380,20 @@ export default function Home() {
                 )}
 
                 {tab === "backlog_plan" && !isDoctor && (
-                  <section className="card">
-                    <h2>خطة إنقاذ التراكمات</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>قسّمي دروسك أو محاضراتك المتراكمة على عدد الأيام المتاحة بشكل واقعي ومنظم.</p>
-                    <form className="form" onSubmit={calculateBacklog} style={{ background: "#faf9f5", padding: "16px", borderRadius: "12px", marginBottom: "18px" }}>
-                      <label>المادة<input value={backlogSubject} onChange={e => setBacklogSubject(e.target.value)} required placeholder="مثال: الفيزياء / التاريخ / الجغرافيا" /></label>
-                      <label>عدد الدروس أو المحاضرات المتراكمة<input type="number" min="1" value={backlogLessons} onChange={e => setBacklogLessons(e.target.value)} required placeholder="مثال: 10" /></label>
-                      <label>عدد الأيام المتاحة<input type="number" min="1" value={backlogDays} onChange={e => setBacklogDays(e.target.value)} required placeholder="مثال: 5" /></label>
-                      <button type="submit" className="primary" style={{ marginTop: "8px" }}>حساب خطة الإنقاذ</button>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                    <h2 style={{ color: THEME.emeraldBright }}>خطة إنقاذ التراكمات</h2>
+                    <p className="muted" style={{ marginBottom: "15px", color: THEME.textMuted }}>قسّمي دروسك أو محاضراتك المتراكمة على عدد الأيام المتاحة بشكل واقعي ومنظم.</p>
+                    <form className="form" onSubmit={calculateBacklog} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "16px", borderRadius: "12px", marginBottom: "18px" }}>
+                      <label style={{ color: THEME.textSecondary }}>المادة<input value={backlogSubject} onChange={e => setBacklogSubject(e.target.value)} required placeholder="مثال: الفيزياء / التاريخ / الجغرافيا" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
+                      <label style={{ color: THEME.textSecondary }}>عدد الدروس أو المحاضرات المتراكمة<input type="number" min="1" value={backlogLessons} onChange={e => setBacklogLessons(e.target.value)} required placeholder="مثال: 10" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
+                      <label style={{ color: THEME.textSecondary }}>عدد الأيام المتاحة<input type="number" min="1" value={backlogDays} onChange={e => setBacklogDays(e.target.value)} required placeholder="مثال: 5" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
+                      <button type="submit" className="primary" style={{ marginTop: "8px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}>حساب خطة الإنقاذ</button>
                     </form>
 
                     {backlogPlan && (
-                      <div style={{ background: "#ecfdf5", border: "1px solid #10b981", padding: "18px", borderRadius: "14px" }}>
-                        <h3 style={{ color: "#065f46", margin: "0 0 8px 0" }}>خطة إنقاذ {backlogPlan.subject}:</h3>
-                        <p style={{ margin: 0, fontSize: "0.95rem", color: "#047857", lineHeight: "1.8" }}>
+                      <div style={{ background: THEME.emeraldSoft, border: `1px solid ${THEME.emerald}`, padding: "18px", borderRadius: "14px" }}>
+                        <h3 style={{ color: THEME.gold, margin: "0 0 8px 0" }}>خطة إنقاذ {backlogPlan.subject}:</h3>
+                        <p style={{ margin: 0, fontSize: "0.95rem", color: "#ffffff", lineHeight: "1.8" }}>
                           لإنهاء <b>{backlogPlan.lessons} دروس</b> خلال <b>{backlogPlan.days} أيام</b>، يلزمك إنجاز <b>{backlogPlan.daily} {backlogPlan.daily === 1 ? "درس واحد" : "دروس"} يومياً</b>.
                         </p>
                       </div>
@@ -4176,25 +4402,25 @@ export default function Home() {
                 )}
 
                 {tab === "tasks" && !isDoctor && (
-                  <section className="card">
-                    <h2>جدول المهام ومؤقت المذاكرة</h2>
-                    <form className="form inlineForm" onSubmit={createMyTask} style={{ marginBottom: "18px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
-                      <h3>إضافة مهمة جديدة</h3>
-                      <label>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: حفظ ورد القرآن / مذاكرة فصل فيزياء" /></label>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                    <h2 style={{ color: THEME.emeraldBright }}>جدول المهام ومؤقت المذاكرة</h2>
+                    <form className="form inlineForm" onSubmit={createMyTask} style={{ marginBottom: "18px", background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "15px", borderRadius: "12px" }}>
+                      <h3 style={{ color: THEME.gold }}>إضافة مهمة جديدة</h3>
+                      <label style={{ color: THEME.textSecondary }}>عنوان المهمة<input value={myTaskTitle} onChange={e => setMyTaskTitle(e.target.value)} required placeholder="مثال: حفظ ورد القرآن / مذاكرة فصل فيزياء" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px" }}>
-                        <label>المادة
-                          <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}>
+                        <label style={{ color: THEME.textSecondary }}>المادة
+                          <select value={myTaskSubject} onChange={e => setMyTaskSubject(e.target.value)} style={{ padding: "8px", borderRadius: "6px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, width: "100%", marginTop: "4px" }}>
                             {AVAILABLE_SUBJECTS.map(sub => <option key={sub} value={sub}>{sub}</option>)}
                           </select>
                         </label>
-                        <label>موعد المهمة
-                          <select value={myTaskSchedule} onChange={e => setMyTaskSchedule(e.target.value as "today" | "tomorrow")} style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}>
+                        <label style={{ color: THEME.textSecondary }}>موعد المهمة
+                          <select value={myTaskSchedule} onChange={e => setMyTaskSchedule(e.target.value as "today" | "tomorrow")} style={{ padding: "8px", borderRadius: "6px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, width: "100%", marginTop: "4px" }}>
                             <option value="today">مهام اليوم</option>
                             <option value="tomorrow">مهام غداً</option>
                           </select>
                         </label>
                       </div>
-                      <button type="submit" className="primary" style={{ marginTop: "10px" }}>إضافة المهمة</button>
+                      <button type="submit" className="primary" style={{ marginTop: "10px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}>إضافة المهمة</button>
                     </form>
 
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "16px" }}>
@@ -4205,11 +4431,13 @@ export default function Home() {
                       ].map(([key, lbl]) => {
                         const mineAll = tasks.filter(t => t.student_id === session.user.id || !t.student_id);
                         const cnt = mineAll.filter(t => getTaskScheduleBucket(t) === key).length;
+                        const activeFilter = taskFilterTab === key;
                         return (
                           <button
                             key={key}
                             type="button"
-                            className={taskFilterTab === key ? "primary small" : "soft small"}
+                            className={activeFilter ? "primary small" : "soft small"}
+                            style={activeFilter ? { background: THEME.emerald, color: "#05140e", fontWeight: "bold" } : { background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }}
                             onClick={() => setTaskFilterTab(key as "today" | "tomorrow" | "completed")}
                           >
                             {lbl} ({cnt})
@@ -4233,52 +4461,52 @@ export default function Home() {
                         const canModify = !isRunning && !sub && displaySecForTask === 0;
 
                         return (
-                          <div className="task" key={t.id} style={{ background: isRunning ? "#f0fdf4" : "transparent", padding: "12px", borderRadius: "8px" }}>
+                          <div className="task" key={t.id} style={{ background: isRunning ? THEME.emeraldSoft : THEME.bgCardAlt, border: `1px solid ${isRunning ? THEME.emerald : THEME.border}`, padding: "12px", borderRadius: "10px", marginBottom: "10px" }}>
                             {isEditing ? (
                               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                                <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>
+                                <label style={{ fontSize: "0.85rem", fontWeight: "bold", color: THEME.textSecondary }}>
                                   عنوان المهمة
                                   <input
                                     value={editTaskTitle}
                                     onChange={e => setEditTaskTitle(e.target.value)}
-                                    style={{ marginTop: "4px", width: "100%" }}
+                                    style={{ marginTop: "4px", width: "100%", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
                                   />
                                 </label>
-                                <label style={{ fontSize: "0.85rem", fontWeight: "bold" }}>
+                                <label style={{ fontSize: "0.85rem", fontWeight: "bold", color: THEME.textSecondary }}>
                                   المادة
                                   <select
                                     value={editTaskSubject}
                                     onChange={e => setEditTaskSubject(e.target.value)}
-                                    style={{ padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1", width: "100%", marginTop: "4px" }}
+                                    style={{ padding: "8px", borderRadius: "6px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, width: "100%", marginTop: "4px" }}
                                   >
                                     {AVAILABLE_SUBJECTS.map(subOpt => <option key={subOpt} value={subOpt}>{subOpt}</option>)}
                                   </select>
                                 </label>
                                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                                  <button type="button" className="primary small" onClick={() => saveTaskEdit(t.id)}>حفظ التعديل</button>
-                                  <button type="button" className="soft small" onClick={cancelEditingTask}>إلغاء</button>
+                                  <button type="button" className="primary small" style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }} onClick={() => saveTaskEdit(t.id)}>حفظ التعديل</button>
+                                  <button type="button" className="soft small" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={cancelEditingTask}>إلغاء</button>
                                 </div>
                               </div>
                             ) : (
                               <>
                                 <div className="taskTop">
                                   <div>
-                                    <b>{t.title}</b>
-                                    <small>
-                                      {t.subject || "عام"} · المسجل: <b>{formatDurationHoursMins(displayMinsForTask)}</b> ({formatClockFromSeconds(displaySecForTask)})
+                                    <b style={{ color: "#ffffff" }}>{t.title}</b>
+                                    <small style={{ color: THEME.textMuted }}>
+                                      {t.subject || "عام"} · المسجل: <b style={{ color: THEME.gold }}>{formatDurationHoursMins(displayMinsForTask)}</b> ({formatClockFromSeconds(displaySecForTask)})
                                       {" · "}
                                       {getTaskApprovedMinutes(t) > 0 ? (
-                                        <span style={{ color: "#059669", fontWeight: "bold" }}>
+                                        <span style={{ color: THEME.emeraldBright, fontWeight: "bold" }}>
                                           معتمد: {formatDurationHoursMins(getTaskApprovedMinutes(t))}
                                         </span>
                                       ) : (
-                                        <span style={{ color: "#d97706", fontWeight: "bold" }}>
+                                        <span style={{ color: THEME.gold, fontWeight: "bold" }}>
                                           بانتظار اعتماد الدكتور
                                         </span>
                                       )}
                                     </small>
                                   </div>
-                                  <span className="points">نقاط يحددها الدكتور</span>
+                                  <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold, border: `1px solid ${THEME.borderGold}` }}>نقاط يحددها الدكتور</span>
                                 </div>
                                 <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" }}>
                                   {isRunning ? (
@@ -4286,13 +4514,13 @@ export default function Home() {
                                       إيقاف وحفظ الوقت ({formatClockFromSeconds(taskSeconds)})
                                     </button>
                                   ) : (
-                                    <button type="button" className="soft small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
+                                    <button type="button" className="soft small" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
                                       تشغيل المؤقت للمهمة
                                     </button>
                                   )}
                                   {canModify && (
                                     <>
-                                      <button type="button" className="soft small" onClick={() => startEditingTask(t)}>
+                                      <button type="button" className="soft small" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => startEditingTask(t)}>
                                         تعديل
                                       </button>
                                       <button type="button" className="danger small" onClick={() => requestDeleteMyTask(t.id, t.title)}>
@@ -4312,23 +4540,23 @@ export default function Home() {
                 )}
 
                 {tab === "submission" && !isDoctor && (
-                  <section className="card">
-                    <h2>إثبات الإنجاز وإرساله للدكتور</h2>
-                    <p className="muted" style={{ marginBottom: "15px" }}>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                    <h2 style={{ color: THEME.emeraldBright }}>إثبات الإنجاز وإرساله للدكتور</h2>
+                    <p className="muted" style={{ marginBottom: "15px", color: THEME.textMuted }}>
                       بعد إتمام المهمة، ارفعي صورة للي ذاكرتيه أو حليته كإثبات إنجاز لإرسالها للدكتور.
                     </p>
                     {tasks.filter(t => (t.student_id === session.user.id || !t.student_id) && getTaskScheduleBucket(t) !== "expired").map(t => {
                       const sub = mySub(t.id);
                       const proofUrl = sub?.proof_image_url || t.proof_image_url;
                       return (
-                        <div className="task" key={t.id}>
+                        <div className="task" key={t.id} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "10px", padding: "12px", marginBottom: "10px" }}>
                           <div className="taskTop">
-                            <div><b>{t.title}</b><small>{t.subject}</small></div>
-                            <span className="points">نقاط يحددها الدكتور</span>
+                            <div><b style={{ color: "#ffffff" }}>{t.title}</b><small style={{ color: THEME.textMuted }}>{t.subject}</small></div>
+                            <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold }}>نقاط يحددها الدكتور</span>
                           </div>
                           {proofUrl && (
                             <div style={{ marginTop: "10px" }}>
-                              <a href={proofUrl} target="_blank" rel="noreferrer" style={{ fontSize: "0.85rem", color: "#0284c7", fontWeight: "bold" }}>
+                              <a href={proofUrl} target="_blank" rel="noreferrer" style={{ fontSize: "0.85rem", color: THEME.gold, fontWeight: "bold" }}>
                                 عرض صورة الإثبات المرفوعة
                               </a>
                             </div>
@@ -4337,7 +4565,7 @@ export default function Home() {
                             {sub ? (
                               <span className={"status " + sub.status}>{sub.status === "approved" ? "معتمدة" : "قيد المراجعة"}</span>
                             ) : (
-                              <button type="button" className="primary small" onClick={() => openProofModal(t)}>إرفاق إثبات وإرسال للدكتور</button>
+                              <button type="button" className="primary small" style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }} onClick={() => openProofModal(t)}>إرفاق إثبات وإرسال للدكتور</button>
                             )}
                           </div>
                         </div>
@@ -4347,43 +4575,43 @@ export default function Home() {
                 )}
 
                 {tab === "analytics_dashboard" && !isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "26px" }}>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRadius: "20px", padding: "26px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
                       <span style={{ fontSize: "2rem" }}>📈</span>
                       <div>
-                        <h2 style={{ color: "#38bdf8", margin: 0, fontSize: "1.4rem" }}>تقرير الأداء والرسوم البيانية</h2>
-                        <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "#94a3b8" }}>متابعة النقاط التراكمية وسجل ساعات المذاكرة خلال آخر 7 أيام</p>
+                        <h2 style={{ color: THEME.emeraldBright, margin: 0, fontSize: "1.4rem" }}>تقرير الأداء والرسوم البيانية</h2>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: THEME.textMuted }}>متابعة النقاط التراكمية وسجل ساعات المذاكرة خلال آخر 7 أيام</p>
                       </div>
                     </div>
 
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", marginBottom: "24px" }}>
-                      <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "20px", borderRadius: "16px", textAlign: "center" }}>
-                        <div style={{ fontSize: "0.85rem", color: "#94a3b8" }}>إجمالي النقاط التراكمية</div>
-                        <div style={{ fontSize: "2.4rem", fontWeight: "900", color: "#38bdf8", margin: "8px 0" }}>{totalPoints}</div>
-                        <div style={{ fontSize: "0.82rem", color: "#34d399", fontWeight: "bold" }}>{levelInfo.title}</div>
+                      <div style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "20px", borderRadius: "16px", textAlign: "center" }}>
+                        <div style={{ fontSize: "0.85rem", color: THEME.textMuted }}>إجمالي النقاط التراكمية</div>
+                        <div style={{ fontSize: "2.4rem", fontWeight: "900", color: THEME.emeraldBright, margin: "8px 0" }}>{totalPoints}</div>
+                        <div style={{ fontSize: "0.82rem", color: THEME.gold, fontWeight: "bold" }}>{levelInfo.title}</div>
                       </div>
-                      <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "20px", borderRadius: "16px", textAlign: "center" }}>
-                        <div style={{ fontSize: "0.85rem", color: "#94a3b8" }}>المهام المعتمدة</div>
-                        <div style={{ fontSize: "2.4rem", fontWeight: "900", color: "#34d399", margin: "8px 0" }}>{submissions.filter(s => s.status === "approved").length}</div>
-                        <div style={{ fontSize: "0.82rem", color: "#94a3b8" }}>إنجاز متواصل</div>
+                      <div style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "20px", borderRadius: "16px", textAlign: "center" }}>
+                        <div style={{ fontSize: "0.85rem", color: THEME.textMuted }}>المهام المعتمدة</div>
+                        <div style={{ fontSize: "2.4rem", fontWeight: "900", color: THEME.emeraldBright, margin: "8px 0" }}>{submissions.filter(s => s.status === "approved").length}</div>
+                        <div style={{ fontSize: "0.82rem", color: THEME.textMuted }}>إنجاز متواصل</div>
                       </div>
-                      <div style={{ background: "#1e293b", border: "1px solid #334155", padding: "20px", borderRadius: "16px", textAlign: "center" }}>
-                        <div style={{ fontSize: "0.85rem", color: "#94a3b8" }}>نقاط العبادات التراكمية</div>
-                        <div style={{ fontSize: "2.4rem", fontWeight: "900", color: "#fbbf24", margin: "8px 0" }}>+{ibadahBonus}</div>
-                        <div style={{ fontSize: "0.82rem", color: "#94a3b8" }}>صلوات وأذكار وورد</div>
+                      <div style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "20px", borderRadius: "16px", textAlign: "center" }}>
+                        <div style={{ fontSize: "0.85rem", color: THEME.textMuted }}>نقاط العبادات التراكمية</div>
+                        <div style={{ fontSize: "2.4rem", fontWeight: "900", color: THEME.gold, margin: "8px 0" }}>+{ibadahBonus}</div>
+                        <div style={{ fontSize: "0.82rem", color: THEME.textMuted }}>صلوات وأذكار وورد</div>
                       </div>
                     </div>
 
-                    <div className="analytics-chart-card">
+                    <div className="analytics-chart-card" style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}` }}>
                       <div className="analytics-chart-heading">
-                        <div><span className="analytics-kicker">آخر 7 أيام</span><h3>سجل وقت المذاكرة اليومي</h3><p>الوقت المسجل من جلسات المذاكرة على المنصة.</p></div>
+                        <div><span className="analytics-kicker" style={{ color: THEME.gold }}>آخر 7 أيام</span><h3>سجل وقت المذاكرة اليومي</h3><p>الوقت المسجل من جلسات المذاكرة على المنصة.</p></div>
                         <span className="analytics-chart-total">{weeklyStudyChart.reduce((sum, day) => sum + day.hours, 0).toFixed(1)} <small>ساعة</small></span>
                       </div>
                       <div className="weekly-bars" role="img" aria-label="رسم بياني لساعات المذاكرة خلال آخر سبعة أيام">
                         {weeklyStudyChart.map(day => {
                           const max = Math.max(1, ...weeklyStudyChart.map(item => item.hours));
                           const height = day.hours > 0 ? Math.max(8, (day.hours / max) * 100) : 3;
-                          return <div className="weekly-bar-column" key={day.key}><b>{day.hours.toFixed(1)}</b><div className="weekly-bar-track"><i style={{ height: `${height}%` }} /></div><small>{day.label}</small></div>;
+                          return <div className="weekly-bar-column" key={day.key}><b>{day.hours.toFixed(1)}</b><div className="weekly-bar-track"><i style={{ height: `${height}%`, background: THEME.emerald }} /></div><small>{day.label}</small></div>;
                         })}
                       </div>
                     </div>
@@ -4392,21 +4620,21 @@ export default function Home() {
 
                 {tab === "live_room" && (
                   <>
-                    <section className="card" style={{ border: "2px solid #10b981", marginBottom: "16px" }}>
-                      <h2>من يذاكرون الآن في هذه اللحظة</h2>
+                    <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `2px solid ${THEME.emerald}`, marginBottom: "16px" }}>
+                      <h2 style={{ color: THEME.emeraldBright }}>من يذاكرون الآن في هذه اللحظة</h2>
                       {currentlyStudying.length === 0 ? (
                         <Empty>لا توجد جلسات مذاكرة نشطة حالياً.</Empty>
                       ) : (
                         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                           {currentlyStudying.map((st, i) => (
-                            <div key={st.id || i} style={{ background: "#f0fdf4", border: "1px solid #10b981", padding: "12px 16px", borderRadius: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                            <div key={st.id || i} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.emerald}`, padding: "12px 16px", borderRadius: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
                               <div>
-                                <b style={{ color: "#065f46" }}>{st.name} (تذاكر الآن)</b>
-                                <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: "3px" }}>
+                                <b style={{ color: THEME.emeraldBright }}>{st.name} (تذاكر الآن)</b>
+                                <div style={{ fontSize: "0.85rem", color: THEME.textSecondary, marginTop: "3px" }}>
                                   إجمالي اليوم: <b>{formatDurationHoursMins(st.totalDayMins)}</b> · الجلسة الحالية: {formatDurationHoursMins(st.currentSessionMins)}
                                 </div>
                               </div>
-                              <span style={{ background: "#10b981", color: "#fff", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
+                              <span style={{ background: THEME.emerald, color: "#05140e", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
                                 {formatDurationHoursMins(st.totalDayMins)}
                               </span>
                             </div>
@@ -4415,10 +4643,10 @@ export default function Home() {
                       )}
                     </section>
 
-                    <section className="card" style={{ marginBottom: "16px" }}>
+                    <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, marginBottom: "16px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                        <h2 style={{ margin: 0 }}>سجل ساعات اليوم والترتيب</h2>
-                        <span style={{ background: "#eff6ff", color: "#1d4ed8", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>
+                        <h2 style={{ margin: 0, color: THEME.emeraldBright }}>سجل ساعات اليوم والترتيب</h2>
+                        <span style={{ background: THEME.goldSoft, color: THEME.gold, padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold", border: `1px solid ${THEME.borderGold}` }}>
                           التاريخ: {currentStudyDayKey}
                         </span>
                       </div>
@@ -4434,21 +4662,21 @@ export default function Home() {
                                 key={uid}
                                 style={{
                                   alignItems: "center",
-                                  background: isMe ? "#f0f9ff" : "transparent",
+                                  background: isMe ? THEME.emeraldSoft : THEME.bgCardAlt,
                                   borderRadius: "10px",
                                   padding: "10px 14px",
-                                  border: isMe ? "1px solid #38bdf8" : "1px solid #e2e8f0"
+                                  border: isMe ? `1px solid ${THEME.gold}` : `1px solid ${THEME.border}`
                                 }}
                               >
                                 <div>
-                                  <b>
+                                  <b style={{ color: "#ffffff" }}>
                                     {idx === 0 ? "🥇 الأولى: " : `${idx + 1}. `}
                                     {info.name}
                                     {isMe ? " (أنتِ)" : ""}
                                   </b>
                                 </div>
                                 <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                                  <span className="points">معتمد: {formatDurationHoursMins(info.totalMins)}</span>
+                                  <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold }}>معتمد: {formatDurationHoursMins(info.totalMins)}</span>
                                   {isDoctor && (() => {
                                     const unapprovedSess = liveSessions.find(
                                       (ls: any) =>
@@ -4463,7 +4691,7 @@ export default function Home() {
                                       <button
                                         type="button"
                                         className="primary small"
-                                        style={{ background: "#10b981", color: "#fff" }}
+                                        style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
                                         disabled={approvingSessionId === unapprovedSess.id}
                                         onClick={() => void handleDoctorApproveSession(unapprovedSess, cappedRaw)}
                                       >
@@ -4482,13 +4710,13 @@ export default function Home() {
                 )}
 
                 {tab === "discussions" && (
-                  <section className="card">
-                    <h2>منتدى المناقشات</h2>
-                    <form className="form" onSubmit={addDiscussion} style={{ marginBottom: "20px", background: "#faf9f5", padding: "15px", borderRadius: "12px" }}>
-                      <h3>طرح موضوع أو سؤال جديد</h3>
-                      <label>العنوان<input value={newDiscTitle} onChange={e => setNewDiscTitle(e.target.value)} required placeholder="مثال: سؤال في مسألة فيزياء أو قاعدة تاريخ" /></label>
-                      <label>التفاصيل<textarea value={newDiscBody} onChange={e => setNewDiscBody(e.target.value)} placeholder="اكتبي تفاصيل سؤالك أو موضوعك..." /></label>
-                      <button type="submit" className="primary small" style={{ marginTop: "5px" }}>نشر في المنتدى</button>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                    <h2 style={{ color: THEME.emeraldBright }}>منتدى المناقشات</h2>
+                    <form className="form" onSubmit={addDiscussion} style={{ marginBottom: "20px", background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "15px", borderRadius: "12px" }}>
+                      <h3 style={{ color: THEME.gold }}>طرح موضوع أو سؤال جديد</h3>
+                      <label style={{ color: THEME.textSecondary }}>العنوان<input value={newDiscTitle} onChange={e => setNewDiscTitle(e.target.value)} required placeholder="مثال: سؤال في مسألة فيزياء أو قاعدة تاريخ" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
+                      <label style={{ color: THEME.textSecondary }}>التفاصيل<textarea value={newDiscBody} onChange={e => setNewDiscBody(e.target.value)} placeholder="اكتبي تفاصيل سؤالك أو موضوعك..." style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
+                      <button type="submit" className="primary small" style={{ marginTop: "5px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}>نشر في المنتدى</button>
                     </form>
 
                     {discussions.length === 0 ? (
@@ -4496,12 +4724,12 @@ export default function Home() {
                     ) : (
                       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                         {discussions.map(d => (
-                          <div key={d.id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", padding: "14px", borderRadius: "12px" }}>
+                          <div key={d.id} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "14px", borderRadius: "12px" }}>
                             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px" }}>
-                              <b style={{ color: "#101b36" }}>{d.title}</b>
-                              <small style={{ color: "#64748b" }}>{d.student?.full_name || "مشارِكة"}</small>
+                              <b style={{ color: "#ffffff" }}>{d.title}</b>
+                              <small style={{ color: THEME.gold }}>{d.student?.full_name || "مشارِكة"}</small>
                             </div>
-                            <p style={{ margin: "5px 0 0", fontSize: "0.9rem", color: "#334155" }}>{d.body}</p>
+                            <p style={{ margin: "5px 0 0", fontSize: "0.9rem", color: THEME.textSecondary }}>{d.body}</p>
                           </div>
                         ))}
                       </div>
@@ -4510,15 +4738,15 @@ export default function Home() {
                 )}
 
                 {tab === "reports" && !isDoctor && (
-                  <section className="card">
-                    <h2>تقارير الأداء</h2>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                    <h2 style={{ color: THEME.emeraldBright }}>تقارير الأداء</h2>
                     {studentReports.length === 0 ? (
                       <Empty>لا توجد تقارير مسجلة بعد.</Empty>
                     ) : (
                       studentReports.map((r, i) => (
-                        <div key={i} className="task">
-                          <b>{r.title || r.report_title || "تقرير أداء"}</b>
-                          <p style={{ whiteSpace: "pre-wrap", lineHeight: "1.8" }}>{r.summary || r.report_body || ""}</p>
+                        <div key={i} className="task" style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "10px", padding: "12px", marginBottom: "10px" }}>
+                          <b style={{ color: THEME.gold }}>{r.title || r.report_title || "تقرير أداء"}</b>
+                          <p style={{ whiteSpace: "pre-wrap", lineHeight: "1.8", color: THEME.textPrimary }}>{r.summary || r.report_body || ""}</p>
                         </div>
                       ))
                     )}
@@ -4527,23 +4755,24 @@ export default function Home() {
 
                 {tab === "competitions" && (
                   <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-                    <section className="card" style={{ border: "2px solid #f59e0b", background: "#fffbeb" }}>
+                    <section className="card" style={{ border: `2px solid ${THEME.gold}`, background: THEME.bgCard, color: THEME.textPrimary }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
-                        <h2 style={{ margin: 0, color: "#92400e" }}>🏅 تكريم اليوم</h2>
-                        <span style={{ background: "#fef3c7", color: "#92400e", padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold" }}>
+                        <h2 style={{ margin: 0, color: THEME.gold }}>🏅 تكريم اليوم</h2>
+                        <span style={{ background: THEME.goldSoft, color: THEME.gold, padding: "4px 12px", borderRadius: "20px", fontSize: "0.82rem", fontWeight: "bold", border: `1px solid ${THEME.borderGold}` }}>
                           {currentStudyDayKey}
                         </span>
                       </div>
 
                       {pinnedDayHonoreeId && (
-                        <div style={{ background: "#fef3c7", border: "1px solid #d97706", borderRadius: "12px", padding: "12px 16px", marginBottom: "14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                        <div style={{ background: THEME.goldSoft, border: `1px solid ${THEME.gold}`, borderRadius: "12px", padding: "12px 16px", marginBottom: "14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
                           <div>
-                            <b style={{ color: "#78350f" }}>🎖️ وسام تكريم اليوم المثبت من الدكتور: {pinnedHonoreeName}</b>
+                            <b style={{ color: THEME.gold }}>🎖️ وسام تكريم اليوم المثبت من الدكتور: {pinnedHonoreeName}</b>
                           </div>
                           {isDoctor && (
                             <button
                               type="button"
                               className="soft small"
+                              style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
                               onClick={() => {
                                 setPinnedDayHonoreeId("");
                                 try { localStorage.removeItem("qemma_pinned_day_honoree"); } catch (_e) {}
@@ -4556,15 +4785,15 @@ export default function Home() {
                       )}
 
                       {isDoctor && (
-                        <div style={{ background: "#ffffff", border: "1px solid #fde68a", borderRadius: "12px", padding: "14px", marginBottom: "14px" }}>
-                          <b style={{ display: "block", color: "#92400e", marginBottom: "8px", fontSize: "0.92rem" }}>
+                        <div style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "12px", padding: "14px", marginBottom: "14px" }}>
+                          <b style={{ display: "block", color: THEME.gold, marginBottom: "8px", fontSize: "0.92rem" }}>
                             تثبيت وسام تكريم اليوم لطالبة:
                           </b>
                           <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
                             <select
                               value={pinnedDayHonoreeId}
                               onChange={e => setPinnedDayHonoreeId(e.target.value)}
-                              style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", minWidth: "220px", background: "#fff" }}
+                              style={{ padding: "8px 12px", borderRadius: "8px", border: `1px solid ${THEME.border}`, minWidth: "220px", background: THEME.bgMain, color: "#fff" }}
                             >
                               <option value="">-- اختر الطالبة المكرّمة اليوم --</option>
                               {members.filter(m => m.status === "active").map(m => (
@@ -4576,6 +4805,7 @@ export default function Home() {
                             <button
                               type="button"
                               className="primary small"
+                              style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
                               disabled={!pinnedDayHonoreeId || honoringStudentId === pinnedDayHonoreeId}
                               onClick={() => pinDailyMedal(pinnedDayHonoreeId)}
                             >
@@ -4595,7 +4825,8 @@ export default function Home() {
                               className="listrow"
                               key={uid}
                               style={{
-                                background: isPinned ? "#fde68a" : idx === 0 ? "#fef3c7" : "#ffffff",
+                                background: isPinned ? THEME.goldSoft : idx === 0 ? THEME.emeraldSoft : THEME.bgCardAlt,
+                                border: `1px solid ${isPinned || idx === 0 ? THEME.gold : THEME.border}`,
                                 borderRadius: "10px",
                                 padding: "10px 14px",
                                 marginBottom: "8px",
@@ -4605,17 +4836,18 @@ export default function Home() {
                               }}
                             >
                               <div>
-                                <b>
+                                <b style={{ color: "#ffffff" }}>
                                   {isPinned ? "🎖️ وسام الدكتور المثبت: " : idx === 0 ? "🥇 الأولى اليوم: " : `${idx + 1}. `}
                                   {info.name}
                                 </b>
                               </div>
                               <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                                <span className="points">{formatDurationHoursMins(info.totalMins)}</span>
+                                <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold }}>{formatDurationHoursMins(info.totalMins)}</span>
                                 {isDoctor && (
                                   <button
                                     type="button"
                                     className="primary small"
+                                    style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
                                     disabled={honoringStudentId === uid}
                                     onClick={() => pinDailyMedal(uid)}
                                   >
@@ -4630,39 +4862,39 @@ export default function Home() {
                     </section>
 
                     <div className="grid2">
-                      <section className="card" style={{ borderRight: "4px solid #3b82f6" }}>
-                        <h2>🏆 إنجاز الأسبوع</h2>
-                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي الساعات المعتمدة خلال آخر 7 أيام.</p>
+                      <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRight: `4px solid ${THEME.emerald}` }}>
+                        <h2 style={{ color: THEME.emeraldBright }}>🏆 إنجاز الأسبوع</h2>
+                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem", color: THEME.textMuted }}>إجمالي الساعات المعتمدة خلال آخر 7 أيام.</p>
                         {weeklyHonorStats.length === 0 ? (
                           <Empty>لا توجد إنجازات أسبوعية مسجلة بعد.</Empty>
                         ) : (
                           weeklyHonorStats.map(([uid, info], idx) => (
-                            <div className="listrow" key={uid}>
-                              <div><b>{idx === 0 ? "🏆 الأولى أسبوعياً: " : `${idx + 1}. `} {info.name}</b></div>
-                              <span className="points">{formatDurationHoursMins(info.totalMins)}</span>
+                            <div className="listrow" key={uid} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "8px", padding: "8px 12px", marginBottom: "6px" }}>
+                              <div><b style={{ color: "#ffffff" }}>{idx === 0 ? "🏆 الأولى أسبوعياً: " : `${idx + 1}. `} {info.name}</b></div>
+                              <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold }}>{formatDurationHoursMins(info.totalMins)}</span>
                             </div>
                           ))
                         )}
                       </section>
 
-                      <section className="card" style={{ borderRight: "4px solid #10b981" }}>
-                        <h2>🗓️ إنجاز الشهر</h2>
-                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem" }}>إجمالي الساعات المعتمدة خلال الشهر الحالي.</p>
+                      <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRight: `4px solid ${THEME.gold}` }}>
+                        <h2 style={{ color: THEME.gold }}>🗓️ إنجاز الشهر</h2>
+                        <p className="muted" style={{ marginBottom: "12px", fontSize: "0.85rem", color: THEME.textMuted }}>إجمالي الساعات المعتمدة خلال الشهر الحالي.</p>
                         {monthlyHonorStats.length === 0 ? (
                           <Empty>لا توجد إنجازات شهرية مسجلة بعد.</Empty>
                         ) : (
                           monthlyHonorStats.map(([uid, info], idx) => (
-                            <div className="listrow" key={uid}>
-                              <div><b>{idx === 0 ? "👑 الأولى شهرياً: " : `${idx + 1}. `} {info.name}</b></div>
-                              <span className="points">{formatDurationHoursMins(info.totalMins)}</span>
+                            <div className="listrow" key={uid} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "8px", padding: "8px 12px", marginBottom: "6px" }}>
+                              <div><b style={{ color: "#ffffff" }}>{idx === 0 ? "👑 الأولى شهرياً: " : `${idx + 1}. `} {info.name}</b></div>
+                              <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold }}>{formatDurationHoursMins(info.totalMins)}</span>
                             </div>
                           ))
                         )}
                       </section>
                     </div>
 
-                    <section className="card">
-                      <h2>🌟 لوحة الشرف العامة (النقاط التراكمية)</h2>
+                    <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                      <h2 style={{ color: THEME.emeraldBright }}>🌟 لوحة الشرف العامة (النقاط التراكمية)</h2>
                       {leaderboard.length === 0 ? (
                         <Empty>لا توجد نقاط مسجلة بعد.</Empty>
                       ) : (
@@ -4682,9 +4914,9 @@ export default function Home() {
                               ? "🥉 الثالثة: "
                               : `${idx + 1}. `;
                           return (
-                            <div className="listrow" key={l.student_id || idx}>
-                              <div><b>{rankLabel}{displayName}</b></div>
-                              <span className="points">{(Number(l.total_points) || 0) > 0 ? Number(l.total_points) : (bonusPointsByStudent[l.student_id] ?? 0)} نقطة</span>
+                            <div className="listrow" key={l.student_id || idx} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "8px", padding: "8px 12px", marginBottom: "6px" }}>
+                              <div><b style={{ color: "#ffffff" }}>{rankLabel}{displayName}</b></div>
+                              <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold }}>{(Number(l.total_points) || 0) > 0 ? Number(l.total_points) : (bonusPointsByStudent[l.student_id] ?? 0)} نقطة</span>
                             </div>
                           );
                         })
@@ -4694,11 +4926,11 @@ export default function Home() {
                 )}
 
                 {tab === "notifications" && !isDoctor && (
-                  <section className="card">
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "14px" }}>
-                      <h2 style={{ margin: 0 }}>الإشعارات</h2>
+                      <h2 style={{ margin: 0, color: THEME.emeraldBright }}>الإشعارات</h2>
                       {notifications.length > 0 && (
-                        <button type="button" className="soft small" onClick={markAllNotificationsRead}>
+                        <button type="button" className="soft small" style={{ background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={markAllNotificationsRead}>
                           تحديد الكل كمقروء
                         </button>
                       )}
@@ -4707,50 +4939,50 @@ export default function Home() {
                       <div
                         key={n.id}
                         className="task"
-                        style={{ opacity: n.is_read ? 0.72 : 1, borderRight: n.is_read ? "3px solid #cbd5e1" : "3px solid #0284c7" }}
+                        style={{ background: THEME.bgCardAlt, opacity: n.is_read ? 0.72 : 1, borderRight: n.is_read ? `3px solid ${THEME.border}` : `3px solid ${THEME.gold}`, borderRadius: "10px", padding: "12px", marginBottom: "10px" }}
                       >
-                        <b>{n.title || "تنبيه"} {n.is_read ? <small style={{ color: "#64748b" }}>(مقروء)</small> : null}</b>
-                        <p>{n.body}</p>
+                        <b style={{ color: "#ffffff" }}>{n.title || "تنبيه"} {n.is_read ? <small style={{ color: THEME.textMuted }}>(مقروء)</small> : null}</b>
+                        <p style={{ color: THEME.textSecondary, margin: "6px 0 0" }}>{n.body}</p>
                       </div>
                     ))}
                   </section>
                 )}
 
                 {tab === "profile" && !isDoctor && (
-                  <section className="card">
-                    <h2>ملفي الشخصي</h2>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                    <h2 style={{ color: THEME.emeraldBright }}>ملفي الشخصي</h2>
                     <p><b>الاسم:</b> {profile.full_name}</p>
-                    <p><b>المستوى الحالي:</b> {levelInfo.title}</p>
-                    <p><b>إجمالي النقاط التراكمية:</b> {totalPoints} نقطة</p>
+                    <p><b>المستوى الحالي:</b> <span style={{ color: THEME.gold }}>{levelInfo.title}</span></p>
+                    <p><b>إجمالي النقاط التراكمية:</b> <span style={{ color: THEME.emeraldBright }}>{totalPoints} نقطة</span></p>
                   </section>
                 )}
 
                 {tab === "ibadah" && !isDoctor && (
-                  <section className="card">
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
-                      <h2 style={{ margin: 0 }}>جدول العبادات والنقاط التراكمية (+10 نقاط لكل عبادة)</h2>
-                      <button type="button" className="soft small" onClick={refreshTodayTasksAndIbadah}>
+                      <h2 style={{ margin: 0, color: THEME.emeraldBright }}>جدول العبادات والنقاط التراكمية (+10 نقاط لكل عبادة)</h2>
+                      <button type="button" className="soft small" style={{ background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={refreshTodayTasksAndIbadah}>
                         🔄 تحديث عبادات اليوم
                       </button>
                     </div>
 
-                    <div style={{ background: "#0f172a", border: "1px solid #f59e0b", borderRadius: "12px", padding: "12px 16px", marginBottom: "16px", color: "#f8fafc", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                      <span>إجمالي نقاط العبادات المحفوظة والتراكمية: <b style={{ color: "#fbbf24" }}>+{ibadahBonus} نقطة</b></span>
-                      <span style={{ fontSize: "0.82rem", color: "#94a3b8" }}>تُحفظ تلقائياً دون تصفير رصيدك التراكمي</span>
+                    <div style={{ background: THEME.bgMain, border: `1px solid ${THEME.gold}`, borderRadius: "12px", padding: "12px 16px", marginBottom: "16px", color: THEME.textPrimary, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                      <span>إجمالي نقاط العبادات المحفوظة والتراكمية: <b style={{ color: THEME.gold }}>+{ibadahBonus} نقطة</b></span>
+                      <span style={{ fontSize: "0.82rem", color: THEME.textMuted }}>تُحفظ تلقائياً دون تصفير رصيدك التراكمي</span>
                     </div>
 
-                    <div style={{ background: "#0f172a", border: "1px solid #10b981", borderRadius: "14px", padding: "16px", marginBottom: "18px", color: "#f8fafc" }}>
+                    <div style={{ background: THEME.bgMain, border: `1px solid ${THEME.emerald}`, borderRadius: "14px", padding: "16px", marginBottom: "18px", color: THEME.textPrimary }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
-                        <h3 style={{ margin: 0, color: "#34d399" }}>📖 ورد القرآن اليومي</h3>
-                        <span style={{ background: "rgba(16, 185, 129, 0.15)", color: "#34d399", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
+                        <h3 style={{ margin: 0, color: THEME.emeraldBright }}>📖 ورد القرآن اليومي</h3>
+                        <span style={{ background: THEME.emeraldSoft, color: THEME.emeraldBright, padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
                           الخطوة: {quranTracker.stepIndex + 1}
                         </span>
                       </div>
 
                       <p style={{ margin: "0 0 6px", fontSize: "0.95rem" }}>
-                        <b>الورد الحالي:</b> <span style={{ color: "#fbbf24" }}>{todayWirdLabel}</span>
+                        <b>الورد الحالي:</b> <span style={{ color: THEME.gold }}>{todayWirdLabel}</span>
                       </p>
-                      <p style={{ margin: "0 0 12px", fontSize: "0.85rem", color: "#94a3b8" }}>
+                      <p style={{ margin: "0 0 12px", fontSize: "0.85rem", color: THEME.textMuted }}>
                         <b>الورد التالي:</b> {nextDayWirdLabel}
                       </p>
 
@@ -4758,6 +4990,7 @@ export default function Home() {
                         <button
                           type="button"
                           className="primary small"
+                          style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
                           disabled={isTodayWirdCompleted}
                           onClick={completeTodayQuranWird}
                         >
@@ -4765,8 +4998,8 @@ export default function Home() {
                         </button>
                       </div>
 
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px", paddingTop: "10px", borderTop: "1px solid #334155" }}>
-                        <label style={{ fontSize: "0.8rem", color: "#cbd5e1" }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px", paddingTop: "10px", borderTop: `1px solid ${THEME.border}` }}>
+                        <label style={{ fontSize: "0.8rem", color: THEME.textSecondary }}>
                           نظام الورد
                           <select
                             value={quranTracker.unitType}
@@ -4775,7 +5008,7 @@ export default function Home() {
                               unitType: e.target.value as "quarter" | "page" | "half_juz",
                               stepIndex: 0
                             })}
-                            style={{ display: "block", width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569" }}
+                            style={{ display: "block", width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }}
                           >
                             <option value="quarter">أرباع (حزب / ربع)</option>
                             <option value="page">صفحات المصحف</option>
@@ -4783,7 +5016,7 @@ export default function Home() {
                           </select>
                         </label>
 
-                        <label style={{ fontSize: "0.8rem", color: "#cbd5e1" }}>
+                        <label style={{ fontSize: "0.8rem", color: THEME.textSecondary }}>
                           بداية الورد المخصص (اختياري)
                           <input
                             value={quranTracker.customStartLabel}
@@ -4793,17 +5026,17 @@ export default function Home() {
                               stepIndex: 0
                             })}
                             placeholder="مثال: البقرة — الربع الأول"
-                            style={{ display: "block", width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", background: "#1e293b", color: "#fff", border: "1px solid #475569" }}
+                            style={{ display: "block", width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }}
                           />
                         </label>
                       </div>
                     </div>
 
                     <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px" }}>
-                      <button type="button" className="soft small" onClick={() => setAzkarModalType("sabah")}>
+                      <button type="button" className="soft small" style={{ background: THEME.bgCardAlt, color: THEME.gold, border: `1px solid ${THEME.border}` }} onClick={() => setAzkarModalType("sabah")}>
                         ☀️ قراءة أذكار الصباح
                       </button>
-                      <button type="button" className="soft small" onClick={() => setAzkarModalType("masaa")}>
+                      <button type="button" className="soft small" style={{ background: THEME.bgCardAlt, color: THEME.emeraldBright, border: `1px solid ${THEME.border}` }} onClick={() => setAzkarModalType("masaa")}>
                         🌙 قراءة أذكار المساء
                       </button>
                     </div>
@@ -4819,13 +5052,28 @@ export default function Home() {
                         { key: "duha", label: "صلاة الضحى" },
                         { key: "azkarSabah", label: "أذكار الصباح" },
                         { key: "azkarMasaa", label: "أذكار المساء" },
-                        { key: "quran", label: "ورد القرآن اليومي" }
+                        { key: "quran", label: "ورد القرآن الكريم اليومي" }
                       ].map(item => {
-                        const done = (ibadah as any)[item.key];
+                        const checked = ibadah[item.key as keyof typeof ibadah];
                         return (
-                          <div key={item.key} onClick={() => toggleIbadahKey(item.key as any)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#101b36", padding: "14px 16px", borderRadius: "10px", cursor: "pointer", border: done ? "1px solid #10b981" : "1px solid #334155" }}>
-                            <span style={done ? { textDecoration: "line-through", color: "#94a3b8" } : { fontWeight: "bold", color: "#ffffff" }}>{item.label}</span>
-                            <input type="checkbox" checked={done} onChange={() => toggleIbadahKey(item.key as any)} style={{ width: "20px", height: "20px", accentColor: "#10b981", cursor: "pointer" }} />
+                          <div
+                            key={item.key}
+                            onClick={() => toggleIbadahKey(item.key as keyof typeof ibadah)}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              padding: "12px 16px",
+                              borderRadius: "10px",
+                              background: checked ? THEME.emeraldSoft : THEME.bgCardAlt,
+                              border: `1px solid ${checked ? THEME.emerald : THEME.border}`,
+                              cursor: "pointer"
+                            }}
+                          >
+                            <span style={{ fontWeight: "bold", color: checked ? "#ffffff" : THEME.textSecondary }}>
+                              {checked ? "✅ " : "⬜ "} {item.label}
+                            </span>
+                            <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold }}>+10 نقاط</span>
                           </div>
                         );
                       })}
@@ -4833,66 +5081,239 @@ export default function Home() {
                   </section>
                 )}
 
-                {tab === "requests" && isDoctor && (
-                  <section className="card">
-                    <h2>طلبات الانضمام للمنصة</h2>
-                    {members.filter(m => m.status === "pending").length === 0 ? <Empty>لا توجد طلبات معلقة حالياً.</Empty> : members.filter(m => m.status === "pending").map(m => (
-                      <div className="listrow" key={m.id}>
-                        <div><b>{m.student?.full_name}</b></div>
-                        <div className="actions">
-                          <button type="button" className="primary small" onClick={() => reviewMember(m.id, "active")}>قبول</button>
-                          <button type="button" className="danger small" onClick={() => reviewMember(m.id, "rejected")}>رفض</button>
-                          <button type="button" className="danger small" onClick={() => requestRemoveStudentFromCamp(m.id, m.student_id, m.student?.full_name || "طالبة")}>إزالة</button>
-                        </div>
+                {tab === "challenge_100" && (
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `2px solid ${THEME.gold}`, borderRadius: "20px", padding: "24px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "18px" }}>
+                      <div>
+                        <span style={{ background: THEME.goldSoft, color: THEME.gold, padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold", border: `1px solid ${THEME.borderGold}` }}>
+                          ⚡ التحدي المكثف — 100 ساعة خلال 12 يوماً
+                        </span>
+                        <h2 style={{ margin: "8px 0 4px", color: "#ffffff", fontSize: "1.4rem" }}>
+                          تحدي 100 ساعة (12 يوم) — منافسة الكبار
+                        </h2>
+                        <p style={{ margin: 0, fontSize: "0.86rem", color: THEME.textMuted }}>
+                          اليوم {challenge100Stats.elapsedDays} من {challenge100Stats.totalDays} (المتبقي {challenge100Stats.remainingDays} أيام) · بداية الدورة: {challenge100StartKey}
+                        </p>
                       </div>
-                    ))}
+                      {isDoctor && (
+                        <button
+                          type="button"
+                          className="primary small"
+                          style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
+                          onClick={handleReset100ChallengeWindow}
+                        >
+                          بدء دورة جديدة من اليوم
+                        </button>
+                      )}
+                    </div>
+
+                    {challenge100Stats.breakerName && (
+                      <div style={{ background: THEME.goldSoft, border: `1px solid ${THEME.gold}`, borderRadius: "14px", padding: "14px 18px", marginBottom: "18px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                        <div>
+                          <b style={{ color: THEME.gold, fontSize: "1rem" }}>
+                            🏆 أول كاسرة لحاجز الـ 100 ساعة: {challenge100Stats.breakerName}
+                          </b>
+                          <div style={{ fontSize: "0.82rem", color: THEME.textSecondary, marginTop: "2px" }}>
+                            لقب خاص يُمنح لأول طالبة تتجاوز 100 ساعة معتمدة في التحدي.
+                          </div>
+                        </div>
+                        <span style={{ background: THEME.gold, color: "#05140e", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
+                          100+ ساعة
+                        </span>
+                      </div>
+                    )}
+
+                    <Challenge100TrackerWidget
+                      elapsedDays={challenge100Stats.elapsedDays}
+                      totalDays={challenge100Stats.totalDays}
+                      myHours={challenge100Stats.myHours}
+                      myRemainingHours={challenge100Stats.myRemainingHours}
+                      myPct={challenge100Stats.myPct}
+                      expectedHoursByToday={challenge100Stats.expectedHoursByToday}
+                      onTrack={challenge100Stats.onTrack}
+                      isDoctor={isDoctor}
+                      ranked={challenge100Stats.ranked}
+                      breakerStudentId={challenge100Stats.breakerStudentId}
+                      onSetFirstBreaker={handleSetFirstBreaker}
+                    />
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {challenge100Stats.ranked.length === 0 ? (
+                        <Empty>لم تُسجّل ساعات معتمدة في هذا التحدي بعد.</Empty>
+                      ) : (
+                        challenge100Stats.ranked.map((row, idx) => {
+                          const isBreaker = row.studentId === challenge100Stats.breakerStudentId;
+                          return (
+                            <div
+                              key={row.studentId}
+                              style={{
+                                background: isBreaker ? THEME.goldSoft : THEME.bgCardAlt,
+                                border: isBreaker ? `1px solid ${THEME.gold}` : `1px solid ${THEME.border}`,
+                                borderRadius: "12px",
+                                padding: "14px 16px"
+                              }}
+                            >
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
+                                <div>
+                                  <b style={{ color: "#ffffff", fontSize: "1rem" }}>
+                                    {idx === 0 ? "🥇 " : idx === 1 ? "🥈 " : idx === 2 ? "🥉 " : `${idx + 1}. `}
+                                    {row.name}
+                                  </b>
+                                  {isBreaker && (
+                                    <span style={{ marginRight: "8px", background: THEME.gold, color: "#05140e", padding: "2px 8px", borderRadius: "12px", fontSize: "0.75rem", fontWeight: "bold" }}>
+                                      أول كاسرة للـ 100 ساعة
+                                    </span>
+                                  )}
+                                </div>
+                                <span style={{ color: THEME.emeraldBright, fontWeight: "bold", fontSize: "0.92rem" }}>
+                                  {row.hoursDecimal} / 100 ساعة ({row.pct}%)
+                                </span>
+                              </div>
+                              <div style={{ width: "100%", background: THEME.bgMain, height: "9px", borderRadius: "5px", overflow: "hidden" }}>
+                                <div style={{ width: `${row.pct}%`, background: `linear-gradient(90deg, ${THEME.emerald}, ${THEME.gold})`, height: "100%", borderRadius: "5px", transition: "width 0.4s ease" }} />
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </section>
+                )}
+
+                {tab === "confessions_tab" && (
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRadius: "20px", padding: "24px" }}>
+                    <div style={{ marginBottom: "18px" }}>
+                      <span style={{ background: THEME.emeraldSoft, color: THEME.emeraldBright, padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
+                        🪑 مساحة صراحة ودعم بلا أحكام
+                      </span>
+                      <h2 style={{ margin: "8px 0 4px", color: "#ffffff", fontSize: "1.35rem" }}>كرسي الاعتراف الدراسي</h2>
+                      <p style={{ margin: 0, fontSize: "0.86rem", color: THEME.textMuted }}>
+                        شاركينا بصراحة إيه اللي عطّلك أو شتّتك النهاردة، وإيه المادة اللي محتاجة فيها زقة، وهدفك لبكرة.
+                      </p>
+                    </div>
+
+                    <form onSubmit={handleAddConfession} className="form" style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "14px", padding: "18px", marginBottom: "22px" }}>
+                      <label style={{ color: THEME.textSecondary }}>
+                        ✅ ما الذي تم إنجازه أو تحسّن اليوم؟
+                        <input
+                          value={confessionInput}
+                          onChange={e => setConfessionInput(e.target.value)}
+                          placeholder="مثال: خلصت درسين وبدأت حل..."
+                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
+                        />
+                      </label>
+
+                      <label style={{ color: THEME.textSecondary }}>
+                        ⚠️ ما الذي عطّلك أو شتّت تركيزك اليوم؟
+                        <textarea
+                          rows={2}
+                          value={confessionBlocked}
+                          onChange={e => setConfessionBlocked(e.target.value)}
+                          placeholder="مثال: تسويف أو تأخير في البدء أو إرهاق..."
+                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, borderRadius: "8px", padding: "10px", width: "100%" }}
+                        />
+                      </label>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "10px" }}>
+                        <label style={{ color: THEME.textSecondary }}>
+                          📚 مادة محتاجة مساعدة أو خطة
+                          <select
+                            value={confessionHelpSubject}
+                            onChange={e => setConfessionHelpSubject(e.target.value)}
+                            style={{ marginTop: "4px", padding: "8px", borderRadius: "8px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, width: "100%" }}
+                          >
+                            {AVAILABLE_SUBJECTS.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                          </select>
+                        </label>
+
+                        <label style={{ color: THEME.textSecondary }}>
+                          🎯 هدفك الأساسي لبكرة
+                          <input
+                            value={confessionTomorrowGoal}
+                            onChange={e => setConfessionTomorrowGoal(e.target.value)}
+                            placeholder="مثال: إنهاء الفصل وحل 40 سؤالاً"
+                            style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
+                          />
+                        </label>
+                      </div>
+
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginTop: "8px" }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.86rem", color: THEME.textSecondary, cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={confessionAnon}
+                            onChange={e => setConfessionAnon(e.target.checked)}
+                          />
+                          إرسال الاعتراف بدون إظهار اسمي (مجهول)
+                        </label>
+
+                        <button type="submit" className="primary small" style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold", padding: "10px 18px" }}>
+                          نشر على كرسي الاعتراف
+                        </button>
+                      </div>
+                    </form>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                      {confessionsList.length === 0 ? (
+                        <Empty>لا توجد اعترافات مسجلة بعد — كوني أول من يشارك بصراحة.</Empty>
+                      ) : (
+                        confessionsList.map(item => (
+                          <div key={item.id} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "12px", padding: "14px 16px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                              <b style={{ color: THEME.gold, fontSize: "0.9rem" }}>{item.author}</b>
+                              <small style={{ color: THEME.textMuted }}>{item.dayKey}</small>
+                            </div>
+                            <pre style={{ margin: 0, whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: "0.9rem", lineHeight: "1.7", color: THEME.textPrimary }}>
+                              {item.text}
+                            </pre>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </section>
                 )}
 
                 {tab === "daily_report" && isDoctor && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>إرسال تقرير إنجاز للطالبة 📋</h2>
-                    <p style={{ color: "#94a3b8", fontSize: "0.9rem", marginBottom: "18px" }}>
-                      اختاري الطالبة لتجهيز تقرير إنجازها تلقائياً من واقع مهامها وساعاتها ونقاطها مع إمكانية إضافة نقاط أو رسالة مخصصة.
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                    <h2 style={{ color: THEME.emeraldBright }}>إرسال تقرير إنجاز تلقائي للطالبة</h2>
+                    <p className="muted" style={{ marginBottom: "15px", color: THEME.textMuted }}>
+                      يتم تجميع مهام الطالبة المنجزة والمتبقية ووقت تركيزها ونقاطها تلقائياً من بيانات المنصة مع إمكانية إضافة نقاط أو رسالة تشجيع.
                     </p>
-
-                    <form onSubmit={sendStudentAchievementReport} className="form" style={{ background: "#1e293b", padding: "18px", borderRadius: "14px", border: "1px solid #334155" }}>
-                      <label style={{ color: "#cbd5e1" }}>
+                    <form onSubmit={sendStudentAchievementReport} className="form" style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "18px", borderRadius: "14px" }}>
+                      <label style={{ color: THEME.textSecondary }}>
                         اختر الطالبة
                         <select
                           value={achStudentId}
                           onChange={e => setAchStudentId(e.target.value)}
                           required
-                          style={{ padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #334155", width: "100%", marginTop: "4px" }}
+                          style={{ padding: "10px", borderRadius: "8px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, width: "100%", marginTop: "4px" }}
                         >
                           <option value="">-- اختر طالبة --</option>
                           {members.filter(m => m.status === "active").map(m => (
-                            <option key={m.student_id} value={m.student_id}>
-                              {m.student?.full_name || m.student_id}
-                            </option>
+                            <option key={m.student_id} value={m.student_id}>{m.student?.full_name || m.student_id}</option>
                           ))}
                         </select>
                       </label>
 
-                      <label style={{ color: "#cbd5e1", marginTop: "10px" }}>
-                        نقاط إضافية (اختياري)
+                      <label style={{ color: THEME.textSecondary }}>
+                        نقاط إضافية أو محددة (اختياري)
                         <input
                           type="number"
                           value={achPointsInput}
                           onChange={e => setAchPointsInput(e.target.value)}
                           placeholder="مثال: 50"
-                          style={{ marginTop: "4px" }}
+                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
                         />
                       </label>
 
-                      <label style={{ color: "#cbd5e1", marginTop: "10px" }}>
-                        رسالة أو ملاحظة من الدكتور (اختياري)
+                      <label style={{ color: THEME.textSecondary }}>
+                        رسالة أو ملاحظة مخصصة من الدكتور (اختياري)
                         <textarea
                           rows={3}
                           value={achDoctorNote}
                           onChange={e => setAchDoctorNote(e.target.value)}
-                          placeholder="اكتب ملاحظة أو تشجيع للطالبة..."
-                          style={{ marginTop: "4px", background: "#0f172a", color: "#fff", border: "1px solid #334155", borderRadius: "8px", padding: "10px", width: "100%" }}
+                          placeholder="إذا تركتها فارغة سيتم وضع رسالة تشجيع تلقائية مناسبة لأداء الطالبة اليوم..."
+                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, borderRadius: "8px", padding: "10px", width: "100%" }}
                         />
                       </label>
 
@@ -4903,467 +5324,235 @@ export default function Home() {
                           achDoctorNote
                         );
                         return (
-                          <div style={{ marginTop: "14px", background: "#0f172a", border: "1px solid #475569", borderRadius: "10px", padding: "14px" }}>
-                            <div style={{ fontSize: "0.82rem", color: "#38bdf8", fontWeight: "bold", marginBottom: "6px" }}>
-                              معاينة التقرير:
+                          <div style={{ background: THEME.bgMain, border: `1px solid ${THEME.emerald}`, borderRadius: "10px", padding: "14px", marginTop: "10px" }}>
+                            <div style={{ fontSize: "0.82rem", fontWeight: "bold", color: THEME.gold, marginBottom: "6px" }}>
+                              معاينة التقرير التلقائي:
                             </div>
-                            <pre style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: "0.86rem", color: "#e2e8f0", lineHeight: "1.75", fontFamily: "inherit" }}>
+                            <pre style={{ margin: 0, whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: "0.86rem", lineHeight: "1.75", color: THEME.textPrimary }}>
                               {preview.body}
                             </pre>
                           </div>
                         );
                       })()}
 
-                      <button type="submit" className="primary" disabled={achSending || !achStudentId} style={{ marginTop: "14px", background: "#10b981", color: "#fff" }}>
-                        {achSending ? "جارٍ الإرسال..." : "إرسال تقرير الإنجاز"}
+                      <button type="submit" className="primary" disabled={achSending || !achStudentId} style={{ marginTop: "12px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}>
+                        {achSending ? "جارٍ الإرسال..." : "إرسال تقرير الإنجاز للطالبة"}
                       </button>
                     </form>
+                  </section>
+                )}
+
+                {tab === "requests" && isDoctor && (
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                    <h2 style={{ color: THEME.emeraldBright }}>طلبات الانضمام وإدارة الأعضاء</h2>
+                    {members.length === 0 ? (
+                      <Empty>لا توجد طلبات انضمام حالياً.</Empty>
+                    ) : (
+                      members.map(m => (
+                        <div className="listrow" key={m.id} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "10px", padding: "12px", marginBottom: "8px" }}>
+                          <div>
+                            <b style={{ color: "#ffffff" }}>{m.student?.full_name || m.student_id}</b>
+                            <small style={{ color: THEME.textMuted }}> · الحالة: {membershipStatusArabic(m.status)}</small>
+                          </div>
+                          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                            {m.status !== "active" && (
+                              <button type="button" className="primary small" style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }} onClick={() => reviewMember(m.id, "active")}>قبول</button>
+                            )}
+                            {m.status !== "rejected" && (
+                              <button type="button" className="danger small" onClick={() => reviewMember(m.id, "rejected")}>رفض</button>
+                            )}
+                            <button type="button" className="soft small" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => requestRemoveStudentFromCamp(m.id, m.student_id, m.student?.full_name || "الطالبة")}>إزالة</button>
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </section>
                 )}
 
                 {tab === "reviews" && isDoctor && (
-                  <section className="card">
-                    <h2>مراجعة إنجازات الطلاب وإثباتات المذاكرة</h2>
-                    {submissions.length === 0 ? <Empty>لا توجد إنجازات للمراجعة حالياً.</Empty> : submissions.map(s => {
-                      const proofImg = s.proof_image_url || s.task?.proof_image_url;
-                      return (
-                        <div className="task" key={s.id}>
-                          <div className="taskTop">
-                            <div><b>{s.task?.title}</b><small>{s.student?.full_name} · {s.task?.subject}</small></div>
-                            <span className={"status " + s.status}>{s.status === "approved" ? "معتمدة" : s.status === "rejected" ? "مرفوضة" : "قيد المراجعة"}</span>
-                          </div>
-                          {proofImg && (
-                            <div style={{ marginTop: "10px" }}>
-                              <a href={proofImg} target="_blank" rel="noreferrer">
-                                <img
-                                  src={proofImg}
-                                  alt="إثبات الإنجاز"
-                                  style={{ maxWidth: "240px", maxHeight: "180px", borderRadius: "8px", border: "1px solid #cbd5e1", objectFit: "cover" }}
-                                />
-                              </a>
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                    <h2 style={{ color: THEME.emeraldBright }}>مراجعة إنجازات وإثباتات الطلاب</h2>
+                    {submissions.length === 0 ? (
+                      <Empty>لا توجد إنجازات مرسلة للمراجعة حالياً.</Empty>
+                    ) : (
+                      submissions.map(s => {
+                        const proofImg = s.proof_image_url || s.task?.proof_image_url;
+                        return (
+                          <div className="task" key={s.id} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "12px", padding: "14px", marginBottom: "10px" }}>
+                            <div className="taskTop">
+                              <div>
+                                <b style={{ color: "#ffffff" }}>{s.student?.full_name || "طالبة"}</b>
+                                <small style={{ color: THEME.gold }}> · {s.task?.title || "مهمة"} ({s.task?.subject || "عام"})</small>
+                              </div>
+                              <span className={"status " + s.status}>{s.status === "approved" ? "معتمدة" : s.status === "rejected" ? "مرفوضة" : "قيد المراجعة"}</span>
                             </div>
-                          )}
-                          {s.status === "submitted" && (
-                            <div className="actions" style={{ marginTop: "10px" }}>
-                              <button type="button" className="primary small" onClick={() => reviewSubmission(s.id, "approved")}>اعتماد</button>
+                            {proofImg && (
+                              <div style={{ marginTop: "10px" }}>
+                                <a href={proofImg} target="_blank" rel="noreferrer" style={{ fontSize: "0.85rem", color: THEME.gold, fontWeight: "bold" }}>
+                                  فتح صورة الإثبات المرفقة
+                                </a>
+                              </div>
+                            )}
+                            <div style={{ display: "flex", gap: "8px", marginTop: "10px", flexWrap: "wrap" }}>
+                              <button type="button" className="primary small" style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }} onClick={() => reviewSubmission(s.id, "approved")}>اعتماد</button>
                               <button type="button" className="danger small" onClick={() => reviewSubmission(s.id, "rejected")}>رفض</button>
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </section>
-                )}
-
-                {tab === "challenge_100" && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #38bdf8", borderRadius: "20px", padding: "24px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "18px" }}>
-                      <div>
-                        <span style={{ background: "rgba(56, 189, 248, 0.16)", color: "#38bdf8", padding: "4px 12px", borderRadius: "20px", fontSize: "0.8rem", fontWeight: "bold" }}>
-                          ⚡ تحدي 100 ساعة خلال 12 يوماً
-                        </span>
-                        <h2 style={{ margin: "6px 0 2px", color: "#ffffff", fontSize: "1.35rem" }}>تحدي كسر حاجز الـ 100 ساعة</h2>
-                        <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.86rem" }}>
-                          بداية الدورة: <b>{challenge100StartKey}</b> · اليوم <b>{challenge100Stats.elapsedDays}</b> من <b>{challenge100Stats.totalDays}</b> (متبقي {challenge100Stats.remainingDays} أيام)
-                        </p>
-                      </div>
-                      {isDoctor && (
-                        <button type="button" className="soft small" onClick={handleReset100ChallengeWindow}>
-                          بدء دورة 12 يوماً جديدة
-                        </button>
-                      )}
-                    </div>
-
-                    {!isDoctor && (
-                      <div style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "14px", padding: "16px", marginBottom: "20px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                          <b style={{ color: "#38bdf8" }}>تقدمك الشخصي نحو 100 ساعة:</b>
-                          <span style={{ fontWeight: "bold", color: challenge100Stats.onTrack ? "#34d399" : "#fbbf24" }}>
-                            {challenge100Stats.myHours} / 100 ساعة ({challenge100Stats.myPct}%)
-                          </span>
-                        </div>
-                        <div style={{ width: "100%", background: "#0f172a", height: "14px", borderRadius: "7px", overflow: "hidden", marginBottom: "10px" }}>
-                          <div style={{ width: `${challenge100Stats.myPct}%`, background: "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%", borderRadius: "7px" }} />
-                        </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", fontSize: "0.84rem", color: "#cbd5e1" }}>
-                          <span>المتبقي لكِ: <b>{challenge100Stats.myRemainingHours} ساعة</b></span>
-                          <span>المستهدف حتى اليوم {challenge100Stats.elapsedDays}: <b>{challenge100Stats.expectedHoursByToday} ساعة</b></span>
-                        </div>
-                      </div>
-                    )}
-
-                    <div style={{ background: "linear-gradient(135deg, #451a03, #1e293b)", border: "1px solid #f59e0b", borderRadius: "14px", padding: "16px", marginBottom: "20px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-                        <div>
-                          <b style={{ color: "#fbbf24", fontSize: "1rem" }}>👑 وسام كاسر حاجز الـ 100 ساعة الأول</b>
-                          <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "#fde68a" }}>
-                            {challenge100Stats.breakerName
-                              ? `الحاصلة على الوسام: ${challenge100Stats.breakerName}`
-                              : "لم يكسر أحد حاجز الـ 100 ساعة في هذه الدورة بعد."}
-                          </p>
-                        </div>
-                        {isDoctor && (
-                          <select
-                            value={firstBreakerStudentId}
-                            onChange={e => handleSetFirstBreaker(e.target.value)}
-                            style={{ padding: "7px 10px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #f59e0b", fontSize: "0.84rem" }}
-                          >
-                            <option value="">-- تحديد أول كاسرة للـ 100 ساعة --</option>
-                            {members.filter(m => m.status === "active").map(m => (
-                              <option key={m.student_id} value={m.student_id}>
-                                {m.student?.full_name || m.student_id}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                    </div>
-
-                    <h3 style={{ color: "#38bdf8", marginTop: 0, marginBottom: "12px" }}>ترتيب المتنافسات في التحدي:</h3>
-                    {challenge100Stats.ranked.length === 0 ? (
-                      <Empty>لا توجد ساعات معتمدة في دورة التحدي الحالية بعد.</Empty>
-                    ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                        {challenge100Stats.ranked.map((row, idx) => {
-                          const isBreaker = row.studentId === challenge100Stats.breakerStudentId;
-                          return (
-                            <div key={row.studentId} style={{ background: "#1e293b", border: isBreaker ? "1px solid #fbbf24" : "1px solid #334155", borderRadius: "12px", padding: "14px" }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                                <div>
-                                  <b style={{ color: "#ffffff" }}>
-                                    {idx + 1}. {row.name}
-                                  </b>
-                                  {isBreaker && (
-                                    <span style={{ marginRight: "8px", background: "rgba(251, 191, 36, 0.2)", color: "#fbbf24", padding: "2px 8px", borderRadius: "12px", fontSize: "0.75rem", fontWeight: "bold" }}>
-                                      👑 كاسر الـ 100 ساعة الأول
-                                    </span>
-                                  )}
-                                </div>
-                                <span style={{ color: "#38bdf8", fontWeight: "bold", fontSize: "0.9rem" }}>
-                                  {row.hoursDecimal} / 100 ساعة ({row.pct}%)
-                                </span>
-                              </div>
-                              <div style={{ width: "100%", background: "#0f172a", height: "10px", borderRadius: "5px", overflow: "hidden" }}>
-                                <div style={{ width: `${row.pct}%`, background: isBreaker ? "linear-gradient(90deg, #f59e0b, #fbbf24)" : "linear-gradient(90deg, #38bdf8, #34d399)", height: "100%" }} />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </section>
-                )}
-
-                {tab === "confessions_tab" && (
-                  <section className="card" style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: "#38bdf8", marginTop: 0 }}>🪑 كرسي الاعتراف الدراسي</h2>
-                    <p style={{ color: "#94a3b8", fontSize: "0.88rem", marginBottom: "16px" }}>
-                      شاركينا بصراحة وهدوء ما تم إنجازه، وما عطّلك أو شتّتك، والمادة المحتاجة مساعدة، وهدفك لبكرة.
-                    </p>
-
-                    <form onSubmit={handleAddConfession} className="form" style={{ background: "#1e293b", padding: "18px", borderRadius: "14px", border: "1px solid #334155", marginBottom: "22px" }}>
-                      <label style={{ color: "#cbd5e1" }}>
-                        ما الذي تم إنجازه اليوم؟
-                        <textarea
-                          rows={2}
-                          value={confessionInput}
-                          onChange={e => setConfessionInput(e.target.value)}
-                          placeholder="اكتبي ما أنجزتيه اليوم..."
-                          style={{ marginTop: "4px", background: "#0f172a", color: "#fff", border: "1px solid #475569", borderRadius: "8px", padding: "10px", width: "100%" }}
-                        />
-                      </label>
-
-                      <label style={{ color: "#cbd5e1", marginTop: "10px" }}>
-                        ما الذي عطّلك أو شتّتك؟
-                        <input
-                          value={confessionBlocked}
-                          onChange={e => setConfessionBlocked(e.target.value)}
-                          placeholder="مثال: ضغط درس معين أو عدم تنظيم الوقت..."
-                          style={{ marginTop: "4px" }}
-                        />
-                      </label>
-
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px", marginTop: "10px" }}>
-                        <label style={{ color: "#cbd5e1" }}>
-                          مادة محتاجة مساعدة
-                          <select
-                            value={confessionHelpSubject}
-                            onChange={e => setConfessionHelpSubject(e.target.value)}
-                            style={{ padding: "9px", borderRadius: "8px", background: "#0f172a", color: "#fff", border: "1px solid #475569", width: "100%", marginTop: "4px" }}
-                          >
-                            {AVAILABLE_SUBJECTS.map(sub => <option key={sub} value={sub}>{sub}</option>)}
-                          </select>
-                        </label>
-
-                        <label style={{ color: "#cbd5e1" }}>
-                          هدف الغد
-                          <input
-                            value={confessionTomorrowGoal}
-                            onChange={e => setConfessionTomorrowGoal(e.target.value)}
-                            placeholder="هدفك الواضح لبكرة..."
-                            style={{ marginTop: "4px" }}
-                          />
-                        </label>
-                      </div>
-
-                      <label style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "12px", color: "#e2e8f0", fontSize: "0.88rem", cursor: "pointer" }}>
-                        <input
-                          type="checkbox"
-                          checked={confessionAnon}
-                          onChange={e => setConfessionAnon(e.target.checked)}
-                          style={{ width: "18px", height: "18px", accentColor: "#38bdf8" }}
-                        />
-                        نشر الاعتراف بدون إظهار الاسم (مجهول)
-                      </label>
-
-                      <button type="submit" className="primary" style={{ marginTop: "14px", background: "#0284c7", color: "#fff" }}>
-                        نشر على كرسي الاعتراف
-                      </button>
-                    </form>
-
-                    {confessionsList.length === 0 ? (
-                      <Empty>لا توجد اعترافات دراسية منشورة حتى الآن.</Empty>
-                    ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                        {confessionsList.map(item => (
-                          <div key={item.id} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "12px", padding: "14px" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                              <b style={{ color: "#38bdf8" }}>{item.author}</b>
-                              <small style={{ color: "#94a3b8" }}>{item.dayKey}</small>
-                            </div>
-                            <pre style={{ margin: 0, whiteSpace: "pre-wrap", color: "#f1f5f9", fontSize: "0.9rem", lineHeight: "1.75", fontFamily: "inherit" }}>
-                              {item.text}
-                            </pre>
                           </div>
-                        ))}
-                      </div>
+                        );
+                      })
                     )}
                   </section>
                 )}
 
                 {tab === "announcements" && (
-                  <section className="card">
-                    <h2>الإعلانات</h2>
-                    {announcements.length === 0 ? <Empty>لا توجد إعلانات حالياً.</Empty> : announcements.map(a => (
-                      <div key={a.id} className="task"><b>{a.title}</b><p>{a.body}</p></div>
-                    ))}
+                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
+                    <h2 style={{ color: THEME.emeraldBright }}>الإعلانات والتنبيهات</h2>
+                    {announcements.length === 0 ? (
+                      <Empty>لا توجد إعلانات منشورة حالياً.</Empty>
+                    ) : (
+                      announcements.map(a => (
+                        <div key={a.id} className="task" style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, borderRadius: "10px", padding: "12px", marginBottom: "10px" }}>
+                          <b style={{ color: THEME.gold }}>{a.title}</b>
+                          <p style={{ color: THEME.textSecondary, margin: "6px 0 0" }}>{a.body}</p>
+                        </div>
+                      ))
+                    )}
                   </section>
                 )}
               </>
-            )}
-
-            {!isDoctor && currentAzkarBanner && (
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => setAzkarModalType(currentAzkarBanner.type)}
-                onKeyDown={e => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setAzkarModalType(currentAzkarBanner.type);
-                  }
-                }}
-                style={{
-                  marginTop: "24px",
-                  background: currentAzkarBanner.done ? "#ecfdf5" : "#fef3c7",
-                  border: currentAzkarBanner.done ? "1px solid #10b981" : "1px solid #f59e0b",
-                  color: currentAzkarBanner.done ? "#065f46" : "#92400e",
-                  padding: "12px 18px",
-                  borderRadius: "14px",
-                  fontSize: "0.9rem",
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "8px"
-                }}
-              >
-                <span>{currentAzkarBanner.text}</span>
-                <span style={{ fontSize: "0.8rem", textDecoration: "underline" }}>
-                  {currentAzkarBanner.done ? "تم التسجيل — عرض الأذكار" : "فتح الأذكار"}
-                </span>
-              </div>
-            )}
-
-            {!isDoctor && (
-              <div style={{ marginTop: "14px" }}>
-                <Challenge100TrackerWidget
-                  approvedMinutes={challenge100Stats.myMins}
-                  startDayKey={challenge100StartKey}
-                />
-              </div>
             )}
           </section>
         </>
       )}
 
-      {azkarModalType && (
+      {proofTask && (
         <div
-          role="dialog"
-          aria-modal="true"
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(15, 23, 42, 0.72)",
+            background: "rgba(5, 14, 10, 0.82)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            padding: "16px",
-            zIndex: 1000
+            zIndex: 9999,
+            padding: "16px"
           }}
-          onClick={() => setAzkarModalType(null)}
         >
           <div
             style={{
-              background: "#ffffff",
-              color: "#0f172a",
-              borderRadius: "18px",
-              maxWidth: "560px",
+              background: THEME.bgCard,
+              color: THEME.textPrimary,
+              border: `1px solid ${THEME.emerald}`,
+              borderRadius: "16px",
+              padding: "22px",
+              maxWidth: "460px",
               width: "100%",
-              maxHeight: "85vh",
-              overflowY: "auto",
-              padding: "24px",
-              boxShadow: "0 20px 50px rgba(0,0,0,0.25)"
+              boxShadow: "0 20px 50px rgba(0,0,0,0.65)"
             }}
-            onClick={e => e.stopPropagation()}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-              <h2 style={{ margin: 0, fontSize: "1.2rem" }}>
-                {azkarModalType === "sabah" ? "☀️ أذكار الصباح" : "🌙 أذكار المساء"}
-              </h2>
-              <button type="button" className="soft small" onClick={() => setAzkarModalType(null)}>
-                إغلاق
-              </button>
-            </div>
-
-            {azkarModalType === "sabah" ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px", lineHeight: "1.9", fontSize: "0.95rem" }}>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>آية الكرسي:</b> «اللَّهُ لَا إِلَهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ...» (مرة واحدة).
-                </p>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>سيد الاستغفار:</b> «اللَّهُمَّ أَنْتَ رَبِّي لَا إِلَهَ إِلَّا أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أَعُوذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أَبُوءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وَأَبُوءُ بِذَنْبِي فَاغْفِرْ لِي فَإِنَّهُ لَا يَغْفِرُ الذُّنُوبَ إِلَّا أَنْتَ».
-                </p>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>الذكر:</b> «أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ».
-                </p>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>الذكر:</b> «اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ وَإِلَيْكَ النُّشُورُ».
-                </p>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>الذكر:</b> «رَضِيتُ بِاللَّهِ رَبًّا، وَبِالْإِسْلَامِ دِينًا، وَبِمُحَمَّدٍ ﷺ نَبِيًّا» (3 مرات).
-                </p>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>الذكر:</b> «سُبْحَانَ اللَّهِ وَبِحَمْدِهِ» (100 مرة).
-                </p>
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px", lineHeight: "1.9", fontSize: "0.95rem" }}>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>آية الكرسي:</b> «اللَّهُ لَا إِلَهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ...» (مرة واحدة).
-                </p>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>الذكر:</b> «أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ».
-                </p>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>الذكر:</b> «اللَّهُمَّ بِكَ أَمْسَيْنَا، وَبِكَ أَصْبَحْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ وَإِلَيْكَ الْمَصِيرُ».
-                </p>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>الذكر:</b> «أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ» (3 مرات).
-                </p>
-                <p style={{ margin: 0, background: "#f8fafc", padding: "12px", borderRadius: "10px" }}>
-                  <b>الذكر:</b> «اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ» (10 مرات).
-                </p>
+            <h3 style={{ margin: "0 0 8px", color: THEME.emeraldBright }}>إرفاق إثبات إنجاز المهمة</h3>
+            <p style={{ margin: "0 0 14px", fontSize: "0.9rem", color: THEME.textSecondary }}>
+              المهمة: <b style={{ color: "#ffffff" }}>{proofTask.title}</b>
+            </p>
+            <label style={{ display: "block", fontSize: "0.85rem", fontWeight: "bold", marginBottom: "8px", color: THEME.gold }}>
+              صورة الإثبات (إجبارية):
+            </label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handleProofFileSelect}
+              style={{ display: "block", width: "100%", marginBottom: "12px" }}
+            />
+            {proofPreview && (
+              <div style={{ marginBottom: "14px", textAlign: "center" }}>
+                <img
+                  src={proofPreview}
+                  alt="معاينة الإثبات"
+                  style={{ maxWidth: "100%", maxHeight: "220px", borderRadius: "10px", border: `1px solid ${THEME.border}` }}
+                />
               </div>
             )}
-
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "18px", flexWrap: "wrap" }}>
-              <button type="button" className="soft" onClick={() => setAzkarModalType(null)}>
-                إغلاق
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+              <button type="button" className="soft small" style={{ background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={closeProofModal} disabled={proofSubmitting}>
+                إلغاء
               </button>
               <button
                 type="button"
-                className="primary"
-                onClick={() => completeAzkarFromModal(azkarModalType)}
+                className="primary small"
+                style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
+                onClick={confirmProofAndSubmitTask}
+                disabled={proofSubmitting || !proofFile}
               >
-                {azkarModalType === "sabah"
-                  ? "تمت قراءة أذكار الصباح (+10 نقاط)"
-                  : "تمت قراءة أذكار المساء (+10 نقاط)"}
+                {proofSubmitting ? "جارٍ الرفع..." : "تأكيد وإرسال للدكتور"}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {proofTask && (
+      {azkarModalType && (
         <div
-          role="dialog"
-          aria-modal="true"
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(15, 23, 42, 0.72)",
+            background: "rgba(5, 14, 10, 0.82)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            padding: "16px",
-            zIndex: 1000
+            zIndex: 9999,
+            padding: "16px"
           }}
-          onClick={closeProofModal}
         >
           <div
             style={{
-              background: "#ffffff",
-              color: "#0f172a",
+              background: THEME.bgCard,
+              color: THEME.textPrimary,
+              border: `1px solid ${THEME.gold}`,
               borderRadius: "18px",
-              maxWidth: "500px",
-              width: "100%",
               padding: "24px",
-              boxShadow: "0 20px 50px rgba(0,0,0,0.25)"
+              maxWidth: "540px",
+              width: "100%",
+              maxHeight: "85vh",
+              overflowY: "auto",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.65)"
             }}
-            onClick={e => e.stopPropagation()}
           >
-            <h2 style={{ margin: "0 0 6px 0", fontSize: "1.2rem" }}>إرفاق إثبات الإنجاز</h2>
-            <p style={{ margin: "0 0 14px 0", fontSize: "0.9rem", color: "#475569" }}>
-              المهمة: <b>{proofTask.title}</b> ({proofTask.subject || "عام"})
-            </p>
-            <p style={{ margin: "0 0 14px 0", fontSize: "0.85rem", color: "#b45309", background: "#fef3c7", padding: "10px 12px", borderRadius: "10px" }}>
-              إثبات الإنجاز إجباري: ارفعي صورة واضحة للي ذاكرتيه أو حليته قبل إرسال المهمة للدكتور.
-            </p>
-
-            <label style={{ display: "block", fontSize: "0.9rem", fontWeight: "bold", marginBottom: "8px" }}>
-              اختاري صورة الإثبات:
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleProofFileSelect}
-                style={{ display: "block", marginTop: "8px", width: "100%" }}
-              />
-            </label>
-
-            {proofPreview && (
-              <div style={{ marginTop: "12px", marginBottom: "14px", textAlign: "center" }}>
-                <img
-                  src={proofPreview}
-                  alt="معاينة صورة الإثبات"
-                  style={{ maxWidth: "100%", maxHeight: "220px", borderRadius: "10px", border: "1px solid #cbd5e1", objectFit: "contain" }}
-                />
-              </div>
-            )}
-
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "18px" }}>
-              <button type="button" className="soft" disabled={proofSubmitting} onClick={closeProofModal}>
-                إلغاء
+            <h3 style={{ margin: "0 0 12px", color: THEME.gold }}>
+              {azkarModalType === "sabah" ? "☀️ أذكار الصباح" : "🌙 أذكار المساء"}
+            </h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "0.92rem", lineHeight: "1.8", marginBottom: "18px", color: THEME.textSecondary }}>
+              {(azkarModalType === "sabah"
+                ? [
+                    "أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لاَ إِلَهَ إِلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ.",
+                    "اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ وَإِلَيْكَ النُّشُورُ.",
+                    "سَيِّدُ الاسْتِغْفَارِ: اللَّهُمَّ أَنْتَ رَبِّي لاَ إِلَهَ إِلاَّ أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أَعُوذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أَبُوءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وَأَبُوءُ بِذَنْبِي فَاغْفِرْ لِي فَإِنَّهُ لاَ يَغْفِرُ الذُّنُوبَ إِلاَّ أَنْتَ.",
+                    "اللَّهُمَّ عَافِنِي فِي بَدَنِي، اللَّهُمَّ عَافِنِي فِي سَمْعِي، اللَّهُمَّ عَافِنِي فِي بَصَرِي، لاَ إِلَهَ إِلاَّ أَنْتَ.",
+                    "حَسْبِيَ اللَّهُ لاَ إِلَهَ إِلاَّ هُوَ عَلَيْهِ تَوَكَّلْتُ وَهُوَ رَبُّ الْعَرْشِ الْعَظِيمِ (7 مرات)."
+                  ]
+                : [
+                    "أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لاَ إِلَهَ إِلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ.",
+                    "اللَّهُمَّ بِكَ أَمْسَيْنَا، وَبِكَ أَصْبَحْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ وَإِلَيْكَ الْمَصِيرُ.",
+                    "أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ (3 مرات).",
+                    "بِسْمِ اللَّهِ الَّذِي لاَ يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الأَرْضِ وَلاَ فِي السَّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ (3 مرات).",
+                    "اللَّهُمَّ إِنِّي أَسْأَلُكَ خَيْرَ هَذِهِ اللَّيْلَةِ، وَأَعُوذُ بِكَ مِنْ شَرِّ مَا فِيهَا وَشَرِّ مَا بَعْدَهَا."
+                  ]
+              ).map((z, idx) => (
+                <div key={idx} style={{ background: THEME.bgCardAlt, padding: "10px 12px", borderRadius: "10px", border: `1px solid ${THEME.border}` }}>
+                  {z}
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+              <button type="button" className="soft small" style={{ background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => setAzkarModalType(null)}>
+                إغلاق
               </button>
               <button
                 type="button"
-                className="primary"
-                disabled={!proofFile || proofSubmitting}
-                onClick={confirmProofAndSubmitTask}
+                className="primary small"
+                style={{ background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
+                onClick={() => completeAzkarFromModal(azkarModalType)}
               >
-                {proofSubmitting ? "جارٍ الرفع والإرسال..." : "تأكيد وإرسال للدكتور"}
+                تمت القراءة وتسجيل الأذكار (+10 نقاط)
               </button>
             </div>
           </div>
@@ -5372,41 +5561,49 @@ export default function Home() {
 
       {confirmState && (
         <div
-          role="dialog"
-          aria-modal="true"
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(15, 23, 42, 0.72)",
+            background: "rgba(5, 14, 10, 0.82)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            padding: "16px",
-            zIndex: 1000
+            zIndex: 10000,
+            padding: "16px"
           }}
-          onClick={() => { if (!confirmBusy) setConfirmState(null); }}
         >
           <div
             style={{
-              background: "#ffffff",
-              color: "#0f172a",
-              borderRadius: "18px",
-              maxWidth: "440px",
+              background: THEME.bgCard,
+              color: THEME.textPrimary,
+              border: `1px solid ${THEME.gold}`,
+              borderRadius: "16px",
+              padding: "22px",
+              maxWidth: "420px",
               width: "100%",
-              padding: "24px",
-              boxShadow: "0 20px 50px rgba(0,0,0,0.25)"
+              boxShadow: "0 20px 50px rgba(0,0,0,0.65)"
             }}
-            onClick={e => e.stopPropagation()}
           >
-            <h2 style={{ margin: "0 0 8px 0", fontSize: "1.15rem" }}>{confirmState.title}</h2>
-            <p style={{ margin: "0 0 18px 0", fontSize: "0.92rem", color: "#475569", lineHeight: "1.7" }}>
+            <h3 style={{ margin: "0 0 8px", color: THEME.gold }}>{confirmState.title}</h3>
+            <p style={{ margin: "0 0 18px", fontSize: "0.92rem", color: THEME.textSecondary, lineHeight: "1.6" }}>
               {confirmState.description}
             </p>
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-              <button type="button" className="soft" disabled={confirmBusy} onClick={() => setConfirmState(null)}>
+              <button
+                type="button"
+                className="soft small"
+                style={{ background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }}
+                disabled={confirmBusy}
+                onClick={() => setConfirmState(null)}
+              >
                 إلغاء
               </button>
-              <button type="button" className="danger" disabled={confirmBusy} onClick={executeConfirmedAction}>
+              <button
+                type="button"
+                className="danger small"
+                disabled={confirmBusy}
+                onClick={() => void executeConfirmedAction()}
+              >
                 {confirmBusy ? "جارٍ التنفيذ..." : confirmState.confirmLabel}
               </button>
             </div>
@@ -5417,36 +5614,78 @@ export default function Home() {
   );
 }
 
-function membershipStatusArabic(status?: string) {
-  if (status === "active") return "مفعّلة";
-  if (status === "pending") return "قيد المراجعة";
-  if (status === "rejected") return "مرفوضة";
-  return status || "غير محددة";
-}
-
 function Brand() {
   return (
     <div className="brand">
-      <span className="mark" style={{ background: "#0f172a", color: "#38bdf8", border: "1px solid #38bdf8" }}>ق</span>
-      <div><b>منصة تيم متابعة دكتور عمر جمال</b><small>متابعة الإنجاز والتركيز</small></div>
+      <span className="logoMark" style={{ background: THEME.emeraldDark, color: THEME.gold, border: `1px solid ${THEME.gold}` }}>ق</span>
+      <div>
+        <b style={{ color: "#ffffff" }}>تيم دكتور عمر جمال</b>
+        <small style={{ color: THEME.textMuted }}>منصة المتابعة والتركيز</small>
+      </div>
     </div>
   );
 }
+
 function Stat({ label, value }: { label: string; value: string | number }) {
-  return <div className="stat card"><small>{label}</small><b>{value}</b></div>;
+  return (
+    <div
+      className="stat"
+      style={{
+        background: THEME.bgCard,
+        border: `1px solid ${THEME.border}`,
+        color: THEME.textPrimary
+      }}
+    >
+      <small style={{ color: THEME.textMuted }}>{label}</small>
+      <b style={{ color: THEME.gold }}>{value}</b>
+    </div>
+  );
 }
+
 function Notice({ children, onDismiss }: { children: ReactNode; onDismiss?: () => void }) {
   return (
-    <div className="notice" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+    <div
+      className="notice"
+      style={{
+        background: THEME.bgCardAlt,
+        border: `1px solid ${THEME.emerald}`,
+        color: "#ffffff",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: "12px"
+      }}
+    >
       <span>{children}</span>
       {onDismiss && (
-        <button type="button" className="soft small" onClick={onDismiss}>
-          إغلاق
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="إغلاق التنبيه"
+          style={{
+            background: "transparent",
+            border: "none",
+            color: THEME.gold,
+            fontWeight: "bold",
+            cursor: "pointer",
+            fontSize: "0.95rem",
+            padding: "0 4px"
+          }}
+        >
+          ✕
         </button>
       )}
     </div>
   );
 }
+
 function Empty({ children }: { children: ReactNode }) {
-  return <p className="empty">{children}</p>;
+  return <p className="empty" style={{ color: THEME.textMuted }}>{children}</p>;
+}
+
+function membershipStatusArabic(status?: string) {
+  if (status === "active") return "مفعّلة";
+  if (status === "pending") return "قيد المراجعة";
+  if (status === "rejected") return "مرفوضة";
+  return status || "غير محددة";
 }
