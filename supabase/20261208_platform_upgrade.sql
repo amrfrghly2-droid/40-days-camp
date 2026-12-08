@@ -1,4 +1,4 @@
--- منصة دكتور عمر جمال | ترقية إضافية آمنة وقابلة لإعادة التشغيل
+-- منصة تيم متابعة دكتور عمر جمال | ترقية إضافية آمنة وقابلة لإعادة التشغيل
 -- شغّلي الملف كاملًا مرة واحدة من Supabase > SQL Editor بعد أخذ Backup.
 -- لا يحذف أي جدول أو سجل قديم، ولا يعيد إنشاء قاعدة البيانات.
 
@@ -22,7 +22,7 @@ begin
     add column if not exists proof_image_url text,
     add column if not exists proof_submitted_at timestamptz,
     add column if not exists proof_status text;
-  -- لو عمود الاعتماد جديد، نحافظ على طريقة احتساب المهام القديمة قبل الترقية.
+
   if not v_had_hours_approval then
     update public.tasks t set hours_approved=true, approved_minutes=coalesce(t.approved_minutes,t.time_spent)
     where coalesce(t.time_spent,0)>0 and (
@@ -68,28 +68,59 @@ create table if not exists public.weekly_schedule_requests (
   available_hours text not null, backlogs text, schedule_notes text, status text not null default 'pending',
   generated_plan text, created_at timestamptz not null default now()
 );
+
 create table if not exists public.discussions (
   id uuid primary key default gen_random_uuid(), camp_id uuid not null references public.camps(id) on delete cascade,
   student_id uuid not null references public.profiles(id) on delete cascade, title text not null, body text,
   created_at timestamptz not null default now()
 );
+
+-- جدول العبادات: يشمل قيام الليل والضحى مع الحفاظ على النقاط التراكمية وعدم حذفها عند زر التحديث
 create table if not exists public.ibadah_logs (
-  id uuid primary key default gen_random_uuid(), camp_id uuid references public.camps(id) on delete cascade,
-  student_id uuid not null references public.profiles(id) on delete cascade, study_day date not null,
-  fajr boolean not null default false, dhuhr boolean not null default false, asr boolean not null default false,
-  maghrib boolean not null default false, isha boolean not null default false, azkar_sabah boolean not null default false,
-  azkar_masaa boolean not null default false, quran boolean not null default false,
-  updated_at timestamptz not null default now(), unique(student_id, study_day)
+  id uuid primary key default gen_random_uuid(),
+  camp_id uuid references public.camps(id) on delete cascade,
+  student_id uuid not null references public.profiles(id) on delete cascade,
+  study_day date not null,
+  fajr boolean not null default false,
+  dhuhr boolean not null default false,
+  asr boolean not null default false,
+  maghrib boolean not null default false,
+  isha boolean not null default false,
+  qiyam_layl boolean not null default false,
+  duha boolean not null default false,
+  azkar_sabah boolean not null default false,
+  azkar_masaa boolean not null default false,
+  quran boolean not null default false,
+  cumulative_points integer not null default 0,
+  updated_at timestamptz not null default now(),
+  unique(student_id, study_day)
 );
+
+-- لوحة "خلصت مهامك النهاردة؟" العلوية لإرسال الحالة للدكتور باسم الطالب
+create table if not exists public.daily_task_checkins (
+  id uuid primary key default gen_random_uuid(),
+  camp_id uuid not null references public.camps(id) on delete cascade,
+  student_id uuid not null references public.profiles(id) on delete cascade,
+  study_day date not null default ((now() at time zone 'Africa/Cairo' - interval '5 hours')::date),
+  completion_status text not null check (completion_status in ('all_done','partial_done','not_started')),
+  doctor_points_awarded integer,
+  doctor_note text,
+  reviewed_by uuid references public.profiles(id) on delete set null,
+  reviewed_at timestamptz,
+  submitted_at timestamptz not null default now(),
+  unique(camp_id, student_id, study_day)
+);
+
 create table if not exists public.challenge_100h_settings (
   id integer primary key, start_study_day date not null, updated_at timestamptz not null default now()
 );
+
 create table if not exists public.bonus_points (
   id uuid primary key default gen_random_uuid(), camp_id uuid references public.camps(id) on delete cascade,
   student_id uuid not null references public.profiles(id) on delete cascade, points integer not null,
   reason text, created_by uuid references public.profiles(id) on delete set null, created_at timestamptz not null default now()
 );
--- لو أي جدول من الجداول دي كان موجود من نسخة سابقة بأعمدة أقل، كمّلي الأعمدة الناقصة من غير حذف بيانات.
+
 alter table public.weekly_schedule_requests
   add column if not exists camp_id uuid references public.camps(id) on delete cascade,
   add column if not exists student_id uuid references public.profiles(id) on delete cascade,
@@ -117,9 +148,12 @@ alter table public.ibadah_logs
   add column if not exists asr boolean not null default false,
   add column if not exists maghrib boolean not null default false,
   add column if not exists isha boolean not null default false,
+  add column if not exists qiyam_layl boolean not null default false,
+  add column if not exists duha boolean not null default false,
   add column if not exists azkar_sabah boolean not null default false,
   add column if not exists azkar_masaa boolean not null default false,
   add column if not exists quran boolean not null default false,
+  add column if not exists cumulative_points integer not null default 0,
   add column if not exists updated_at timestamptz default now();
 
 alter table public.challenge_100h_settings
@@ -137,7 +171,6 @@ update public.challenge_100h_settings set start_study_day = date '2026-12-05' wh
 insert into public.challenge_100h_settings(id, start_study_day)
 values (1, date '2026-12-05') on conflict (id) do nothing;
 
--- 5) الاعترافات الدراسية محفوظة في قاعدة البيانات بدل جهاز الطالب فقط.
 create table if not exists public.study_confessions (
   id uuid primary key default gen_random_uuid(),
   camp_id uuid not null references public.camps(id) on delete cascade,
@@ -171,6 +204,7 @@ alter table public.study_confessions
 create index if not exists weekly_requests_student_idx on public.weekly_schedule_requests(student_id, created_at desc);
 create index if not exists discussions_camp_idx on public.discussions(camp_id, created_at desc);
 create index if not exists ibadah_logs_student_day_idx on public.ibadah_logs(student_id, study_day desc);
+create index if not exists daily_checkins_camp_day_idx on public.daily_task_checkins(camp_id, study_day desc);
 create index if not exists tasks_student_day_idx on public.tasks(student_id, due_date);
 
 -- توسيع بيانات جلسات المذاكرة بدون المساس بالسجلات القديمة.
@@ -194,14 +228,12 @@ begin
     alter table public.study_sessions alter column status set default 'completed';
     alter table public.study_sessions alter column status set not null;
   end if;
-  -- لو مفيش حالة اعتماد قديمة، نحافظ على الساعات التاريخية للجلسات المقفولة.
   if not v_had_approval_status then
     update public.study_sessions set approval_status='approved', approved_minutes=coalesce(approved_minutes,focus_minutes)
     where ended_at is not null and coalesce(focus_minutes,0)>0;
   end if;
 end $$;
 
--- توافق أنواع التقارير القديمة مع الأنواع المستخدمة في التطبيق الحالي.
 do $$
 begin
   if to_regclass('public.student_reports') is not null then
@@ -211,7 +243,6 @@ begin
   end if;
 end $$;
 
--- 2) تقارير نهاية اليوم: سجل مستقل يحفظ التقرير وحالته ومراجعته.
 create table if not exists public.student_daily_reports (
   id uuid primary key default gen_random_uuid(),
   camp_id uuid not null references public.camps(id) on delete cascade,
@@ -234,7 +265,6 @@ create table if not exists public.student_daily_reports (
   unique (camp_id, student_id, study_day)
 );
 
--- 3) سجل تدقيق غير قابل للتعديل من المستخدمين العاديين.
 create table if not exists public.platform_audit_logs (
   id bigint generated always as identity primary key,
   actor_id uuid references public.profiles(id) on delete set null,
@@ -246,7 +276,6 @@ create table if not exists public.platform_audit_logs (
   created_at timestamptz not null default now()
 );
 
--- 4) سجل نشاط الجلسات لمراجعة الفتح والإيقاف والاستراحة والاعتماد.
 create table if not exists public.study_session_events (
   id uuid primary key default gen_random_uuid(),
   session_id uuid references public.study_sessions(id) on delete cascade,
@@ -256,7 +285,6 @@ create table if not exists public.study_session_events (
   created_at timestamptz not null default now()
 );
 
--- 6) الدعم الفني وبلاغات المشاكل.
 create table if not exists public.support_tickets (
   id uuid primary key default gen_random_uuid(),
   camp_id uuid references public.camps(id) on delete set null,
@@ -297,12 +325,26 @@ create index if not exists session_events_student_idx on public.study_session_ev
 create index if not exists confessions_camp_idx on public.study_confessions(camp_id, created_at desc);
 create index if not exists support_tickets_status_idx on public.support_tickets(status, created_at desc);
 
--- 7) سياسات الصلاحيات للجداول الجديدة.
+-- سياسات الصلاحيات للجداول الجديدة
 alter table public.student_daily_reports enable row level security;
 alter table public.platform_audit_logs enable row level security;
 alter table public.study_session_events enable row level security;
 alter table public.study_confessions enable row level security;
 alter table public.support_tickets enable row level security;
+alter table public.daily_task_checkins enable row level security;
+
+drop policy if exists daily_checkins_select_self_or_doctor on public.daily_task_checkins;
+create policy daily_checkins_select_self_or_doctor on public.daily_task_checkins for select to authenticated
+using (student_id = auth.uid() or public.is_doctor());
+drop policy if exists daily_checkins_student_upsert on public.daily_task_checkins;
+create policy daily_checkins_student_upsert on public.daily_task_checkins for insert to authenticated
+with check (student_id = auth.uid() and public.is_camp_member(camp_id, auth.uid()));
+drop policy if exists daily_checkins_student_update_own on public.daily_task_checkins;
+create policy daily_checkins_student_update_own on public.daily_task_checkins for update to authenticated
+using (student_id = auth.uid()) with check (student_id = auth.uid());
+drop policy if exists daily_checkins_doctor_update on public.daily_task_checkins;
+create policy daily_checkins_doctor_update on public.daily_task_checkins for update to authenticated
+using (public.is_doctor()) with check (public.is_doctor());
 
 drop policy if exists daily_reports_select_self_or_doctor on public.student_daily_reports;
 create policy daily_reports_select_self_or_doctor on public.student_daily_reports for select to authenticated
@@ -320,11 +362,11 @@ using (public.is_doctor()) with check (public.is_doctor());
 
 drop policy if exists audit_logs_doctor_read on public.platform_audit_logs;
 create policy audit_logs_doctor_read on public.platform_audit_logs for select to authenticated using (public.is_doctor());
--- لا توجد سياسات INSERT/UPDATE/DELETE للمستخدمين؛ الإضافة تتم من دوال موثوقة فقط.
 
 drop policy if exists session_events_self_or_doctor_read on public.study_session_events;
 create policy session_events_self_or_doctor_read on public.study_session_events for select to authenticated
 using (student_id = auth.uid() or public.is_doctor());
+
 drop policy if exists confessions_read_camp on public.study_confessions;
 create policy confessions_read_camp on public.study_confessions for select to authenticated
 using (public.is_doctor() or (is_public and public.is_camp_member(camp_id)) or student_id = auth.uid());
@@ -479,7 +521,6 @@ begin
 
   update public.tasks set approved_minutes=v_final, hours_approved=true, doctor_hours_note=null where id=p_task_id;
 
-  -- وزّعي الدقائق المعتمدة على جلسات الطالب الفعلية؛ كده كل التقارير والترتيب لها مصدر واحد.
   v_remaining := v_final;
   for v_session in
     select id, focus_minutes from public.study_sessions
@@ -496,8 +537,7 @@ begin
 end;
 $$;
 
--- 8) منع تشغيل جلستين مفتوحتين لنفس الطالب على مستوى قاعدة البيانات.
--- الجلسة المفتوحة = status active ولا يوجد ended_at.
+-- منع تشغيل جلستين مفتوحتين لنفس الطالب على مستوى قاعدة البيانات.
 create or replace function public.prevent_overlapping_active_study_sessions()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -523,7 +563,7 @@ drop trigger if exists study_sessions_no_overlap on public.study_sessions;
 create trigger study_sessions_no_overlap before insert or update of status, ended_at, student_id
 on public.study_sessions for each row execute function public.prevent_overlapping_active_study_sessions();
 
--- 9) دالة تسجيل نقاط الدكتور في سجل النقاط الأساسي مع سجل تدقيق ذري.
+-- دالة تسجيل نقاط الدكتور في سجل النقاط الأساسي مع سجل تدقيق ذري.
 create or replace function public.doctor_adjust_student_points(
   p_camp_id uuid,
   p_student_id uuid,
@@ -547,7 +587,7 @@ begin
 end;
 $$;
 
--- 10) سجل التدقيق للأحداث المهمة في الجلسات والإثباتات والنقاط.
+-- سجل التدقيق للأحداث المهمة في الجلسات والإثباتات والنقاط.
 create or replace function public.audit_platform_row_change()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -620,11 +660,9 @@ drop trigger if exists audit_support_tickets_change on public.support_tickets;
 create trigger audit_support_tickets_change after insert or update or delete on public.support_tickets
 for each row execute function public.audit_platform_row_change();
 
--- إزالة السياسات العامة القديمة التي كانت تسمح بقراءة الإثباتات بدون حساب.
 drop policy if exists proofs_public_read on storage.objects;
 drop policy if exists proofs_auth_upload on storage.objects;
 
--- 11) تخزين خاص لإثباتات المهام وصور Screen Time.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('task-proofs', 'task-proofs', false, 10485760, array['image/jpeg','image/png','image/webp'])
 on conflict (id) do update set public = false, file_size_limit = 10485760,
@@ -655,7 +693,7 @@ drop policy if exists student_report_files_delete_own_pending on storage.objects
 create policy student_report_files_delete_own_pending on storage.objects for delete to authenticated
 using (bucket_id = 'student-report-files' and (storage.foldername(name))[1] = auth.uid()::text);
 
--- التقرير اليومي: قاعدة البيانات تعيد حساب الساعات والمهام من السجلات الفعلية، مش من بيانات المتصفح.
+-- التقرير اليومي: قاعدة البيانات تعيد حساب الساعات والمهام من السجلات الفعلية.
 create or replace function public.guard_student_daily_report()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_day date; v_focus integer;
@@ -757,7 +795,6 @@ drop trigger if exists guard_student_confession_trigger on public.study_confessi
 create trigger guard_student_confession_trigger before insert or update on public.study_confessions
 for each row execute function public.guard_student_confession();
 
--- قراءة الجلسات والإثباتات تكون لصاحبها أو للدكتور، والكتابة مرتبطة بهوية الطالب.
 drop policy if exists study_sessions_self_or_doctor_read on public.study_sessions;
 create policy study_sessions_self_or_doctor_read on public.study_sessions for select to authenticated
 using (student_id = auth.uid() or public.is_doctor());
@@ -767,6 +804,7 @@ with check (student_id = auth.uid() and public.is_camp_member(camp_id, auth.uid(
 drop policy if exists study_sessions_student_update_own on public.study_sessions;
 create policy study_sessions_student_update_own on public.study_sessions for update to authenticated
 using (student_id = auth.uid()) with check (student_id = auth.uid());
+
 drop policy if exists task_submissions_self_or_doctor_read on public.task_submissions;
 create policy task_submissions_self_or_doctor_read on public.task_submissions for select to authenticated
 using (student_id = auth.uid() or public.is_doctor());
@@ -781,7 +819,6 @@ drop policy if exists points_ledger_self_or_doctor_read on public.points_ledger;
 create policy points_ledger_self_or_doctor_read on public.points_ledger for select to authenticated
 using (student_id = auth.uid() or public.is_doctor());
 
--- صلاحيات المهام الشخصية ورسائل الطالب وطلبات الإشعار.
 drop policy if exists tasks_student_insert_own on public.tasks;
 create policy tasks_student_insert_own on public.tasks for insert to authenticated
 with check (student_id = auth.uid() and public.is_camp_member(camp_id));
@@ -806,7 +843,6 @@ with check (
   and not public.is_doctor()
 );
 
--- طلب الانضمام من الطالب ومراجعته من الدكتور.
 drop function if exists public.request_camp_join(uuid, text);
 create function public.request_camp_join(p_camp_id uuid, p_application_note text default null)
 returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
@@ -870,10 +906,11 @@ grant execute on function public.request_camp_join(uuid, text) to authenticated;
 grant select, insert, update on public.weekly_schedule_requests to authenticated;
 grant select, insert, update on public.discussions to authenticated;
 grant select, insert, update on public.ibadah_logs to authenticated;
+grant select, insert, update on public.daily_task_checkins to authenticated;
 grant select, insert, update, delete on public.bonus_points to authenticated;
 grant select, insert, update, delete on public.challenge_100h_settings to authenticated;
 
--- ترتيب الساعات يعتمد على الوقت المعتمد فقط، وليس المؤقت المفتوح أو المعلّق.
+-- ترتيب الساعات يعتمد على الوقت المعتمد والنقاط التراكمية المحفوظة.
 create or replace function public.get_camp_leaderboard(p_camp_id uuid)
 returns table (
   student_id uuid,
@@ -925,7 +962,6 @@ begin
 end;
 $$;
 
--- 12) صلاحيات تنفيذ الدالة.
 grant execute on function public.doctor_adjust_student_points(uuid, uuid, integer, text) to authenticated;
 grant execute on function public.doctor_approve_study_session(uuid, integer) to authenticated;
 grant execute on function public.doctor_approve_task_hours(uuid, integer) to authenticated;
@@ -934,6 +970,3 @@ grant select on public.platform_audit_logs to authenticated;
 grant select on public.study_session_events to authenticated;
 grant select, insert, update on public.study_confessions to authenticated;
 grant select, insert, update on public.support_tickets to authenticated;
-
--- ملحوظة: لا يتم تعديل الساعات التاريخية ولا حذفها. الساعات المعتمدة تُقرأ من
--- approval_status='approved' وapproved_minutes، والساعات المعلقة تظل منفصلة.
