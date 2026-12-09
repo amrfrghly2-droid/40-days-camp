@@ -1226,6 +1226,25 @@ export default function Home() {
 
     const syncHeartbeatToDb = async () => {
       if (!supabase || !session?.user?.id || !activeTimerTaskId) return;
+
+      // حماية إضافية: إذا أصبحت المهمة مكتملة من أي نافذة/جهاز، لا نرسل heartbeat جديدًا.
+      const { data: timerTaskRow } = await supabase
+        .from("tasks")
+        .select("completed")
+        .eq("id", activeTimerTaskId)
+        .maybeSingle();
+      if (timerTaskRow?.completed) {
+        const finishedTask = tasks.find(t => t.id === activeTimerTaskId);
+        await finalizeExistingTimer(
+          activeTimerTaskId,
+          Number(finishedTask?.time_spent) || 0,
+          activeLiveSessionId
+        );
+        setMessage("المهمة مكتملة؛ تم إيقاف المؤقت ومنع احتساب وقت إضافي.");
+        await refresh();
+        return;
+      }
+
       const savedTimer = localStorage.getItem("qemma_active_task_timer");
       let totalSec = taskSeconds;
       let sessionRunSec = 0;
@@ -2496,6 +2515,16 @@ export default function Home() {
 
     setProofSubmitting(true);
     try {
+      // إيقاف مؤقت المهمة فور إرسال إثبات إنجازها، قبل تحديث completed.
+      // يمنع استمرار heartbeat في احتساب وقت بعد إنهاء المهمة.
+      if (activeTimerTaskId === proofTask.id) {
+        await finalizeExistingTimer(
+          proofTask.id,
+          Number(proofTask.time_spent) || 0,
+          activeLiveSessionId
+        );
+      }
+
       const ext = (proofFile.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
       const filePath = `${session.user.id}/${proofTask.id}-${Date.now()}.${ext}`;
 
