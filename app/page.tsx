@@ -2887,6 +2887,13 @@ export default function Home() {
       return minutesByStudent[uid];
     };
 
+    // Include every active camp member, even before their first approved study session,
+    // so the challenge leaderboard always shows the full participant list.
+    members.forEach((member: any) => {
+      const uid = member?.student_id;
+      if (uid) ensureEntry(uid, member?.student?.full_name);
+    });
+
     const seenChallengeSessionIds = new Set<string>();
     const approvedSessionMinsByStudent: Record<string, number> = {};
     liveSessions.forEach(s => {
@@ -5252,6 +5259,7 @@ export default function Home() {
                     myRankPosition={challenge100Stats.myRankPosition}
                     myTodayStudyDayMinutes={challenge100Stats.myTodayStudyDayMinutes}
                     myCumulativePoints={challenge100Stats.myCumulativePoints}
+                    studentId={session?.user?.id || profile?.id || ""}
                     onSetFirstBreaker={handleSetFirstBreaker}
                     onResetChallengeWindow={handleReset100ChallengeWindow}
                     onSubmitToDoctor={handleSubmitToDoctor}
