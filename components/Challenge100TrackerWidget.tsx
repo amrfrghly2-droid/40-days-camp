@@ -42,9 +42,17 @@ export type SubmitToDoctorPayload = {
 export interface Challenge100TrackerWidgetProps {
   approvedMinutes?: number;
   startDayKey?: string;
+  challenge100StartKey?: string;
+  currentStudyDayKey?: string;
   auditLogs?: AuditLogEntry[];
   elapsedDays?: number;
   totalDays?: number;
+  remainingDays?: number;
+  targetHours?: number;
+  breakerName?: string;
+  myTodayStudyDayMinutes?: number;
+  myCumulativePoints?: number;
+  onResetChallengeWindow?: () => Promise<void> | void;
   myHours?: string | number;
   myRemainingHours?: string | number;
   myPct?: number;
@@ -133,9 +141,17 @@ function getSessionStatusLabel(session: Challenge100SessionItem): {
 export function Challenge100TrackerWidget({
   approvedMinutes,
   startDayKey = "2026-12-08",
+  challenge100StartKey,
+  currentStudyDayKey,
   auditLogs = [],
   elapsedDays,
   totalDays,
+  remainingDays,
+  targetHours,
+  breakerName,
+  myTodayStudyDayMinutes,
+  myCumulativePoints,
+  onResetChallengeWindow,
   myHours,
   myRemainingHours,
   myPct,
@@ -152,7 +168,11 @@ export function Challenge100TrackerWidget({
   studentId,
   onSubmitToDoctor,
 }: Challenge100TrackerWidgetProps) {
-  const currentDayKey = useMemo(() => getStudyDayKey(new Date()), []);
+  const effectiveCurrentDayKey = currentStudyDayKey || getStudyDayKey(new Date());
+  const effectiveStartDayKey = challenge100StartKey || startDayKey;
+  const effectiveTodayMinutes = myTodayStudyDayMinutes ?? todayStudyDayMinutes;
+  const effectiveCumulativePoints = myCumulativePoints ?? cumulativePoints;
+  const currentDayKey = effectiveCurrentDayKey;
 
   const [composerOpen, setComposerOpen] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string>("");
@@ -194,8 +214,8 @@ export function Challenge100TrackerWidget({
   );
 
   const todayStats = useMemo(
-    () => formatExactMinutesAndHours(todayStudyDayMinutes),
-    [todayStudyDayMinutes]
+    () => formatExactMinutesAndHours(effectiveTodayMinutes),
+    [effectiveTodayMinutes]
   );
 
   const earnedBadges = useMemo(
@@ -364,6 +384,29 @@ export function Challenge100TrackerWidget({
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          {isDoctor && onResetChallengeWindow && (
+            <button
+              type="button"
+              onClick={() => {
+                const confirmed = typeof window !== "undefined"
+                  ? window.confirm("هل تريد إعادة ضبط بداية تحدي الـ100 ساعة؟")
+                  : false;
+                if (confirmed) void onResetChallengeWindow();
+              }}
+              style={{
+                padding: "7px 12px",
+                borderRadius: "999px",
+                border: "1px solid rgba(248, 113, 113, 0.45)",
+                background: "rgba(248, 113, 113, 0.12)",
+                color: "#FCA5A5",
+                fontSize: "0.78rem",
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              إعادة ضبط التحدي
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -567,7 +610,7 @@ export function Challenge100TrackerWidget({
         </span>
         <span>
           🏆 <strong>النقاط التراكمية:</strong>{" "}
-          <span style={{ color: "#F5B942", fontWeight: 800 }}>{cumulativePoints} نقطة</span>
+          <span style={{ color: "#F5B942", fontWeight: 800 }}>{effectiveCumulativePoints} نقطة</span>
         </span>
       </div>
 
