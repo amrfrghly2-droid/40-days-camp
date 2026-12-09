@@ -614,6 +614,62 @@ export function Challenge100TrackerWidget({
         </span>
       </div>
 
+      <div
+        style={{
+          marginTop: "16px",
+          padding: "14px",
+          borderRadius: "14px",
+          background: "rgba(7, 18, 14, 0.78)",
+          border: "1px solid rgba(245, 185, 66, 0.30)",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
+          <div style={{ color: "#F5B942", fontWeight: 900, fontSize: "0.98rem" }}>🏆 ترتيب المتسابقين — تحدي 100 ساعة</div>
+          <span style={{ color: "#94A3B8", fontSize: "0.76rem" }}>{orderedRanked.length} مشترك</span>
+        </div>
+        {orderedRanked.length === 0 ? (
+          <div style={{ color: "#94A3B8", fontSize: "0.84rem", textAlign: "center", padding: "16px 8px" }}>
+            لم تُسجّل ساعات معتمدة في التحدي حتى الآن.
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {orderedRanked.map((st, idx) => {
+              const position = st.rankPosition ?? idx + 1;
+              const isMe = Boolean(studentId && st.studentId === studentId);
+              const medal = position === 1 ? "🥇" : position === 2 ? "🥈" : position === 3 ? "🥉" : `#${position}`;
+              const progress = Math.max(0, Math.min(100, Number(st.pct) || 0));
+              const wholeHours = Math.floor((Number(st.totalMins) || 0) / 60);
+              const remainingMinutes = Math.max(0, Math.round((Number(st.totalMins) || 0) - wholeHours * 60));
+              return (
+                <div
+                  key={st.studentId}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "11px",
+                    background: isMe ? "rgba(16, 185, 129, 0.13)" : "rgba(15, 23, 42, 0.58)",
+                    border: isMe ? "1px solid rgba(16, 185, 129, 0.55)" : "1px solid rgba(148, 163, 184, 0.14)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "9px", minWidth: 0 }}>
+                      <span style={{ minWidth: "34px", color: position <= 3 ? "#FBBF24" : "#94A3B8", fontWeight: 900, textAlign: "center" }}>{medal}</span>
+                      <strong style={{ color: isMe ? "#6EE7B7" : "#F8FAFC", fontSize: "0.86rem" }}>{st.name || "طالبة"}{isMe ? " (أنتِ)" : ""}</strong>
+                      {st.reached100 && <span style={{ color: "#FBBF24", fontSize: "0.72rem", fontWeight: 800 }}>أتمّت 100 ساعة 🎉</span>}
+                    </div>
+                    <span style={{ color: "#34D399", fontWeight: 900, fontSize: "0.82rem", whiteSpace: "nowrap" }}>
+                      {wholeHours} س {remainingMinutes} د · {progress}%
+                    </span>
+                  </div>
+                  <div style={{ height: "6px", borderRadius: "99px", background: "rgba(148, 163, 184, 0.16)", overflow: "hidden", marginTop: "8px" }}>
+                    <div style={{ width: `${progress}%`, height: "100%", borderRadius: "99px", background: "linear-gradient(90deg, #10B981, #F5B942)" }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {sessions.length > 0 && (
         <div
           style={{
