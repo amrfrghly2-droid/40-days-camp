@@ -5362,7 +5362,11 @@ export default function Home() {
                       myRankPosition={challenge100Stats.myRankPosition}
                       todayStudyDayMinutes={challenge100Stats.myTodayStudyDayMinutes}
                       cumulativePoints={challenge100Stats.myCumulativePoints}
-                      sessions={liveSessions}
+                      sessions={liveSessions.map((s) => ({
+                        ...s,
+                        id: String(s.id ?? ""),
+                        minutes: Math.max(0, Math.floor(Number(s.minutes ?? s.focus_minutes ?? 0) || 0)),
+                      }))}
                       onSubmitToDoctor={handleSubmitToDoctor}
                     />
                   </section>
