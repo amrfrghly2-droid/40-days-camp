@@ -3278,6 +3278,68 @@ export default function Home() {
         minHeight: "100vh"
       }}
     >
+      <style>{`
+        .mobileBottomNav { display: none; }
+        @media (max-width: 900px) {
+          html, body { max-width: 100%; overflow-x: hidden; }
+          main.appShell { display: block !important; width: 100%; min-width: 0; }
+          main.appShell > .sidebar { display: none !important; }
+          main.appShell > .content {
+            display: block !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            margin: 0 !important;
+            padding: 14px 12px calc(104px + env(safe-area-inset-bottom)) !important;
+            box-sizing: border-box !important;
+          }
+          main.appShell .pageHead { gap: 10px; flex-wrap: wrap; }
+          main.appShell .pageHead h1 { font-size: clamp(1.15rem, 5vw, 1.65rem); line-height: 1.5; }
+          .mobileBottomNav {
+            display: flex !important;
+            position: fixed;
+            z-index: 9999;
+            right: 0;
+            left: 0;
+            bottom: 0;
+            width: 100%;
+            max-width: 100%;
+            box-sizing: border-box;
+            gap: 7px;
+            padding: 9px 10px calc(9px + env(safe-area-inset-bottom));
+            overflow-x: auto;
+            overflow-y: hidden;
+            white-space: nowrap;
+            direction: rtl;
+            background: rgba(7, 18, 14, 0.97);
+            border-top: 1px solid #1e4235;
+            box-shadow: 0 -8px 24px rgba(0,0,0,0.28);
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: thin;
+          }
+          .mobileBottomNav button {
+            flex: 0 0 auto;
+            min-height: 43px;
+            padding: 9px 13px;
+            border: 1px solid #1e4235;
+            border-radius: 12px;
+            background: #0b1a15;
+            color: #a7f3d0;
+            font: inherit;
+            font-size: 0.82rem;
+            font-weight: 700;
+            white-space: nowrap;
+            cursor: pointer;
+            touch-action: manipulation;
+          }
+          .mobileBottomNav button.mobileNavActive {
+            background: rgba(16, 185, 129, 0.24);
+            color: #ffffff;
+            border-color: #fbbf24;
+            box-shadow: inset 0 -2px 0 #fbbf24;
+          }
+        }
+      `}</style>
       {!supabase ? (
         <section className="auth card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
           <h1>ربط المنصة مطلوب</h1>
@@ -3456,6 +3518,51 @@ export default function Home() {
               <button type="button" className="logout" onClick={logout}>تسجيل الخروج</button>
             </div>
           </aside>
+
+          <nav className="mobileBottomNav" aria-label="قائمة أقسام المنصة">
+            {(isDoctor ? [
+              ["home", "الرئيسية"],
+              ["doctor_ai", "لوحة AI"],
+              ["daily_report", "تقرير اليوم"],
+              ["smart_analytics", "ملفات الطلاب"],
+              ["challenge_100", "تحدي 100 ساعة"],
+              ["confessions_tab", "كرسي الاعتراف"],
+              ["doctor_inbox", "الرسائل"],
+              ["requests", "طلبات الانضمام"],
+              ["reviews", "مراجعة الإنجاز"],
+              ["live_room", "غرفة المذاكرة"],
+              ["discussions", "المناقشات"],
+              ["competitions", "لوحة الشرف"],
+              ["announcements", "الإعلانات"]
+            ] : [
+              ["home", "الرئيسية"],
+              ["tasks", "جدول المهام"],
+              ["subject_progress", "تقدم المواد"],
+              ["submission", "إثبات الإنجاز"],
+              ["today_tomorrow_plan", "إنجاز اليوم"],
+              ["analytics_dashboard", "تقارير الأداء"],
+              ["backlog_plan", "التراكمات"],
+              ["ibadah", "جدول العبادات"],
+              ["live_room", "غرفة المذاكرة"],
+              ["discussions", "المناقشات"],
+              ["reports", "تقارير الأداء"],
+              ["challenge_100", "تحدي 100 ساعة"],
+              ["confessions_tab", "كرسي الاعتراف"],
+              ["competitions", "لوحة الشرف"],
+              ["notifications", "الإشعارات"],
+              ["profile", "ملفي الشخصي"]
+            ]).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={tab === id ? "mobileNavActive" : ""}
+                aria-current={tab === id ? "page" : undefined}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
 
           <section className="content">
             <header
