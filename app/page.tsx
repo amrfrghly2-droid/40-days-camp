@@ -1264,6 +1264,60 @@ export default function Home() {
     };
   }, [session?.user?.id]);
 
+  // تحديث مستقل لغرفة المذاكرة: يسحب الجلسات النشطة الآمنة لكل أعضاء المعسكر كل 5 ثوانٍ.
+  // هذا لا يعيد تحميل كل بيانات المنصة ولا يعتمد على بث تغييرات الصفوف المحجوبة بسياسات RLS.
+  useEffect(() => {
+    if (!supabase || !session?.user?.id || !camp?.id) return;
+    let cancelled = false;
+    let inFlight = false;
+
+    const refreshActiveStudyRoom = async () => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
+      try {
+        const { data, error } = await supabase.rpc("get_camp_active_study_sessions", {
+          p_camp_id: camp.id
+        });
+        if (cancelled || error || !Array.isArray(data)) {
+          if (error) console.error("تعذر تحديث غرفة المذاكرة:", error.message);
+          return;
+        }
+
+        const activeRows = data.map((row: any) => ({
+          ...row,
+          id: String(row.id),
+          minutes: Math.max(0, Math.floor(Number(row.focus_minutes) || 0)),
+          student: { full_name: row.full_name || "طالبة" }
+        }));
+        const activeIds = new Set(activeRows.map((row: any) => String(row.id)));
+
+        setLiveSessions((previous: Row[]) => {
+          // احتفظ بكل الجلسات التاريخية، واحذف فقط الجلسات التي كانت نشطة وأصبحت بلا نبضة حديثة.
+          const retained = previous.filter((row: Row) => {
+            const isOpen = row.status === "active" && !row.ended_at;
+            return !isOpen || activeIds.has(String(row.id));
+          });
+          const byId = new Map<string, Row>();
+          retained.forEach((row: Row) => byId.set(String(row.id), row));
+          activeRows.forEach((row: Row) => {
+            const id = String(row.id);
+            byId.set(id, { ...(byId.get(id) || {}), ...row });
+          });
+          return Array.from(byId.values());
+        });
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void refreshActiveStudyRoom();
+    const roomTimer = window.setInterval(() => void refreshActiveStudyRoom(), 5 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(roomTimer);
+    };
+  }, [session?.user?.id, camp?.id]);
+
   useEffect(() => {
     if (!supabase || !session?.user?.id || !activeTimerTaskId) return;
 
@@ -1790,9 +1844,11 @@ export default function Home() {
     const savedEndMs = startMs + savedMinutes * 60000;
 
     if (sessionRow.ended_at || sessionRow.status === "completed" || sessionRow.status === "paused") {
+      // وقت الجلسة المغلقة يُستخرج من طابعَي البداية والنهاية الموثقين من قاعدة البيانات.
+      // لا نسمح لقيمة focus_minutes القديمة الأقل من المدة الفعلية أن تقصّ الساعات التاريخية.
       const recordedEndMs = sessionRow.ended_at ? Date.parse(sessionRow.ended_at) : savedEndMs;
       const safeEndMs = Math.min(Number.isFinite(recordedEndMs) ? recordedEndMs : savedEndMs, hardCapEndMs);
-      return { startMs, endMs: savedMinutes > 0 ? Math.min(safeEndMs, savedEndMs) : safeEndMs };
+      return { startMs, endMs: Math.max(startMs, safeEndMs) };
     }
 
     const nowMs = getAuthoritativeNow().getTime();
@@ -1800,8 +1856,10 @@ export default function Home() {
     let trustedEndMs = savedEndMs;
     if (Number.isFinite(pingMs)) {
       const pingAgeMs = nowMs - pingMs;
-      if (pingAgeMs >= -30000 && pingAgeMs <= 2 * 60 * 1000) {
-        trustedEndMs = Math.max(trustedEndMs, Math.min(nowMs, pingMs + 90 * 1000, hardCapEndMs));
+      // نبضة كل 45 ثانية: نعرض الوقت حتى الآن ما دامت النبضة حديثة،
+      // ونتوقف عند آخر نبضة + 60 ثانية إذا انقطع الاتصال لتجنب التضخم.
+      if (pingAgeMs >= -30000 && pingAgeMs <= 90 * 1000) {
+        trustedEndMs = Math.max(trustedEndMs, Math.min(nowMs, pingMs + 60 * 1000, hardCapEndMs));
       }
     }
     return { startMs, endMs: Math.min(hardCapEndMs, Math.max(startMs, trustedEndMs)) };
