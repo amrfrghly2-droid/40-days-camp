@@ -1026,17 +1026,16 @@ export default function Home() {
           supabase.from("notifications").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
           supabase.from("student_reports").select("*").eq("student_id", userId),
           supabase.from("discussions").select("*").eq("camp_id", selectedCamp.id).order("created_at", { ascending: false }),
-          supabase.from("study_sessions").select("*").eq("camp_id", selectedCamp.id).order("started_at", { ascending: false }),
+          supabase.rpc("get_camp_public_study_activity", { p_camp_id: selectedCamp.id }),
           supabase.from("profiles").select("id, full_name")
         ]);
 
-        let allSessionsRows: any[] = Array.isArray(liveRaw.data) ? [...liveRaw.data] : [];
-        try {
-          const rpcSess = await supabase.rpc("get_camp_study_sessions", { p_camp_id: selectedCamp.id });
-          if (!rpcSess.error && Array.isArray(rpcSess.data) && rpcSess.data.length > allSessionsRows.length) {
-            allSessionsRows = rpcSess.data;
-          }
-        } catch (_e) {}
+        // This RPC exposes only group-safe study activity fields to active camp members.
+        const allSessionsRows: any[] = Array.isArray(liveRaw.data) ? [...liveRaw.data] : [];
+        if (liveRaw.error) {
+          console.error("تعذر تحميل نشاط المذاكرة الجماعي:", liveRaw.error.message);
+          setMessage("تعذر تحميل غرفة المذاكرة الجماعية. تأكدي من تشغيل تحديث قاعدة البيانات.");
+        }
 
         let allTasksRows: any[] = Array.isArray(t.data) ? [...t.data] : [];
         try {
@@ -1229,6 +1228,7 @@ export default function Home() {
       if (!supabase || !session?.user?.id || !activeTimerTaskId) return;
       const savedTimer = localStorage.getItem("qemma_active_task_timer");
       let totalSec = taskSeconds;
+      let sessionRunSec = 0;
       let sessId = activeLiveSessionId;
       if (savedTimer) {
         try {
@@ -1236,6 +1236,7 @@ export default function Home() {
           if (parsed?.taskId === activeTimerTaskId && parsed?.startedAt) {
             const baseSec = typeof parsed.baseSeconds === "number" ? parsed.baseSeconds : 0;
             const runSec = Math.min(MAX_SINGLE_SESSION_SECONDS, Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000)));
+            sessionRunSec = runSec;
             totalSec = baseSec + runSec;
           }
           if (parsed?.sessionId && !sessId) {
@@ -1244,41 +1245,44 @@ export default function Home() {
         } catch (_e) {}
       }
       const totalMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(totalSec / 60)));
+      const sessionMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(sessionRunSec / 60)));
       await supabase.from("tasks").update({ time_spent: totalMins }).eq("id", activeTimerTaskId);
 
       const activeTask = tasks.find(t => t.id === activeTimerTaskId);
       const nowIso = new Date().toISOString();
       if (sessId) {
-        await supabase
+        const { error: heartbeatError } = await supabase
           .from("study_sessions")
           .update({
-            focus_minutes: totalMins,
-            ended_at: nowIso,
+            focus_minutes: sessionMins,
+            ended_at: null,
             status: "active",
             last_ping_at: nowIso,
-            session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"} (${formatDurationHoursMins(totalMins)})`
+            session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"} (${formatDurationHoursMins(sessionMins)})`
           })
           .eq("id", sessId);
+        if (heartbeatError) console.error("تعذر تحديث جلسة المذاكرة:", heartbeatError.message);
       } else if (camp?.id) {
-        const { data: created } = await supabase
+        const { data: created, error: createError } = await supabase
           .from("study_sessions")
           .insert({
             camp_id: camp.id,
             student_id: session.user.id,
             subject: activeTask?.subject || "مهمة شخصية",
-            focus_minutes: totalMins,
+            focus_minutes: sessionMins,
             status: "active",
             started_at: nowIso,
-            ended_at: nowIso,
+            ended_at: null,
             study_day: getStudyDayKey(new Date()),
             last_ping_at: nowIso,
             session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
           })
           .select("id")
           .maybeSingle();
+        if (createError) console.error("تعذر إنشاء جلسة المذاكرة:", createError.message);
         if (created?.id) setActiveLiveSessionId(created.id);
       }
-      await recordSessionEvent("heartbeat", activeTimerTaskId, sessId, totalMins);
+      await recordSessionEvent("heartbeat", activeTimerTaskId, sessId, sessionMins);
     };
 
     const intervalId = window.setInterval(() => {
@@ -1684,13 +1688,13 @@ export default function Home() {
     setMessage(`تم استيراد ${imported.length} مهام مكتملة إلى قسم [إنجاز اليوم] — يمكنك إضافة الكتب وعدد الأسئلة بدقة.`);
   }
 
+  // Study time is counted automatically from the session record.
+  // Task-proof approval remains separate and does not gate study hours.
   function getSessionApprovedMinutes(sessionRow: Row): number {
-    const sid = sessionRow?.id;
-    const rawMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(sessionRow?.focus_minutes) || 0)));
-    if (sid && approvedSessionMinsMap[sid] !== undefined) {
-      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Number(approvedSessionMinsMap[sid]) || rawMins));
-    }
-    return rawMins;
+    return Math.min(
+      MAX_SINGLE_SESSION_MINUTES,
+      Math.max(0, Math.floor(Number(sessionRow?.focus_minutes) || 0))
+    );
   }
 
   function getTaskRecordedMinutes(taskRow: Row): number {
@@ -1847,13 +1851,20 @@ export default function Home() {
         map[uid].name = resolvedName;
       }
 
-      const approvedSavedMins = getSessionApprovedMinutes(s);
-      const liveElapsedMins =
-        isOpen && uid === session?.user?.id && activeTimerTaskId
-          ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.floor(taskSeconds / 60))
-          : 0;
+      const savedFocusMins = getSessionApprovedMinutes(s);
+      let liveElapsedMins = 0;
+      if (isOpen && !Number.isNaN(startedMs)) {
+        const pingMs = s.last_ping_at ? new Date(s.last_ping_at).getTime() : startedMs;
+        const freshUntilMs = Math.min(Date.now(), pingMs + 90 * 1000);
+        if (freshUntilMs >= startedMs && Date.now() - pingMs <= 2 * 60 * 1000) {
+          liveElapsedMins = Math.min(
+            MAX_SINGLE_SESSION_MINUTES,
+            Math.floor((freshUntilMs - startedMs) / 60000)
+          );
+        }
+      }
 
-      const effectiveMins = Math.max(approvedSavedMins, liveElapsedMins);
+      const effectiveMins = Math.max(savedFocusMins, liveElapsedMins);
       map[uid].totalMins += effectiveMins;
     });
 
@@ -2714,12 +2725,15 @@ export default function Home() {
       const startedAtMs = s.started_at ? new Date(s.started_at).getTime() : 0;
       if (!startedAtMs || Number.isNaN(startedAtMs)) return;
 
-      const ageMs = Date.now() - startedAtMs;
-      if (ageMs < 0 || ageMs > MAX_LIVE_AGE_MS) return;
+      const pingMs = s.last_ping_at ? new Date(s.last_ping_at).getTime() : startedAtMs;
+      const nowMs = Date.now();
+      const ageMs = nowMs - startedAtMs;
+      if (ageMs < 0 || ageMs > MAX_LIVE_AGE_MS || nowMs - pingMs > 2 * 60 * 1000) return;
 
+      const safeNowMs = Math.min(nowMs, pingMs + 90 * 1000);
       const baseMins = Number(s.focus_minutes) || 0;
-      const runMins = Math.floor(ageMs / 60000);
-      const curMins = Math.max(baseMins, runMins);
+      const runMins = Math.floor(Math.max(0, safeNowMs - startedAtMs) / 60000);
+      const curMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(baseMins, runMins));
 
       activeMap.set(uid, {
         id: uid,
@@ -5046,7 +5060,7 @@ export default function Home() {
                                   </b>
                                 </div>
                                 <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                                  <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold }}>معتمد: {formatDurationHoursMins(info.totalMins)}</span>
+                                  <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold }}>مسجل تلقائيًا: {formatDurationHoursMins(info.totalMins)}</span>
                                   {isDoctor && (() => {
                                     const unapprovedSess = liveSessions.find(
                                       (ls: any) =>
