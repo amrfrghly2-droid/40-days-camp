@@ -111,8 +111,11 @@ create table if not exists public.daily_task_checkins (
   unique(camp_id, student_id, study_day)
 );
 
+-- إعدادات تحدي الـ 100 ساعة (متوافق مع عمود id سواء كان uuid أو integer)
 create table if not exists public.challenge_100h_settings (
-  id integer primary key, start_study_day date not null, updated_at timestamptz not null default now()
+  id uuid primary key default gen_random_uuid(),
+  start_study_day date not null,
+  updated_at timestamptz not null default now()
 );
 
 create table if not exists public.bonus_points (
@@ -168,8 +171,27 @@ begin
 end $$;
 
 update public.challenge_100h_settings set start_study_day = date '2026-12-05' where start_study_day is null;
-insert into public.challenge_100h_settings(id, start_study_day)
-values (1, date '2026-12-05') on conflict (id) do nothing;
+
+-- إدراج السجل الافتراضي لتحدي الـ 100 ساعة بما يتوافق مع نوع عمود id الموجود في الجدول
+do $$
+declare
+  v_id_type text;
+begin
+  select data_type into v_id_type
+  from information_schema.columns
+  where table_schema = 'public'
+    and table_name = 'challenge_100h_settings'
+    and column_name = 'id';
+
+  if not exists (select 1 from public.challenge_100h_settings) then
+    if v_id_type = 'uuid' then
+      insert into public.challenge_100h_settings (id, start_study_day)
+      values ('00000000-0000-0000-0000-000000000001'::uuid, date '2026-12-05');
+    elsif v_id_type in ('integer', 'bigint', 'smallint') then
+      execute 'insert into public.challenge_100h_settings (id, start_study_day) values (1, date ''2026-12-05'')';
+    end if;
+  end if;
+end $$;
 
 create table if not exists public.study_confessions (
   id uuid primary key default gen_random_uuid(),
@@ -421,7 +443,7 @@ drop trigger if exists guard_student_task_edits_trigger on public.tasks;
 create trigger guard_student_task_edits_trigger before insert or update on public.tasks
 for each row execute function public.guard_student_task_edits();
 
--- وقت الجلسة بيتحسب من توقيت قاعدة البيانات، ومش من الرقم اللي المتصفح يبعتُه.
+-- وقت الجلسة بيتحسب من توقيت قاعدة البيانات، ومش من الرقم اللي المتصفح يبعتُه (حد أقصى 300 دقيقة = 5 ساعات).
 create or replace function public.guard_study_session_student_edits()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_minutes integer;
@@ -459,12 +481,12 @@ begin
   end if;
   if new.status not in ('active','paused','completed') then raise exception 'حالة الجلسة غير صحيحة.'; end if;
   if old.ended_at is null and new.status = 'active' and new.ended_at is null then
-    v_minutes := least(120, greatest(0, floor(extract(epoch from (now() - old.started_at)) / 60)::integer));
+    v_minutes := least(300, greatest(0, floor(extract(epoch from (now() - old.started_at)) / 60)::integer));
     new.focus_minutes := v_minutes;
     new.ended_at := null;
   elsif old.ended_at is null then
     new.ended_at := now();
-    v_minutes := least(120, greatest(0, floor(extract(epoch from (new.ended_at - old.started_at)) / 60)::integer));
+    v_minutes := least(300, greatest(0, floor(extract(epoch from (new.ended_at - old.started_at)) / 60)::integer));
     new.focus_minutes := v_minutes;
     if new.status = 'active' then new.status := 'paused'; end if;
   else
@@ -478,7 +500,7 @@ drop trigger if exists guard_study_session_student_edits_trigger on public.study
 create trigger guard_study_session_student_edits_trigger before insert or update on public.study_sessions
 for each row execute function public.guard_study_session_student_edits();
 
--- الدكتور يعتمد الجلسة بعد ما السيرفر يحسب مدتها الفعلية.
+-- الدكتور يعتمد الجلسة بعد ما السيرفر يحسب مدتها الفعلية (حد أقصى 300 دقيقة = 5 ساعات).
 create or replace function public.doctor_approve_study_session(p_session_id uuid, p_minutes_override integer default null)
 returns integer language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_session public.study_sessions%rowtype; v_elapsed integer; v_final integer;
@@ -487,15 +509,15 @@ begin
   select * into v_session from public.study_sessions where id = p_session_id for update;
   if not found then raise exception 'جلسة المذاكرة مش موجودة.'; end if;
   if v_session.ended_at is null then raise exception 'اقفلي الجلسة الأول قبل اعتمادها.'; end if;
-  v_elapsed := least(120, greatest(0, floor(extract(epoch from (v_session.ended_at - v_session.started_at))/60)::integer));
+  v_elapsed := least(300, greatest(0, floor(extract(epoch from (v_session.ended_at - v_session.started_at))/60)::integer));
   v_final := coalesce(p_minutes_override, least(v_elapsed, greatest(0, coalesce(v_session.focus_minutes,0))));
-  if v_final < 0 or v_final > v_elapsed or v_final > 120 then raise exception 'عدد الدقائق المعتمدة أكبر من مدة الجلسة الفعلية.'; end if;
+  if v_final < 0 or v_final > v_elapsed or v_final > 300 then raise exception 'عدد الدقائق المعتمدة أكبر من مدة الجلسة الفعلية أو الحد الأقصى (300 دقيقة).'; end if;
   update public.study_sessions set approval_status='approved', approved_minutes=v_final, reviewed_at=now(), reviewed_by=auth.uid() where id=p_session_id;
   return v_final;
 end;
 $$;
 
--- اعتماد ساعات المهمة من جلساتها المسجلة، مع سقف زمني واضح.
+-- اعتماد ساعات المهمة من جلساتها المسجلة، مع سقف زمني 300 دقيقة (5 ساعات).
 create or replace function public.doctor_approve_task_hours(p_task_id uuid, p_minutes_override integer default null)
 returns integer language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -510,14 +532,14 @@ begin
   select * into v_task from public.tasks where id=p_task_id for update;
   if not found then raise exception 'المهمة مش موجودة.'; end if;
   if v_task.student_id is null then raise exception 'المهمة دي عامة لكل الطلاب؛ اعتمدي وقت كل طالب من جلساته بشكل منفصل.'; end if;
-  select coalesce(sum(least(120, greatest(0, focus_minutes))),0)::integer into v_available
+  select coalesce(sum(least(300, greatest(0, focus_minutes))),0)::integer into v_available
   from public.study_sessions where task_id=p_task_id and ended_at is not null
     and status in ('paused','completed') and approval_status <> 'rejected';
   if v_available = 0 and v_task.created_at < timestamptz '2026-12-08 00:00:00+02' then
-    v_available := least(120, greatest(0, coalesce(v_task.time_spent,0)));
+    v_available := least(300, greatest(0, coalesce(v_task.time_spent,0)));
   end if;
   v_final := coalesce(p_minutes_override, v_available);
-  if v_final < 0 or v_final > v_available or v_final > 120 then raise exception 'الساعات المعتمدة ما ينفعش تزيد عن وقت الجلسات المسجلة.'; end if;
+  if v_final < 0 or v_final > v_available or v_final > 300 then raise exception 'الساعات المعتمدة ما ينفعش تزيد عن وقت الجلسات المسجلة أو الحد الأقصى (300 دقيقة).'; end if;
 
   update public.tasks set approved_minutes=v_final, hours_approved=true, doctor_hours_note=null where id=p_task_id;
 
@@ -528,7 +550,7 @@ begin
       and approval_status <> 'rejected'
     order by started_at, id
   loop
-    v_piece := least(120, greatest(0, coalesce(v_session.focus_minutes,0)), v_remaining);
+    v_piece := least(300, greatest(0, coalesce(v_session.focus_minutes,0)), v_remaining);
     update public.study_sessions set approval_status='approved', approved_minutes=v_piece,
       reviewed_at=now(), reviewed_by=auth.uid() where id=v_session.id;
     v_remaining := greatest(0, v_remaining - v_piece);
@@ -693,7 +715,7 @@ drop policy if exists student_report_files_delete_own_pending on storage.objects
 create policy student_report_files_delete_own_pending on storage.objects for delete to authenticated
 using (bucket_id = 'student-report-files' and (storage.foldername(name))[1] = auth.uid()::text);
 
--- التقرير اليومي: قاعدة البيانات تعيد حساب الساعات والمهام من السجلات الفعلية.
+-- التقرير اليومي: قاعدة البيانات تعيد حساب الساعات والمهام من السجلات الفعلية (حد أقصى 300 دقيقة = 5 ساعات).
 create or replace function public.guard_student_daily_report()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_day date; v_focus integer;
@@ -704,11 +726,11 @@ begin
   end if;
   v_day := ((now() at time zone 'Africa/Cairo' - interval '5 hours')::date);
   new.study_day := v_day;
-  select coalesce(sum(least(120, greatest(0, coalesce(s.approved_minutes,s.focus_minutes)))),0)::integer into v_focus
+  select coalesce(sum(least(300, greatest(0, coalesce(s.approved_minutes,s.focus_minutes)))),0)::integer into v_focus
   from public.study_sessions s
   where s.student_id = auth.uid() and s.approval_status = 'approved'
     and coalesce(s.study_day, (s.started_at at time zone 'Africa/Cairo' - interval '5 hours')::date) = v_day;
-  select v_focus + coalesce(sum(least(120, greatest(0, coalesce(t.approved_minutes,t.time_spent)))),0)::integer into v_focus
+  select v_focus + coalesce(sum(least(300, greatest(0, coalesce(t.approved_minutes,t.time_spent)))),0)::integer into v_focus
   from public.tasks t
   where t.student_id = auth.uid() and t.hours_approved = true
     and coalesce(t.due_date,t.scheduled_day,(t.created_at at time zone 'Africa/Cairo' - interval '5 hours')::date) = v_day
