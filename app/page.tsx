@@ -233,6 +233,7 @@ export default function Home() {
   const [scheduleRequests, setScheduleRequests] = useState<Row[]>([]);
 
   const [inspectingStudentId, setInspectingStudentId] = useState<string | null>(null);
+  const [doctorStudentSearch, setDoctorStudentSearch] = useState("");
 
   const [myTaskTitle, setMyTaskTitle] = useState("");
   const [myTaskSubject, setMyTaskSubject] = useState("القرآن الكريم");
@@ -2748,6 +2749,30 @@ export default function Home() {
     }).sort((a, b) => b.studentPoints - a.studentPoints);
   }, [members, submissions, leaderboard, liveSessions, bonusPointsByStudent]);
 
+  const doctorOverview = useMemo(() => {
+    const active = members.filter(m => m.status === "active");
+    const todayActiveIds = new Set(todayStats.map(([uid, stats]) => stats.totalMins > 0 ? uid : "").filter(Boolean));
+    const totalSessionMinutes = liveSessions.reduce((sum, row) => sum + getSessionApprovedMinutes(row), 0);
+    const completedTasks = tasks.filter(row => isTaskCompletedRow(row)).length;
+    const totalTasks = tasks.length;
+    const pendingProofs = submissions.filter(row => row.status === "submitted" || row.status === "pending").length;
+    return {
+      activeStudents: active.length,
+      studiedToday: active.filter(m => todayActiveIds.has(m.student_id)).length,
+      sessionHours: Math.round(totalSessionMinutes / 60 * 10) / 10,
+      taskCompletion: totalTasks ? Math.round(completedTasks / totalTasks * 100) : 0,
+      completedTasks,
+      totalTasks,
+      pendingProofs,
+    };
+  }, [members, todayStats, liveSessions, tasks, submissions, approvedSessionMinsMap, approvedTaskHoursMap, taskSecondsById]);
+
+  const filteredDoctorStudents = useMemo(() => {
+    const q = doctorStudentSearch.trim().toLocaleLowerCase("ar");
+    if (!q) return smartAnalytics;
+    return smartAnalytics.filter(st => st.studentName.toLocaleLowerCase("ar").includes(q));
+  }, [smartAnalytics, doctorStudentSearch]);
+
   const subjectProgress = useMemo(() => {
     const myTasks = tasks.filter(t => t.student_id === session?.user?.id || !t.student_id);
     const map: Record<string, { total: number; completed: number; totalMins: number }> = {};
@@ -3965,6 +3990,37 @@ export default function Home() {
                       </button>
                     </div>
 
+                    <div className="doctor-overview-grid">
+                      {[
+                        ["إجمالي الطالبات النشطات", doctorOverview.activeStudents, "حساب نشط داخل التيم", "♙"],
+                        ["ذاكرن اليوم", doctorOverview.studiedToday, "بناءً على جلسات اليوم المسجلة", "⏱"],
+                        ["ساعات جلسات المذاكرة", doctorOverview.sessionHours, "مجموع مدد الجلسات المسجلة", "◷"],
+                        ["إنجاز المهام", `${doctorOverview.taskCompletion}%`, `${doctorOverview.completedTasks} من ${doctorOverview.totalTasks} مهمة`, "✓"],
+                        ["إثباتات تنتظر المراجعة", doctorOverview.pendingProofs, "تسليمات حالتها قيد المراجعة", "▣"],
+                      ].map(([label, value, note, icon]) => (
+                        <div className="doctor-overview-tile" key={String(label)}>
+                          <span className="doctor-overview-icon">{icon}</span>
+                          <span className="doctor-overview-label">{label}</span>
+                          <strong>{value}</strong>
+                          <small>{note}</small>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="doctor-student-tools">
+                      <div>
+                        <h3>دليل الطالبات</h3>
+                        <p>ابحثي عن أي طالبة وافتحي ملفها التفصيلي من نفس الصفحة.</p>
+                      </div>
+                      <input
+                        type="search"
+                        value={doctorStudentSearch}
+                        onChange={e => setDoctorStudentSearch(e.target.value)}
+                        placeholder="ابحثي باسم الطالبة..."
+                        aria-label="البحث عن طالبة"
+                      />
+                      <span>{filteredDoctorStudents.length} من {smartAnalytics.length} طالبة</span>
+                    </div>
+
                     <div className="analytics-chart-card doctor-chart-card" style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}` }}>
                       <div className="analytics-chart-heading">
                         <div><span className="analytics-kicker" style={{ color: THEME.gold }}>نظرة سريعة</span><h3>مقارنة إنجاز الطلاب</h3><p>عدد المهام المعتمدة لكل طالبة حسب البيانات المحمّلة.</p></div>
@@ -3987,7 +4043,7 @@ export default function Home() {
                     </div>
 
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "18px", marginBottom: "28px" }}>
-                      {smartAnalytics.map(st => {
+                      {filteredDoctorStudents.map(st => {
                         const maxPts = Math.max(...smartAnalytics.map(x => x.studentPoints), 100);
                         const pct = Math.min(Math.round((st.studentPoints / maxPts) * 100), 100);
                         const isLiveNow = currentlyStudying.some(c => c.id === st.studentId);
@@ -4042,6 +4098,7 @@ export default function Home() {
                           </div>
                         );
                       })}
+                      {filteredDoctorStudents.length === 0 && <p className="analytics-empty">لا توجد طالبة بهذا الاسم في قائمة العضويات المحمّلة.</p>}
                     </div>
 
                     <div style={{ background: THEME.bgCardAlt, border: `2px solid ${THEME.emerald}`, padding: "22px", borderRadius: "16px", marginBottom: "24px" }}>
@@ -4189,6 +4246,54 @@ export default function Home() {
                           </h3>
                           <button type="button" className="soft small" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => setInspectingStudentId(null)}>إغلاق الملف</button>
                         </div>
+                        {(() => {
+                          const studentTasks = tasks.filter(t => t.student_id === inspectingStudentId);
+                          const studentSubmissions = submissions.filter(row => row.student_id === inspectingStudentId);
+                          const studentSessions = liveSessions.filter(row => row.student_id === inspectingStudentId);
+                          const studentReportsRows = studentReports.filter(row => row.student_id === inspectingStudentId);
+                          const done = studentTasks.filter(t => isTaskCompletedRow(t)).length;
+                          const sessionMins = studentSessions.reduce((sum, row) => sum + getSessionApprovedMinutes(row), 0);
+                          const taskMins = studentTasks.reduce((sum, row) => sum + getTaskApprovedMinutes(row), 0);
+                          const pending = studentTasks.filter(t => !isTaskCompletedRow(t)).length;
+                          const subjects = Array.from(new Set(studentTasks.map(t => t.subject || "عام")));
+                          return (
+                            <>
+                              <div className="student-profile-metrics">
+                                <div><small>إجمالي النقاط</small><b>{smartAnalytics.find(x => x.studentId === inspectingStudentId)?.studentPoints ?? 0}</b></div>
+                                <div><small>ساعات الجلسات</small><b>{formatDurationHoursMins(sessionMins)}</b></div>
+                                <div><small>وقت المهام المسجل</small><b>{formatDurationHoursMins(taskMins)}</b></div>
+                                <div><small>المهام المكتملة</small><b>{done}</b></div>
+                                <div><small>المهام المتبقية</small><b>{pending}</b></div>
+                                <div><small>الإثباتات</small><b>{studentSubmissions.length}</b></div>
+                                <div><small>التقارير</small><b>{studentReportsRows.length}</b></div>
+                              </div>
+                              <div className="student-profile-section">
+                                <h4>تقدم المواد</h4>
+                                {subjects.length ? subjects.map(subject => {
+                                  const rows = studentTasks.filter(t => (t.subject || "عام") === subject);
+                                  const completed = rows.filter(t => isTaskCompletedRow(t)).length;
+                                  const pct = rows.length ? Math.round(completed / rows.length * 100) : 0;
+                                  return <div className="student-subject-row" key={subject}><div><b>{subject}</b><span>{completed}/{rows.length} · {pct}%</span></div><div className="student-progress-track"><i style={{width:`${pct}%`}} /></div></div>;
+                                }) : <p>لا توجد مهام مصنفة حسب المادة.</p>}
+                              </div>
+                              <div className="student-profile-section">
+                                <h4>آخر جلسات المذاكرة</h4>
+                                {studentSessions.slice(0, 6).map((row, index) => <div className="student-activity-row" key={row.id || index}><span>{row.started_at ? new Date(row.started_at).toLocaleString("ar-EG") : "جلسة مسجلة"}</span><b>{formatDurationHoursMins(getSessionApprovedMinutes(row))}</b></div>)}
+                                {!studentSessions.length && <p>لا توجد جلسات مسجلة في البيانات المتاحة.</p>}
+                              </div>
+                              <div className="student-profile-section">
+                                <h4>إثباتات المهام</h4>
+                                {studentSubmissions.slice(0, 8).map((row, index) => <div className="student-activity-row" key={row.id || index}><span>{row.task?.title || tasks.find(t => t.id === row.task_id)?.title || "تسليم مهمة"} · {row.status || "غير محدد"}</span>{(row.proof_image_url || row.task?.proof_image_url) && <a href={row.proof_image_url || row.task?.proof_image_url} target="_blank" rel="noreferrer">عرض الإثبات</a>}</div>)}
+                                {!studentSubmissions.length && <p>لا توجد إثباتات مسجلة.</p>}
+                              </div>
+                              <div className="student-profile-section">
+                                <h4>التقارير والمتابعة</h4>
+                                {studentReportsRows.slice(0, 5).map((row, index) => <div className="student-activity-row" key={row.id || index}><span>{row.title || row.report_title || "تقرير متابعة"}</span><small>{row.created_at ? new Date(row.created_at).toLocaleDateString("ar-EG") : ""}</small></div>)}
+                                {!studentReportsRows.length && <p>لا توجد تقارير محفوظة للطالبة.</p>}
+                              </div>
+                            </>
+                          );
+                        })()}
                         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                           {tasks.filter(t => t.student_id === inspectingStudentId && getTaskScheduleBucket(t) !== "expired").length === 0 ? (
                             <p style={{ color: THEME.textMuted, fontSize: "0.9rem" }}>لا توجد مهام مسجلة حالياً.</p>
