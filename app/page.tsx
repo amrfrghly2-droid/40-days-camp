@@ -407,6 +407,7 @@ export default function Home() {
   const [approvingTaskId, setApprovingTaskId] = useState<string | null>(null);
 
   const [currentStudyDayKey, setCurrentStudyDayKey] = useState<string>(() => getStudyDayKey(getAuthoritativeNow()));
+  const [liveTickNow, setLiveTickNow] = useState<number>(() => Date.now());
 
   const toggleArchiveDoctorNote = (noteId: string) => {
     setArchivedNoteIds(prev => {
@@ -502,7 +503,10 @@ export default function Home() {
       });
     };
     updateDay();
-    const timer = window.setInterval(updateDay, 15 * 1000);
+    const timer = window.setInterval(() => {
+      updateDay();
+      setLiveTickNow(Date.now());
+    }, 10 * 1000);
     const onWake = () => updateDay();
     window.addEventListener("focus", onWake);
     document.addEventListener("visibilitychange", onWake);
@@ -886,8 +890,20 @@ export default function Home() {
       session_note: `${activeTask?.title || "إنجاز مهمة"} (${formatDurationHoursMins(thisSessionMins)})`
     };
 
+    const completedSessionPayload = {
+      ...sessionPayload,
+      status: "completed",
+      ended_at: nowIso
+    };
     if (savedSessionId) {
-      await supabase.from("study_sessions").update(sessionPayload).eq("id", savedSessionId);
+      await supabase.from("study_sessions").update(completedSessionPayload).eq("id", savedSessionId);
+      setLiveSessions(prev =>
+        prev.map(item =>
+          String(item.id) === String(savedSessionId)
+            ? { ...item, ...completedSessionPayload }
+            : item
+        )
+      );
     } else if (camp?.id && thisSessionMins > 0) {
       await supabase.from("study_sessions").insert({
         ...sessionPayload,
@@ -1211,7 +1227,7 @@ export default function Home() {
       void loadAll(session.user.id, false);
     };
 
-    const intervalId = window.setInterval(triggerQuietRefresh, 45 * 1000);
+    const intervalId = window.setInterval(triggerQuietRefresh, 15 * 1000);
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
         triggerQuietRefresh();
@@ -1935,8 +1951,24 @@ export default function Home() {
       map[uid].totalMins = Math.max(map[uid].totalMins, recMins);
     });
 
+    const activeNowNames = new Set<string>();
+    if (activeTimerTaskId && session?.user?.id) {
+      activeNowNames.add(resolveStudentDisplayName(session.user.id, profile?.full_name));
+    }
+    liveSessions.forEach(s => {
+      const hasEnded = Boolean(s.ended_at) || s.status === "completed" || s.status === "paused";
+      if (!hasEnded && s.status === "active" && s.student_id) {
+        const startedMs = s.started_at ? new Date(s.started_at).getTime() : 0;
+        const pingMs = s.last_ping_at ? new Date(s.last_ping_at).getTime() : startedMs;
+        const nowMs = Date.now();
+        if (startedMs > 0 && !Number.isNaN(startedMs) && (nowMs - startedMs) <= 5 * 60 * 60 * 1000 && (nowMs - pingMs) <= 10 * 60 * 1000) {
+          activeNowNames.add(resolveStudentDisplayName(s.student_id, s.student?.full_name));
+        }
+      }
+    });
+
     return Object.entries(map)
-      .filter(([, info]) => info.totalMins > 0 || currentlyStudying.some(c => c.name === info.name))
+      .filter(([, info]) => info.totalMins > 0 || activeNowNames.has(info.name))
       .sort((a, b) => b[1].totalMins - a[1].totalMins);
   }, [liveSessions, currentStudyDayKey, session, profile, activeTimerTaskId, taskSeconds, members, leaderboard, approvedSessionMinsMap, submissions, tasks, taskSecondsById]);
 
@@ -2509,6 +2541,25 @@ export default function Home() {
       setActiveTimerTaskId(taskId);
       setActiveLiveSessionId(createdSessionId);
       setTaskSeconds(baseSeconds);
+      if (camp?.id && session?.user?.id) {
+        const startIsoOptimistic = new Date(startedAt).toISOString();
+        setLiveSessions(prev => [
+          {
+            id: createdSessionId || `local-live-${session.user.id}-${startedAt}`,
+            camp_id: camp.id,
+            student_id: session.user.id,
+            subject: activeTask?.subject || "مهمة شخصية",
+            focus_minutes: Math.floor(baseSeconds / 60),
+            status: "active",
+            started_at: startIsoOptimistic,
+            ended_at: null,
+            study_day: getStudyDayKey(new Date(startedAt)),
+            last_ping_at: startIsoOptimistic,
+            student: { full_name: profile?.full_name || "طالبة" }
+          },
+          ...prev.filter(row => row.student_id !== session.user.id || row.status !== "active")
+        ]);
+      }
       setMessage("تم تشغيل مؤقت المذاكرة.");
       await refresh();
     } finally {
@@ -2865,7 +2916,7 @@ export default function Home() {
     });
 
     return Array.from(activeMap.values());
-  }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds, todayStats]);
+  }, [liveSessions, activeTimerTaskId, session, profile, taskSeconds, todayStats, liveTickNow]);
 
   const smartAnalytics = useMemo(() => {
     return members.map(m => {
