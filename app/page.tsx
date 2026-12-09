@@ -5236,7 +5236,6 @@ export default function Home() {
                 {tab === "challenge_100" && (
                   <Challenge100TrackerWidget
                     isDoctor={Boolean(isDoctor)}
-                    currentStudyDayKey={currentStudyDayKey}
                     challenge100StartKey={challenge100StartKey}
                     totalDays={challenge100Stats.totalDays}
                     elapsedDays={challenge100Stats.elapsedDays}
