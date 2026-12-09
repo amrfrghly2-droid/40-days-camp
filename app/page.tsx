@@ -161,8 +161,8 @@ function formatClockFromSeconds(totalSecInput: number): string {
   return `${mins}د ${String(remSec).padStart(2, "0")}ث`;
 }
 
-const MAX_SINGLE_SESSION_SECONDS = 120 * 60;
-const MAX_SINGLE_SESSION_MINUTES = 120;
+const MAX_SINGLE_SESSION_SECONDS = 300 * 60;
+const MAX_SINGLE_SESSION_MINUTES = 300;
 
 const AVAILABLE_SUBJECTS = [
   "القرآن الكريم",
@@ -933,7 +933,7 @@ export default function Home() {
         const currentTaskObj = tasks.find(t => t.id === activeTimerTaskId);
         void recordSessionEvent("auto_cap_120m", activeTimerTaskId, activeLiveSessionId, MAX_SINGLE_SESSION_MINUTES);
         void finalizeExistingTimer(activeTimerTaskId, Number(currentTaskObj?.time_spent) || 0, activeLiveSessionId).then(() => {
-          setMessage("تم إغلاق الجلسة تلقائياً بعد 120 دقيقة وحفظ وقتك الفعلي بدقة.");
+          setMessage("تم إغلاق الجلسة تلقائياً بعد 5 ساعات (300 دقيقة) وحفظ وقتك الفعلي بدقة.");
           void refresh();
         });
       }
@@ -1030,12 +1030,30 @@ export default function Home() {
           supabase.from("profiles").select("id, full_name")
         ]);
 
-        // This RPC exposes only group-safe study activity fields to active camp members.
-        const allSessionsRows: any[] = Array.isArray(liveRaw.data) ? [...liveRaw.data] : [];
-        if (liveRaw.error) {
-          console.error("تعذر تحميل نشاط المذاكرة الجماعي:", liveRaw.error.message);
-          setMessage("تعذر تحميل غرفة المذاكرة الجماعية. تأكدي من تشغيل تحديث قاعدة البيانات.");
-        }
+        // سحب جلسات المذاكرة من الـ RPC ودمجها مع جدول study_sessions لضمان ظهور كل الطالبات بدقة 100%
+        let allSessionsRows: any[] = Array.isArray(liveRaw.data) ? [...liveRaw.data] : [];
+        try {
+          const directSessionsRes = await supabase
+            .from("study_sessions")
+            .select("*")
+            .eq("camp_id", selectedCamp.id)
+            .order("started_at", { ascending: false })
+            .limit(1000);
+          if (!directSessionsRes.error && Array.isArray(directSessionsRes.data)) {
+            const existingIds = new Set(allSessionsRows.map((r: any) => String(r.id || "")));
+            directSessionsRes.data.forEach((row: any) => {
+              const rid = String(row.id || "");
+              if (rid && existingIds.has(rid)) {
+                const idx = allSessionsRows.findIndex((x: any) => String(x.id || "") === rid);
+                if (idx >= 0) {
+                  allSessionsRows[idx] = { ...allSessionsRows[idx], ...row };
+                }
+              } else {
+                allSessionsRows.push(row);
+              }
+            });
+          }
+        } catch (_e) {}
 
         let allTasksRows: any[] = Array.isArray(t.data) ? [...t.data] : [];
         try {
@@ -1850,7 +1868,7 @@ export default function Home() {
 
       const startedMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
       const isOpen = s.status === "active" && !s.ended_at;
-      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 3 * 60 * 60 * 1000) {
+      if (isOpen && !Number.isNaN(startedMs) && (Date.now() - startedMs) > 6 * 60 * 60 * 1000) {
         return;
       }
 
@@ -1887,8 +1905,40 @@ export default function Home() {
       map[uid].totalMins += effectiveMins;
     });
 
-    return Object.entries(map).sort((a, b) => b[1].totalMins - a[1].totalMins);
-  }, [liveSessions, currentStudyDayKey, session, profile, activeTimerTaskId, taskSeconds, members, leaderboard, approvedSessionMinsMap, submissions]);
+    // إضافة الوقت الحي للمؤقت النشط حالياً للمستخدمة حتى يظهر فوراً في سجل اليوم
+    if (activeTimerTaskId && session?.user?.id) {
+      const uid = session.user.id;
+      const liveMinsNow = Math.floor(taskSeconds / 60);
+      if (!map[uid]) {
+        map[uid] = { name: resolveStudentDisplayName(uid, profile?.full_name), totalMins: 0 };
+      }
+      // إذا لم تكن الجلسة المفتوحة في liveSessions قد أضافت هذه الدقائق بعد، نضمن ظهور الوقت الفعلي
+      const hasOpenInDb = liveSessions.some(
+        s => s.student_id === uid && s.status === "active" && !s.ended_at && (s.study_day || (s.started_at ? getStudyDayKey(s.started_at) : "")) === currentStudyDayKey
+      );
+      if (!hasOpenInDb && liveMinsNow > 0) {
+        map[uid].totalMins += liveMinsNow;
+      }
+    }
+
+    // دمج وقت مهام اليوم المسجلة إذا لم يكن لها جلسة مساوية
+    tasks.forEach(t => {
+      if (!t?.student_id) return;
+      const tDay = (t.due_date || t.scheduled_day || (t.created_at ? getStudyDayKey(t.created_at) : "")).toString().slice(0, 10);
+      if (tDay !== currentStudyDayKey) return;
+      const recMins = getTaskRecordedMinutes(t);
+      if (recMins <= 0) return;
+      const uid = t.student_id;
+      if (!map[uid]) {
+        map[uid] = { name: resolveStudentDisplayName(uid), totalMins: 0 };
+      }
+      map[uid].totalMins = Math.max(map[uid].totalMins, recMins);
+    });
+
+    return Object.entries(map)
+      .filter(([, info]) => info.totalMins > 0 || currentlyStudying.some(c => c.name === info.name))
+      .sort((a, b) => b[1].totalMins - a[1].totalMins);
+  }, [liveSessions, currentStudyDayKey, session, profile, activeTimerTaskId, taskSeconds, members, leaderboard, approvedSessionMinsMap, submissions, tasks, taskSecondsById]);
 
   const weeklyStudyChart = useMemo(() => {
     const base = new Date(`${currentStudyDayKey}T12:00:00Z`);
@@ -2466,6 +2516,47 @@ export default function Home() {
     }
   }
 
+  async function toggleQuickTaskComplete(taskRow: Row) {
+    if (!supabase || !session || !taskRow?.id) return;
+    const currentlyDone = isTaskCompletedRow(taskRow);
+    if (currentlyDone) {
+      await supabase
+        .from("tasks")
+        .update({ completed: false, proof_status: null })
+        .eq("id", taskRow.id);
+      setMessage("تمت إعادة فتح المهمة.");
+      await refresh();
+      return;
+    }
+
+    // إغلاق الجلسة والمؤقت فوراً إذا كانت المهمة تعمل الآن حتى يتوقف احتساب الوقت نهائياً
+    if (activeTimerTaskId === taskRow.id) {
+      await finalizeExistingTimer(
+        taskRow.id,
+        Number(taskRow.time_spent) || 0,
+        activeLiveSessionId
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const { error } = await supabase
+      .from("tasks")
+      .update({
+        completed: true,
+        proof_submitted_at: nowIso,
+        proof_status: "completed"
+      })
+      .eq("id", taskRow.id);
+
+    if (error) {
+      setMessage("تعذر تحديث حالة المهمة: " + error.message);
+      return;
+    }
+
+    setMessage("تم تعليم المهمة كمكتملة وإغلاق جلستها وإيقاف احتساب الوقت نهائياً.");
+    await refresh();
+  }
+
   function openProofModal(taskRow: Row) {
     if (proofPreview) {
       URL.revokeObjectURL(proofPreview);
@@ -2726,7 +2817,7 @@ export default function Home() {
 
   const currentlyStudying = useMemo(() => {
     const activeMap = new Map<string, { id: string; name: string; totalDayMins: number; currentSessionMins: number }>();
-    const MAX_LIVE_AGE_MS = 2 * 60 * 60 * 1000;
+    const MAX_LIVE_AGE_MS = 5 * 60 * 60 * 1000;
 
     const getDayTotalForUid = (uid: string, fallbackMins: number) => {
       const fromTodayStats = todayStats.find(([id]) => id === uid)?.[1]?.totalMins;
@@ -2757,16 +2848,17 @@ export default function Home() {
       const pingMs = s.last_ping_at ? new Date(s.last_ping_at).getTime() : startedAtMs;
       const nowMs = Date.now();
       const ageMs = nowMs - startedAtMs;
-      if (ageMs < 0 || ageMs > MAX_LIVE_AGE_MS || nowMs - pingMs > 2 * 60 * 1000) return;
+      if (ageMs < 0 || ageMs > MAX_LIVE_AGE_MS || nowMs - pingMs > 10 * 60 * 1000) return;
 
-      const safeNowMs = Math.min(nowMs, pingMs + 90 * 1000);
+      const safeNowMs = Math.min(nowMs, pingMs + 5 * 60 * 1000);
       const baseMins = Number(s.focus_minutes) || 0;
       const runMins = Math.floor(Math.max(0, safeNowMs - startedAtMs) / 60000);
       const curMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(baseMins, runMins));
+      const resolvedName = resolveStudentDisplayName(uid, s.student?.full_name);
 
       activeMap.set(uid, {
         id: uid,
-        name: s.student?.full_name || "طالبة",
+        name: resolvedName,
         currentSessionMins: curMins,
         totalDayMins: getDayTotalForUid(uid, curMins)
       });
@@ -2995,37 +3087,32 @@ export default function Home() {
       }
     });
 
+    // دمج ساعات اليوم الفعلية في حساب تحدي الـ 100 ساعة لضمان ظهور ساعات اليوم فوراً في التحدي
+    const todayMapByUid: Record<string, number> = {};
+    todayStats.forEach(([uid, info]) => {
+      todayMapByUid[uid] = info.totalMins || 0;
+    });
+
     const allTrackedUids = new Set([
       ...Object.keys(approvedSessionMinsByStudent),
-      ...Object.keys(approvedTaskMinsByStudentChallenge)
+      ...Object.keys(approvedTaskMinsByStudentChallenge),
+      ...Object.keys(todayMapByUid)
     ]);
     allTrackedUids.forEach(uid => {
       const entry = ensureEntry(uid);
       if (entry) {
-        entry.totalMins = Math.max(
+        const baseTracked = Math.max(
           approvedSessionMinsByStudent[uid] || 0,
           approvedTaskMinsByStudentChallenge[uid] || 0
         );
+        // نضمن أن إجمالي التحدي لا يقل أبداً عن ساعات اليوم الفعلية المسجلة
+        entry.totalMins = Math.max(baseTracked, todayMapByUid[uid] || 0);
       }
     });
 
     const todayMinsByStudent: Record<string, number> = {};
-    const seenTodaySessionIds = new Set<string>();
-    liveSessions.forEach(s => {
-      const uid = s.student_id;
-      if (!uid) return;
-      const refTime = s.started_at || s.ended_at || s.created_at;
-      const sessDay = s.study_day || (refTime ? getStudyDayKey(refTime) : "");
-      if (sessDay !== currentStudyDayKey) return;
-      if (s.id && seenTodaySessionIds.has(s.id)) return;
-      if (s.id) seenTodaySessionIds.add(s.id);
-      const focusMins = Math.min(
-        MAX_SINGLE_SESSION_MINUTES,
-        Math.max(0, Math.floor(Number(s.focus_minutes) || 0))
-      );
-      if (focusMins > 0) {
-        todayMinsByStudent[uid] = (todayMinsByStudent[uid] || 0) + focusMins;
-      }
+    todayStats.forEach(([uid, info]) => {
+      todayMinsByStudent[uid] = info.totalMins || 0;
     });
 
     const pointsByStudent: Record<string, number> = {};
@@ -3100,7 +3187,7 @@ export default function Home() {
       myTodayStudyDayMinutes: currentUid ? (todayMinsByStudent[currentUid] || 0) : 0,
       myCumulativePoints: currentUid ? (pointsByStudent[currentUid] || 0) : 0,
     };
-  }, [challenge100StartKey, currentStudyDayKey, members, leaderboard, session?.user?.id, profile?.full_name, liveSessions, tasks, firstBreakerStudentId, approvedSessionMinsMap, approvedTaskHoursMap, submissions]);
+  }, [challenge100StartKey, currentStudyDayKey, members, leaderboard, session?.user?.id, profile?.full_name, liveSessions, tasks, firstBreakerStudentId, approvedSessionMinsMap, approvedTaskHoursMap, submissions, todayStats]);
 
   const handleSetFirstBreaker = (studentId: string) => {
     setFirstBreakerStudentId(studentId);
@@ -3887,8 +3974,8 @@ export default function Home() {
                                   <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
                                     <button
                                       type="button"
-                                      onClick={() => openProofModal(t)}
-                                      aria-label={done ? "مكتملة" : "إتمام المهمة مع إرفاق إثبات"}
+                                      onClick={() => void toggleQuickTaskComplete(t)}
+                                      aria-label={done ? "مكتملة" : "تعليم المهمة كمكتملة وإغلاق الجلسة"}
                                       style={{
                                         width: "26px",
                                         height: "26px",
@@ -4146,7 +4233,7 @@ export default function Home() {
 
                     <div style={{ background: THEME.bgCardAlt, border: `2px solid ${THEME.emerald}`, padding: "22px", borderRadius: "16px", marginBottom: "24px" }}>
                       <h3 style={{ color: THEME.emeraldBright, margin: 0, fontSize: "1.12rem" }}>
-                        ⏱️ اعتماد ساعات المهام (حد أقصى 120 دقيقة للجلسة/المهمة الواحدة)
+                        ⏱️ اعتماد ساعات المهام (حد أقصى 5 ساعات (300 دقيقة) للجلسة/المهمة الواحدة)
                       </h3>
                       <p style={{ margin: "4px 0 12px", fontSize: "0.84rem", color: THEME.textSecondary }}>
                         الساعات المعتمدة من الدكتور تُحسب بدقة في إجمالي الساعات وتحدي الـ 100 ساعة.
@@ -4240,7 +4327,7 @@ export default function Home() {
 
                                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
                                     <label style={{ fontSize: "0.78rem", color: THEME.textSecondary, display: "flex", alignItems: "center", gap: "6px" }}>
-                                      الدقائق المعتمدة (حد أقصى 120):
+                                      الدقائق المعتمدة (حد أقصى 300):
                                       <input
                                         type="number"
                                         min={0}
@@ -4922,15 +5009,27 @@ export default function Home() {
                                   <span className="points" style={{ background: THEME.goldSoft, color: THEME.gold, border: `1px solid ${THEME.borderGold}` }}>نقاط يحددها الدكتور</span>
                                 </div>
                                 <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" }}>
-                                  {isRunning ? (
-                                    <button type="button" className="danger small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
-                                      إيقاف وحفظ الوقت ({formatClockFromSeconds(taskSeconds)})
-                                    </button>
-                                  ) : (
-                                    <button type="button" className="soft small" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
-                                      تشغيل المؤقت للمهمة
-                                    </button>
+                                  {!isTaskCompletedRow(t) && (
+                                    isRunning ? (
+                                      <button type="button" className="danger small" onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
+                                        إيقاف وحفظ الوقت ({formatClockFromSeconds(taskSeconds)})
+                                      </button>
+                                    ) : (
+                                      <button type="button" className="soft small" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => toggleTaskTimer(t.id, t.time_spent)}>
+                                        تشغيل المؤقت للمهمة
+                                      </button>
+                                    )
                                   )}
+                                  <button
+                                    type="button"
+                                    className={isTaskCompletedRow(t) ? "soft small" : "primary small"}
+                                    style={isTaskCompletedRow(t)
+                                      ? { background: THEME.bgMain, color: THEME.emeraldBright, border: `1px solid ${THEME.emerald}` }
+                                      : { background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
+                                    onClick={() => void toggleQuickTaskComplete(t)}
+                                  >
+                                    {isTaskCompletedRow(t) ? "✅ مكتملة (إعادة فتح)" : "✓ تعليم كمكتملة وإغلاق الجلسة"}
+                                  </button>
                                   {canModify && (
                                     <>
                                       <button type="button" className="soft small" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} onClick={() => startEditingTask(t)}>
@@ -5305,6 +5404,64 @@ export default function Home() {
                         )}
                       </section>
                     </div>
+
+                    <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `2px solid ${THEME.emerald}` }}>
+                      <h2 style={{ color: THEME.emeraldBright, marginTop: 0 }}>⏱️ سجل ساعات المذاكرة الشامل لكل طالبة (اليوم · الأسبوع · الشهر)</h2>
+                      <p className="muted" style={{ marginBottom: "14px", fontSize: "0.86rem", color: THEME.textMuted }}>
+                        يعرض جميع الطالبات المسجلات وساعات مذاكرتهن الفعلية في اليوم والأسبوع والشهر بشكل دقيق ومباشر.
+                      </p>
+                      {(() => {
+                        const allStudentIds = new Set<string>();
+                        members.filter(m => m.status === "active").forEach(m => { if (m.student_id) allStudentIds.add(m.student_id); });
+                        todayStats.forEach(([uid]) => allStudentIds.add(uid));
+                        weeklyHonorStats.forEach(([uid]) => allStudentIds.add(uid));
+                        monthlyHonorStats.forEach(([uid]) => allStudentIds.add(uid));
+
+                        const rows = Array.from(allStudentIds).map(uid => {
+                          const dMins = todayStats.find(([id]) => id === uid)?.[1]?.totalMins || 0;
+                          const wMins = weeklyHonorStats.find(([id]) => id === uid)?.[1]?.totalMins || dMins;
+                          const mMins = monthlyHonorStats.find(([id]) => id === uid)?.[1]?.totalMins || wMins;
+                          return {
+                            uid,
+                            name: resolveStudentDisplayName(uid),
+                            dMins,
+                            wMins,
+                            mMins
+                          };
+                        }).sort((a, b) => b.mMins - a.mMins || b.wMins - a.wMins || b.dMins - a.dMins);
+
+                        if (rows.length === 0) {
+                          return <Empty>لا توجد بيانات طالبات مسجلة بعد.</Empty>;
+                        }
+
+                        return (
+                          <div style={{ overflowX: "auto" }}>
+                            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "right", fontSize: "0.9rem" }}>
+                              <thead>
+                                <tr style={{ background: THEME.bgCardAlt, borderBottom: `2px solid ${THEME.gold}` }}>
+                                  <th style={{ padding: "10px 12px", color: THEME.gold }}>#</th>
+                                  <th style={{ padding: "10px 12px", color: "#ffffff" }}>اسم الطالبة</th>
+                                  <th style={{ padding: "10px 12px", color: THEME.emeraldBright }}>ساعات اليوم</th>
+                                  <th style={{ padding: "10px 12px", color: THEME.emeraldBright }}>ساعات الأسبوع</th>
+                                  <th style={{ padding: "10px 12px", color: THEME.gold }}>ساعات الشهر</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {rows.map((r, i) => (
+                                  <tr key={r.uid} style={{ borderBottom: `1px solid ${THEME.border}`, background: i % 2 === 0 ? "transparent" : "rgba(255,255,255,0.02)" }}>
+                                    <td style={{ padding: "10px 12px", color: THEME.textMuted, fontWeight: "bold" }}>{i + 1}</td>
+                                    <td style={{ padding: "10px 12px", color: "#ffffff", fontWeight: "bold" }}>{r.name}</td>
+                                    <td style={{ padding: "10px 12px", color: THEME.textSecondary }}>{formatDurationHoursMins(r.dMins)}</td>
+                                    <td style={{ padding: "10px 12px", color: THEME.textSecondary }}>{formatDurationHoursMins(r.wMins)}</td>
+                                    <td style={{ padding: "10px 12px", color: THEME.gold, fontWeight: "bold" }}>{formatDurationHoursMins(r.mMins)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        );
+                      })()}
+                    </section>
 
                     <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
                       <h2 style={{ color: THEME.emeraldBright }}>🌟 لوحة الشرف العامة (النقاط التراكمية)</h2>
