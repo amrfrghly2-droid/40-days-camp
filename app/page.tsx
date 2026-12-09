@@ -743,8 +743,11 @@ export default function Home() {
     if (!uid) return 0;
     const lbRow = leaderboard.find((r: any) => r.student_id === uid);
     const lbPts = Number(lbRow?.total_points) || 0;
-    const bonusPts = bonusPointsByStudent[uid] ?? 0;
-    return Math.max(lbPts, bonusPts);
+    const bonusPts = Number(bonusPointsByStudent[uid]) || 0;
+    if (lbRow?.includes_bonus) {
+      return Math.max(lbPts, bonusPts);
+    }
+    return lbPts + bonusPts;
   }, [leaderboard, bonusPointsByStudent, session]);
 
   const todayIbadahPoints = Object.values(ibadah).filter(Boolean).length * 10;
@@ -1067,23 +1070,34 @@ export default function Home() {
           setBonusPointsByStudent(bonusTotals);
         }
 
-        const enrichedLeaderboard = (lb.data || []).map((row: any) => {
-          const sid = row?.student_id;
-          const rpcPts = Number(row?.total_points) || 0;
-          const extraBonus = sid ? (bonusTotals[sid] || 0) : 0;
-          const combinedPts = rpcPts > 0 ? rpcPts : extraBonus;
-          return {
-            ...row,
-            student_name:
-              row?.student_name ||
-              row?.full_name ||
-              row?.name ||
-              nameMap[sid] ||
-              "طالبة",
-            rpc_points: rpcPts,
-            total_points: combinedPts
-          };
-        });
+        const enrichedLeaderboard = (lb.data || [])
+          .map((row: any) => {
+            const sid = row?.student_id;
+            const rpcPts = Number(row?.total_points) || 0;
+            const extraBonus = sid ? (Number(bonusTotals[sid]) || 0) : 0;
+            const combinedPts = rpcPts + extraBonus;
+            const focusMins = Math.max(0, Number(row?.focus_minutes) || 0);
+            return {
+              ...row,
+              student_name:
+                row?.student_name ||
+                row?.full_name ||
+                row?.name ||
+                nameMap[sid] ||
+                "طالبة",
+              rpc_points: rpcPts,
+              bonus_points: extraBonus,
+              includes_bonus: true,
+              total_points: combinedPts,
+              focus_minutes: focusMins
+            };
+          })
+          .sort((a: any, b: any) => {
+            if ((b.total_points || 0) !== (a.total_points || 0)) {
+              return (b.total_points || 0) - (a.total_points || 0);
+            }
+            return (b.focus_minutes || 0) - (a.focus_minutes || 0);
+          });
 
         const enrichedDisc = (discRaw.data || []).map((d: any) => ({
           ...d,
@@ -2265,11 +2279,11 @@ export default function Home() {
         if (exists) {
           return prev.map((row: any) =>
             row.student_id === studentId
-              ? { ...row, total_points: (Number(row.total_points) || 0) + ptsVal }
+              ? { ...row, total_points: (Number(row.total_points) || 0) + ptsVal, includes_bonus: true }
               : row
           );
         }
-        return [...prev, { student_id: studentId, student_name: studentName, total_points: ptsVal }];
+        return [...prev, { student_id: studentId, student_name: studentName, total_points: ptsVal, includes_bonus: true }];
       });
 
       try {
@@ -2726,8 +2740,8 @@ export default function Home() {
       const approvedCount = submissions.filter(s => s.student_id === studentId && s.status === "approved").length;
       const lbRow = leaderboard.find((r: any) => r.student_id === studentId);
       const lbPts = Number(lbRow?.total_points) || 0;
-      const bonusPts = bonusPointsByStudent[studentId] || 0;
-      const studentPoints = lbPts > 0 ? lbPts : bonusPts;
+      const bonusPts = Number(bonusPointsByStudent[studentId]) || 0;
+      const studentPoints = lbRow?.includes_bonus ? Math.max(lbPts, bonusPts) : (lbPts + bonusPts);
       const activeSession = liveSessions.find(s => s.student_id === studentId);
 
       return { membershipId, membershipStatus, studentId, studentName, approvedCount, studentPoints, activeSession };
@@ -2944,11 +2958,11 @@ export default function Home() {
       const uid = row?.student_id;
       if (!uid) return;
       const pts = Number(row?.total_points ?? row?.rpc_points ?? 0) || 0;
-      const extra = bonusPointsByStudent[uid] || 0;
-      pointsByStudent[uid] = Math.max(pointsByStudent[uid] || 0, pts, extra);
+      const extra = Number(bonusPointsByStudent[uid]) || 0;
+      pointsByStudent[uid] = row?.includes_bonus ? Math.max(pointsByStudent[uid] || 0, pts, extra) : (pts + extra);
     });
     Object.entries(bonusPointsByStudent).forEach(([uid, bPts]) => {
-      if (!pointsByStudent[uid]) {
+      if (!(uid in pointsByStudent)) {
         pointsByStudent[uid] = Number(bPts) || 0;
       }
     });
