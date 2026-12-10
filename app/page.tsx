@@ -221,9 +221,7 @@ export default function Home() {
   const [announcements, setAnnouncements] = useState<Row[]>([]);
   const [notifications, setNotifications] = useState<Row[]>([]);
   const [studentReports, setStudentReports] = useState<Row[]>([]);
-  const [discussions, setDiscussions] = useState<Row[]>([]);
   const [studentNotes, setStudentNotes] = useState<Row[]>([]);
-  const [scheduleRequests, setScheduleRequests] = useState<Row[]>([]);
 
   const [inspectingStudentId, setInspectingStudentId] = useState<string | null>(null);
   const [doctorStudentSearch, setDoctorStudentSearch] = useState("");
@@ -241,8 +239,6 @@ export default function Home() {
   const [replyText, setReplyText] = useState("");
   const [replyingToStudentId, setReplyingToStudentId] = useState<string | null>(null);
 
-  const [newDiscTitle, setNewDiscTitle] = useState("");
-  const [newDiscBody, setNewDiscBody] = useState("");
 
   const [activeTimerTaskId, setActiveTimerTaskId] = useState<string | null>(null);
   const [activeLiveSessionId, setActiveLiveSessionId] = useState<string | null>(null);
@@ -250,10 +246,6 @@ export default function Home() {
   const [taskSecondsById, setTaskSecondsById] = useState<Record<string, number>>({});
   const [timerActionBusy, setTimerActionBusy] = useState(false);
 
-  const [backlogSubject, setBacklogSubject] = useState("");
-  const [backlogLessons, setBacklogLessons] = useState("");
-  const [backlogDays, setBacklogDays] = useState("");
-  const [backlogPlan, setBacklogPlan] = useState<{ subject: string; daily: number; lessons: number; days: number } | null>(null);
 
   const [ibadah, setIbadah] = useState({
     fajr: false,
@@ -289,17 +281,6 @@ export default function Home() {
     customStartLabel: "البقرة — الربع الأول"
   });
 
-  const [docAiAction, setDocAiAction] = useState<"weekly_schedule" | "daily_report">("daily_report");
-  const [docTargetStudentId, setDocTargetStudentId] = useState("");
-  const [docSelectedRequestId, setDocSelectedRequestId] = useState("");
-  const [docSubjects, setDocSubjects] = useState("");
-  const [docHours, setDocHours] = useState("");
-  const [docBacklogs, setDocBacklogs] = useState("");
-  const [docNotes, setDocNotes] = useState("");
-  const [docGeneratedText, setDocGeneratedText] = useState("");
-  const [docReportTitle, setDocReportTitle] = useState("");
-  const [docAiLoading, setDocAiLoading] = useState(false);
-  const [docSendingReport, setDocSendingReport] = useState(false);
 
   const [manualBonusPointsMap, setManualBonusPointsMap] = useState<Record<string, string>>({});
   const [manualBonusReasonMap, setManualBonusReasonMap] = useState<Record<string, string>>({});
@@ -1043,13 +1024,12 @@ export default function Home() {
         setMembership(m.data);
       }
       if (selectedCamp) {
-        const [t, a, lb, notif, rep, discRaw, profilesRes] = await Promise.all([
+        const [t, a, lb, notif, rep, profilesRes] = await Promise.all([
           supabase.from("tasks").select("*").eq("camp_id", selectedCamp.id).order("created_at", { ascending: false }),
           supabase.from("announcements").select("*").eq("is_published", true).order("created_at", { ascending: false }),
           supabase.rpc("get_camp_leaderboard", { p_camp_id: selectedCamp.id }),
           supabase.from("notifications").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
           supabase.from("student_reports").select("*").eq("student_id", userId),
-          supabase.from("discussions").select("*").eq("camp_id", selectedCamp.id).order("created_at", { ascending: false }),
           supabase.from("profiles").select("id, full_name")
         ]);
 
@@ -1161,11 +1141,6 @@ export default function Home() {
             return (b.focus_minutes || 0) - (a.focus_minutes || 0);
           });
 
-        const enrichedDisc = (discRaw.data || []).map((d: any) => ({
-          ...d,
-          student: { full_name: nameMap[d.student_id] || "مشارِكة" }
-        }));
-
         const enrichedLive = allSessionsRows.map((s: any) => ({
           ...s,
           id: String(s.id ?? `${s.student_id ?? "sess"}-${s.started_at ?? s.created_at ?? Math.random()}`),
@@ -1178,16 +1153,14 @@ export default function Home() {
         setLeaderboard(enrichedLeaderboard);
         setNotifications(notif.data || []);
         setStudentReports(rep.data || []);
-        setDiscussions(enrichedDisc);
         setLiveSessions(enrichedLive);
 
         if (p.data?.role === "doctor") {
-          const [m, subs, allRep, notesRaw, reqsRaw] = await Promise.all([
+          const [m, subs, allRep, notesRaw] = await Promise.all([
             supabase.from("camp_memberships").select("*, student:profiles!camp_memberships_student_id_fkey(id,full_name)").eq("camp_id", selectedCamp.id),
             supabase.from("task_submissions").select("*, task:tasks!task_submissions_task_id_fkey(title,subject,points,proof_image_url), student:profiles!task_submissions_student_id_fkey(full_name)"),
             supabase.from("student_reports").select("*, student:profiles!student_reports_student_id_fkey(full_name)"),
-            supabase.from("student_private_notes").select("*").order("created_at", { ascending: false }),
-            supabase.from("weekly_schedule_requests").select("*").order("created_at", { ascending: false })
+            supabase.from("student_private_notes").select("*").order("created_at", { ascending: false })
           ]);
           if (m.error) {
             const fallbackMembers = await supabase
@@ -1221,19 +1194,9 @@ export default function Home() {
               student: { full_name: nameMap[n.student_id] || "طالبة" }
             }))
           );
-          setScheduleRequests(
-            (reqsRaw.data || []).map((r: any) => ({
-              ...r,
-              student: { full_name: nameMap[r.student_id] || "طالبة" }
-            }))
-          );
         } else {
-          const [mine, myReqs] = await Promise.all([
-            supabase.from("task_submissions").select("*").eq("student_id", userId),
-            supabase.from("weekly_schedule_requests").select("*").eq("student_id", userId).order("created_at", { ascending: false })
-          ]);
+          const mine = await supabase.from("task_submissions").select("*").eq("student_id", userId);
           setSubmissions(mine.data || []);
-          setScheduleRequests(myReqs.data || []);
         }
       }
     } catch (err: any) {
@@ -1249,13 +1212,13 @@ export default function Home() {
 
     const triggerQuietRefresh = () => {
       const now = Date.now();
-      if (now - lastAutoRefresh < 12000) return;
+      if (now - lastAutoRefresh < 20000) return;
       if (document.visibilityState === "hidden") return;
       lastAutoRefresh = now;
       void loadAll(session.user.id, false);
     };
 
-    const intervalId = window.setInterval(triggerQuietRefresh, 15 * 1000);
+    const intervalId = window.setInterval(triggerQuietRefresh, 60 * 1000);
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
         triggerQuietRefresh();
@@ -2271,120 +2234,6 @@ export default function Home() {
     }
   }
 
-  function handleSelectScheduleRequest(reqId: string) {
-    setDocSelectedRequestId(reqId);
-    const found = scheduleRequests.find(r => r.id === reqId);
-    if (found) {
-      setDocTargetStudentId(found.student_id);
-      setDocSubjects(found.subjects || "");
-      setDocHours(found.available_hours || "");
-      setDocBacklogs(found.backlogs || "");
-      setDocNotes(found.schedule_notes || "");
-    }
-  }
-
-  function autofillStudentDayData(studentId: string) {
-    setDocTargetStudentId(studentId);
-    const studentTasks = tasks.filter(t => t.student_id === studentId);
-    const todaySessions = liveSessions.filter(
-      s => s.student_id === studentId && s.started_at && getStudyDayKey(s.started_at) === currentStudyDayKey
-    );
-    const minsToday = todaySessions.reduce((acc, s) => acc + (Number(s.focus_minutes) || 0), 0);
-    const taskTitles = studentTasks.slice(0, 8).map(t => `${t.title} (${t.subject || "عام"})`).join(" - ");
-
-    setDocSubjects(taskTitles || "مهام اليوم الدراسية");
-    setDocHours(`${formatDurationHoursMins(minsToday)} مسجلة اليوم`);
-    setDocNotes(studentTasks.length > 0 ? `عدد المهام المسجلة: ${studentTasks.length}` : "متابعة يومية");
-    setDocReportTitle(`تقرير يومي | ${currentStudyDayKey}`);
-  }
-
-  async function handleDoctorAiGenerate(e: FormEvent) {
-    e.preventDefault();
-    setDocAiLoading(true);
-    setDocGeneratedText("");
-    const targetMember = members.find(m => m.student_id === docTargetStudentId);
-    const targetName = targetMember?.student?.full_name || "طالبة";
-    const minsToday = liveSessions
-      .filter(s => s.student_id === docTargetStudentId && s.started_at && getStudyDayKey(s.started_at) === currentStudyDayKey)
-      .reduce((acc, s) => acc + (Number(s.focus_minutes) || 0), 0);
-
-    try {
-      const res = await fetch("/api/doctor-ai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: docAiAction,
-          studentName: targetName,
-          dateStr: currentStudyDayKey,
-          subjects: docSubjects,
-          availableHours: docHours,
-          backlogs: docBacklogs,
-          scheduleNotes: docNotes,
-          totalMinutesToday: minsToday
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "تعذر توليد النص من الذكاء الاصطناعي.");
-      setDocGeneratedText(data.text || "");
-      if (!docReportTitle) {
-        setDocReportTitle(
-          docAiAction === "weekly_schedule"
-            ? `جدول أسبوعي منظم | ${targetName}`
-            : `تقرير يومي | ${currentStudyDayKey}`
-        );
-      }
-    } catch (err: any) {
-      setDocGeneratedText("تنبيه: " + (err.message || "حدث خطأ أثناء التوليد."));
-    } finally {
-      setDocAiLoading(false);
-    }
-  }
-
-  async function sendGeneratedToStudent() {
-    if (!supabase || !docTargetStudentId || !docGeneratedText.trim()) return;
-    setDocSendingReport(true);
-    try {
-      const titleToSave = docReportTitle.trim() || (docAiAction === "weekly_schedule" ? "جدولك الأسبوعي المعتمد" : `تقرير يومي · ${currentStudyDayKey}`);
-      const targetCampId = camp?.id || members.find(m => m.student_id === docTargetStudentId)?.camp_id;
-      const { error: repError } = await supabase.from("student_reports").insert([{
-        camp_id: targetCampId,
-        student_id: docTargetStudentId,
-        report_type: docAiAction === "weekly_schedule" ? "weekly_schedule" : "daily_report",
-        title: titleToSave,
-        summary: docGeneratedText.trim(),
-        metrics: {
-          source: "doctor_ai",
-          date: currentStudyDayKey,
-          action: docAiAction
-        },
-        created_by: session?.user?.id || null
-      }]);
-      if (repError) {
-        setMessage("تعذر إرسال التقرير: " + repError.message);
-        return;
-      }
-
-      await supabase.from("notifications").insert([{
-        user_id: docTargetStudentId,
-        notification_type: docAiAction === "weekly_schedule" ? "weekly_schedule" : "daily_report",
-        title: docAiAction === "weekly_schedule" ? "تم اعتماد جدولك الأسبوعي الجديد!" : "وصلتكِ تقرير يومي جديد من الدكتور!",
-        body: "راجعي قسم تقارير الأداء للاطلاع على: " + titleToSave
-      }]);
-
-      if (docAiAction === "weekly_schedule" && docSelectedRequestId) {
-        await supabase.from("weekly_schedule_requests").update({
-          status: "completed",
-          generated_plan: docGeneratedText.trim()
-        }).eq("id", docSelectedRequestId);
-      }
-
-      setMessage("تم إرسال التقرير/الجدول للطالبة بنجاح وإشعارها فوراً.");
-      await refresh();
-    } finally {
-      setDocSendingReport(false);
-    }
-  }
-
   async function sendStudentAchievementReport(e: FormEvent) {
     e.preventDefault();
     if (!supabase || !achStudentId) {
@@ -2457,153 +2306,6 @@ export default function Home() {
     setReplyText("");
     setReplyingToStudentId(null);
     await refresh();
-  }
-
-  async function addDiscussion(e: FormEvent) {
-    e.preventDefault();
-    if (!supabase || !camp || !session || !newDiscTitle.trim()) return;
-    const { error } = await supabase.from("discussions").insert([{
-      camp_id: camp.id,
-      student_id: session.user.id,
-      title: newDiscTitle.trim(),
-      body: newDiscBody.trim()
-    }]);
-    if (error) {
-      setMessage("تعذر نشر المناقشة: " + error.message);
-      return;
-    }
-    setNewDiscTitle("");
-    setNewDiscBody("");
-    setMessage("تم نشر موضوعك في منتدى المناقشات.");
-    await refresh();
-  }
-
-  async function addManualPointsToStudent(studentId: string, studentName: string) {
-    if (!supabase || !camp || !session) return;
-    const rawPts = manualBonusPointsMap[studentId] ?? "";
-    const ptsVal = Number(rawPts);
-    const reasonVal = (manualBonusReasonMap[studentId] || "").trim();
-
-    if (rawPts.trim() === "" || !Number.isInteger(ptsVal) || ptsVal === 0) {
-      setMessage("من فضلك اكتبي عددًا صحيحًا غير صفر للنقاط (موجب للإضافة أو سالب للخصم).");
-      return;
-    }
-
-    setManualBonusBusyId(studentId);
-    try {
-      const { error } = await supabase.from("bonus_points").insert([{
-        camp_id: camp.id,
-        student_id: studentId,
-        points: ptsVal,
-        reason: reasonVal || "تحديد نقاط المهام من الدكتور",
-        created_by: session.user.id
-      }]);
-
-      if (error) {
-        setMessage("تعذر حفظ النقاط: " + error.message);
-        return;
-      }
-
-      setBonusPointsByStudent(prev => ({
-        ...prev,
-        [studentId]: (prev[studentId] || 0) + ptsVal
-      }));
-      setLeaderboard(prev => {
-        const exists = prev.some((row: any) => row.student_id === studentId);
-        if (exists) {
-          return prev.map((row: any) =>
-            row.student_id === studentId
-              ? { ...row, total_points: (Number(row.total_points) || 0) + ptsVal, includes_bonus: true }
-              : row
-          );
-        }
-        return [...prev, { student_id: studentId, student_name: studentName, total_points: ptsVal, includes_bonus: true }];
-      });
-
-      try {
-        await supabase.from("notifications").insert([{
-          user_id: studentId,
-          notification_type: "bonus_points",
-          title: ptsVal > 0 ? `🎉 تمت إضافة ${ptsVal} نقطة إلى رصيدك المتراكم!` : `تعديل نقاط (${ptsVal})`,
-          body: reasonVal
-            ? `تمت إضافة ${ptsVal} نقطة من الدكتور بسبب: ${reasonVal}`
-            : `تمت إضافة ${ptsVal} نقطة من الدكتور وحفظها في رصيدك المتراكم.`
-        }]);
-      } catch (_notifErr) {}
-
-      setManualBonusReasonMap(prev => ({ ...prev, [studentId]: "" }));
-      setMessage(`تم اعتماد وحفظ ${ptsVal} نقطة لـ ${studentName} في رصيدها المتراكم.`);
-      void refresh();
-    } finally {
-      setManualBonusBusyId(null);
-    }
-  }
-
-  async function sendEncouragementNudge(studentId: string, studentName: string) {
-    if (!supabase) return;
-    const { error } = await supabase.from("notifications").insert([{
-      user_id: studentId,
-      title: "دفعة طاقة وتشجيع من الدكتور!",
-      body: "يا " + studentName + "، إحنا فخورين بمجهودك ومتابعينك خطوة بخطوة.. كملي تركيزك وربنا يفتح عليكِ."
-    }]);
-    if (error) {
-      setMessage("تعذر إرسال التشجيع: " + error.message);
-      return;
-    }
-    setMessage("تم إرسال إشعار التشجيع الفوري إلى " + studentName + " بنجاح.");
-  }
-
-  function calculateBacklog(e: FormEvent) {
-    e.preventDefault();
-    const lessons = Number(backlogLessons);
-    const days = Number(backlogDays);
-    if (lessons > 0 && days > 0) {
-      setBacklogPlan({
-        subject: backlogSubject || "المادة المتراكمة",
-        lessons,
-        days,
-        daily: Math.ceil(lessons / days)
-      });
-    }
-  }
-
-  async function closePreviousActiveSessions(campId: string, studentId: string, cutoffIso: string) {
-    if (!supabase || !campId || !studentId) return;
-    try {
-      const { data: openRows } = await supabase
-        .from("study_sessions")
-        .select("id, started_at, focus_minutes, session_note")
-        .eq("camp_id", campId)
-        .eq("student_id", studentId)
-        .eq("status", "active");
-
-      const rows = Array.isArray(openRows) ? openRows : [];
-      const cutoffMs = new Date(cutoffIso).getTime();
-
-      for (const row of rows) {
-        const startMs = row.started_at ? new Date(row.started_at).getTime() : NaN;
-        const elapsedMins =
-          !Number.isNaN(startMs) && !Number.isNaN(cutoffMs) && cutoffMs > startMs
-            ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.floor((cutoffMs - startMs) / 60000))
-            : 0;
-        const prevFocus = Number(row.focus_minutes) || 0;
-        const finalMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(prevFocus, elapsedMins));
-        const cleanNote = (row.session_note || "جلسة تركيز")
-          .replace(/^جاري المذاكرة الآن:\s*/i, "")
-          .trim();
-
-        await supabase
-          .from("study_sessions")
-          .update({
-            status: "completed",
-            ended_at: cutoffIso,
-            last_ping_at: cutoffIso,
-            focus_minutes: finalMins,
-            session_note: `${cleanNote} (${formatDurationHoursMins(finalMins)})`
-          })
-          .eq("id", row.id);
-      }
-    } catch (_err) {}
   }
 
   async function toggleTaskTimer(taskId: string, currentSpent: number) {
@@ -3804,7 +3506,6 @@ export default function Home() {
             <nav>
               {(isDoctor ? [
                 ["home", "الرئيسية"],
-                ["doctor_ai", "لوحة الـ AI (جداول وتقارير)"],
                 ["daily_report", "إرسال تقرير اليوم للطالبة 📋"],
                 ["student_files", "ملفات الطلاب 📁"],
                 ["points_approval", "اعتماد النقاط ⭐"],
@@ -3813,7 +3514,6 @@ export default function Home() {
                 ["requests", "طلبات الانضمام"],
                 ["reviews", "مراجعة إنجازات الطلاب"],
                 ["live_room", "غرفة المذاكرة الحية"],
-                ["discussions", "منتدى المناقشات"],
                 ["competitions", "الأسبوع والشهر ولوحة الشرف"],
                 ["announcements", "الإعلانات"]
               ] : [
@@ -3823,10 +3523,8 @@ export default function Home() {
                 ["submission", "إثبات الإنجاز"],
                 ["today_tomorrow_plan", "إنجاز اليوم وخطة الغد 📝"],
                 ["analytics_dashboard", "تقرير الأداء والرسوم البيانية 📊"],
-                ["backlog_plan", "خطة إنقاذ التراكمات"],
                 ["ibadah", "جدول العبادات"],
                 ["live_room", "غرفة المذاكرة وساعة التركيز"],
-                ["discussions", "منتدى المناقشات"],
                 ["reports", "تقارير الأداء"],
                 ["challenge_100", "تحدي 100 ساعة (12 يوم) ⚡"],
                 ["competitions", "الأسبوع والشهر ولوحة الشرف"],
@@ -3860,7 +3558,6 @@ export default function Home() {
           <nav className="mobileBottomNav" aria-label="قائمة أقسام المنصة">
             {(isDoctor ? [
               ["home", "الرئيسية"],
-              ["doctor_ai", "لوحة AI"],
               ["daily_report", "تقرير اليوم"],
               ["student_files", "ملفات الطلاب"],
               ["points_approval", "اعتماد النقاط"],
@@ -3869,7 +3566,6 @@ export default function Home() {
               ["requests", "طلبات الانضمام"],
               ["reviews", "مراجعة الإنجاز"],
               ["live_room", "غرفة المذاكرة"],
-              ["discussions", "المناقشات"],
               ["competitions", "لوحة الشرف"],
               ["announcements", "الإعلانات"]
             ] : [
@@ -3879,10 +3575,8 @@ export default function Home() {
               ["submission", "إثبات الإنجاز"],
               ["today_tomorrow_plan", "إنجاز اليوم"],
               ["analytics_dashboard", "تقارير الأداء"],
-              ["backlog_plan", "التراكمات"],
               ["ibadah", "جدول العبادات"],
               ["live_room", "غرفة المذاكرة"],
-              ["discussions", "المناقشات"],
               ["reports", "تقارير الأداء"],
               ["challenge_100", "تحدي 100 ساعة"],
               ["competitions", "لوحة الشرف"],
@@ -4689,149 +4383,6 @@ export default function Home() {
                   </section>
                 )}
 
-                {tab === "doctor_ai" && isDoctor && (
-                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRadius: "20px", padding: "24px" }}>
-                    <h2 style={{ color: THEME.emeraldBright, marginTop: 0 }}>لوحة الـ AI للدكتور (جداول وتقارير)</h2>
-                    <p style={{ color: THEME.textMuted, fontSize: "0.9rem", marginBottom: "18px" }}>
-                      توليد جدول أسبوعي منظم أو تقرير يومي متكامل بناءً على بيانات الطالبة الفعلية وإرساله مباشرة.
-                    </p>
-
-                    <div style={{ display: "flex", gap: "10px", marginBottom: "16px", flexWrap: "wrap" }}>
-                      <button
-                        type="button"
-                        className={docAiAction === "daily_report" ? "primary small" : "soft small"}
-                        style={docAiAction === "daily_report" ? { background: THEME.emerald, color: "#05140e", fontWeight: "bold" } : { background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }}
-                        onClick={() => setDocAiAction("daily_report")}
-                      >
-                        تقرير يومي
-                      </button>
-                      <button
-                        type="button"
-                        className={docAiAction === "weekly_schedule" ? "primary small" : "soft small"}
-                        style={docAiAction === "weekly_schedule" ? { background: THEME.emerald, color: "#05140e", fontWeight: "bold" } : { background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}` }}
-                        onClick={() => setDocAiAction("weekly_schedule")}
-                      >
-                        جدول أسبوعي
-                      </button>
-                    </div>
-
-                    <form onSubmit={handleDoctorAiGenerate} className="form" style={{ background: THEME.bgCardAlt, padding: "18px", borderRadius: "14px", border: `1px solid ${THEME.border}` }}>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
-                        <label style={{ color: THEME.textSecondary }}>
-                          اختر الطالبة
-                          <select
-                            value={docTargetStudentId}
-                            onChange={e => autofillStudentDayData(e.target.value)}
-                            required
-                            style={{ padding: "10px", borderRadius: "8px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, width: "100%", marginTop: "4px" }}
-                          >
-                            <option value="">-- اختر طالبة --</option>
-                            {members.filter(m => m.status === "active").map(m => (
-                              <option key={m.student_id} value={m.student_id}>{m.student?.full_name || m.student_id}</option>
-                            ))}
-                          </select>
-                        </label>
-
-                        <label style={{ color: THEME.textSecondary }}>
-                          طلب جدول أسبوعي سابق (اختياري)
-                          <select
-                            value={docSelectedRequestId}
-                            onChange={e => handleSelectScheduleRequest(e.target.value)}
-                            style={{ padding: "10px", borderRadius: "8px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, width: "100%", marginTop: "4px" }}
-                          >
-                            <option value="">-- بدون طلب محدد --</option>
-                            {scheduleRequests.map(r => (
-                              <option key={r.id} value={r.id}>
-                                {r.student?.full_name || "طالبة"} — {r.subjects?.slice(0, 30)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-
-                      <label style={{ color: THEME.textSecondary, marginTop: "10px" }}>
-                        المواد / المهام المطلوبة
-                        <input
-                          value={docSubjects}
-                          onChange={e => setDocSubjects(e.target.value)}
-                          required
-                          placeholder="مثال: فيزياء، كيمياء، تاريخ، جغرافيا، فقه"
-                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
-                        />
-                      </label>
-
-                      <label style={{ color: THEME.textSecondary }}>
-                        الوقت المتاح أو المسجل
-                        <input
-                          value={docHours}
-                          onChange={e => setDocHours(e.target.value)}
-                          placeholder="مثال: 4 ساعات مسجلة اليوم"
-                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
-                        />
-                      </label>
-
-                      <label style={{ color: THEME.textSecondary }}>
-                        التراكمات أو النقاط الحرجة
-                        <textarea
-                          rows={2}
-                          value={docBacklogs}
-                          onChange={e => setDocBacklogs(e.target.value)}
-                          placeholder="اكتب التراكمات أو الملاحظات المهمة..."
-                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, borderRadius: "8px", padding: "10px", width: "100%" }}
-                        />
-                      </label>
-
-                      <label style={{ color: THEME.textSecondary }}>
-                        ملاحظات إضافية
-                        <textarea
-                          rows={2}
-                          value={docNotes}
-                          onChange={e => setDocNotes(e.target.value)}
-                          placeholder="ملاحظات حول أداء اليوم..."
-                          style={{ marginTop: "4px", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}`, borderRadius: "8px", padding: "10px", width: "100%" }}
-                        />
-                      </label>
-
-                      <button type="submit" className="primary" disabled={docAiLoading} style={{ marginTop: "12px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}>
-                        {docAiLoading ? "جارٍ التوليد..." : docAiAction === "weekly_schedule" ? "توليد الجدول الأسبوعي" : "توليد التقرير اليومي"}
-                      </button>
-                    </form>
-
-                    {docGeneratedText && (
-                      <div style={{ marginTop: "22px", background: THEME.bgCardAlt, padding: "18px", borderRadius: "14px", border: `1px solid ${THEME.gold}` }}>
-                        <label style={{ color: THEME.gold, fontWeight: "bold", display: "block", marginBottom: "6px" }}>
-                          عنوان التقرير أو الجدول قبل الإرسال:
-                        </label>
-                        <input
-                          value={docReportTitle}
-                          onChange={e => setDocReportTitle(e.target.value)}
-                          style={{ marginBottom: "12px", width: "100%", background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }}
-                        />
-
-                        <label style={{ color: THEME.textSecondary, fontWeight: "bold", display: "block", marginBottom: "6px" }}>
-                          مراجعة وتعديل النص النهائي:
-                        </label>
-                        <textarea
-                          rows={12}
-                          value={docGeneratedText}
-                          onChange={e => setDocGeneratedText(e.target.value)}
-                          style={{ width: "100%", background: THEME.bgMain, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRadius: "10px", padding: "12px", lineHeight: "1.8" }}
-                        />
-
-                        <button
-                          type="button"
-                          className="primary"
-                          disabled={docSendingReport || !docTargetStudentId}
-                          onClick={sendGeneratedToStudent}
-                          style={{ marginTop: "12px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}
-                        >
-                          {docSendingReport ? "جارٍ الإرسال..." : "إرسال للطالبة على المنصة"}
-                        </button>
-                      </div>
-                    )}
-                  </section>
-                )}
-
                 {tab === "today_tomorrow_plan" && !isDoctor && (
                   <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}`, borderRadius: "20px", padding: "24px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "16px" }}>
@@ -5115,28 +4666,6 @@ export default function Home() {
                         </div>
                       );
                     })()}
-                  </section>
-                )}
-
-                {tab === "backlog_plan" && !isDoctor && (
-                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
-                    <h2 style={{ color: THEME.emeraldBright }}>خطة إنقاذ التراكمات</h2>
-                    <p className="muted" style={{ marginBottom: "15px", color: THEME.textMuted }}>قسّمي دروسك أو محاضراتك المتراكمة على عدد الأيام المتاحة بشكل واقعي ومنظم.</p>
-                    <form className="form" onSubmit={calculateBacklog} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "16px", borderRadius: "12px", marginBottom: "18px" }}>
-                      <label style={{ color: THEME.textSecondary }}>المادة<input value={backlogSubject} onChange={e => setBacklogSubject(e.target.value)} required placeholder="مثال: الفيزياء / التاريخ / الجغرافيا" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
-                      <label style={{ color: THEME.textSecondary }}>عدد الدروس أو المحاضرات المتراكمة<input type="number" min="1" value={backlogLessons} onChange={e => setBacklogLessons(e.target.value)} required placeholder="مثال: 10" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
-                      <label style={{ color: THEME.textSecondary }}>عدد الأيام المتاحة<input type="number" min="1" value={backlogDays} onChange={e => setBacklogDays(e.target.value)} required placeholder="مثال: 5" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
-                      <button type="submit" className="primary" style={{ marginTop: "8px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}>حساب خطة الإنقاذ</button>
-                    </form>
-
-                    {backlogPlan && (
-                      <div style={{ background: THEME.emeraldSoft, border: `1px solid ${THEME.emerald}`, padding: "18px", borderRadius: "14px" }}>
-                        <h3 style={{ color: THEME.gold, margin: "0 0 8px 0" }}>خطة إنقاذ {backlogPlan.subject}:</h3>
-                        <p style={{ margin: 0, fontSize: "0.95rem", color: "#ffffff", lineHeight: "1.8" }}>
-                          لإنهاء <b>{backlogPlan.lessons} دروس</b> خلال <b>{backlogPlan.days} أيام</b>، يلزمك إنجاز <b>{backlogPlan.daily} {backlogPlan.daily === 1 ? "درس واحد" : "دروس"} يومياً</b>.
-                        </p>
-                      </div>
-                    )}
                   </section>
                 )}
 
@@ -5458,34 +4987,6 @@ export default function Home() {
                       )}
                     </section>
                   </>
-                )}
-
-                {tab === "discussions" && (
-                  <section className="card" style={{ background: THEME.bgCard, color: THEME.textPrimary, border: `1px solid ${THEME.border}` }}>
-                    <h2 style={{ color: THEME.emeraldBright }}>منتدى المناقشات</h2>
-                    <form className="form" onSubmit={addDiscussion} style={{ marginBottom: "20px", background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "15px", borderRadius: "12px" }}>
-                      <h3 style={{ color: THEME.gold }}>طرح موضوع أو سؤال جديد</h3>
-                      <label style={{ color: THEME.textSecondary }}>العنوان<input value={newDiscTitle} onChange={e => setNewDiscTitle(e.target.value)} required placeholder="مثال: سؤال في مسألة فيزياء أو قاعدة تاريخ" style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
-                      <label style={{ color: THEME.textSecondary }}>التفاصيل<textarea value={newDiscBody} onChange={e => setNewDiscBody(e.target.value)} placeholder="اكتبي تفاصيل سؤالك أو موضوعك..." style={{ background: THEME.bgMain, color: "#fff", border: `1px solid ${THEME.border}` }} /></label>
-                      <button type="submit" className="primary small" style={{ marginTop: "5px", background: THEME.emerald, color: "#05140e", fontWeight: "bold" }}>نشر في المنتدى</button>
-                    </form>
-
-                    {discussions.length === 0 ? (
-                      <Empty>لا توجد مناقشات منشورة حالياً.</Empty>
-                    ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                        {discussions.map(d => (
-                          <div key={d.id} style={{ background: THEME.bgCardAlt, border: `1px solid ${THEME.border}`, padding: "14px", borderRadius: "12px" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px" }}>
-                              <b style={{ color: "#ffffff" }}>{d.title}</b>
-                              <small style={{ color: THEME.gold }}>{d.student?.full_name || "مشارِكة"}</small>
-                            </div>
-                            <p style={{ margin: "5px 0 0", fontSize: "0.9rem", color: THEME.textSecondary }}>{d.body}</p>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </section>
                 )}
 
                 {tab === "reports" && !isDoctor && (
