@@ -833,85 +833,103 @@ export default function Home() {
     } catch (_e) {}
   }, []);
 
-  async function finalizeExistingTimer(targetTaskId: string, fallbackSpentMins: number, sessionIdOverride?: string | null) {
-    if (!supabase || !session) return;
+  async function finalizeExistingTimer(targetTaskId: string, fallbackSpentMins: number, sessionIdOverride?: string | null): Promise<boolean> {
+    if (!supabase || !session) return false;
+
     const savedTimer = localStorage.getItem("qemma_active_task_timer");
-    let baseSec = taskSecondsById[targetTaskId] ?? (Number(fallbackSpentMins) || 0) * 60;
-    let runSec = 0;
     let savedSessionId = sessionIdOverride ?? activeLiveSessionId;
-    let sessionStartMs = Date.now();
+    let baseSec = Math.max(0, (Number(fallbackSpentMins) || 0) * 60);
+    let runSec = 0;
 
     if (savedTimer) {
       try {
         const parsed = JSON.parse(savedTimer);
-        if (parsed?.taskId === targetTaskId && parsed?.startedAt) {
-          sessionStartMs = Number(parsed.startedAt) || sessionStartMs;
+        if (parsed?.taskId === targetTaskId) {
           if (typeof parsed.baseSeconds === "number") {
+            // The stored base is the value from before this session; the task row may already
+            // contain heartbeat mirrors for the running session, so never add those twice.
             baseSec = Math.max(0, parsed.baseSeconds);
           }
-          const rawRunSec = Math.max(0, Math.floor((Date.now() - sessionStartMs) / 1000));
-          runSec = Math.min(rawRunSec, MAX_SINGLE_SESSION_SECONDS);
-        }
-        if (parsed?.sessionId && !savedSessionId) {
-          savedSessionId = parsed.sessionId;
+          if (parsed?.startedAt) {
+            runSec = Math.min(
+              MAX_SINGLE_SESSION_SECONDS,
+              Math.max(0, Math.floor((Date.now() - Number(parsed.startedAt)) / 1000))
+            );
+          }
+          if (parsed?.sessionId && !savedSessionId) savedSessionId = parsed.sessionId;
         }
       } catch (_e) {}
     }
 
-    const totalAccumulatedSec = baseSec + runSec;
-    const updatedSecondsMap = {
-      ...taskSecondsById,
-      [targetTaskId]: totalAccumulatedSec
-    };
-    persistTaskSecondsMap(updatedSecondsMap);
-
-    const exactTaskMins = Math.floor(totalAccumulatedSec / 60);
-    const thisSessionMins = Math.max(0, Math.floor(runSec / 60));
-
-    await supabase.from("tasks").update({ time_spent: exactTaskMins }).eq("id", targetTaskId);
-
-    const activeTask = tasks.find(t => t.id === targetTaskId);
-    const nowIso = new Date().toISOString();
-    const sessionPayload = {
-      camp_id: camp?.id,
-      student_id: session.user.id,
-      task_id: targetTaskId,
-      subject: activeTask?.subject || "مهمة شخصية",
-      focus_minutes: thisSessionMins,
-      status: "paused",
-      ended_at: nowIso,
-      study_day: getStudyDayKey(new Date(sessionStartMs)),
-      last_ping_at: nowIso,
-      session_note: `${activeTask?.title || "إنجاز مهمة"} (${formatDurationHoursMins(thisSessionMins)})`
-    };
-
-    const completedSessionPayload = {
-      ...sessionPayload,
-      status: "completed",
-      ended_at: nowIso
-    };
-    if (savedSessionId) {
-      await supabase.from("study_sessions").update(completedSessionPayload).eq("id", savedSessionId);
-      setLiveSessions(prev =>
-        prev.map(item =>
-          String(item.id) === String(savedSessionId)
-            ? { ...item, ...completedSessionPayload }
-            : item
-        )
-      );
-    } else if (camp?.id && thisSessionMins > 0) {
-      await supabase.from("study_sessions").insert({
-        ...sessionPayload,
-        started_at: new Date(sessionStartMs).toISOString()
-      });
+    // Recover the server-side active session if an older browser state did not retain its id.
+    if (!savedSessionId && camp?.id) {
+      const { data: existingSession } = await supabase
+        .from("study_sessions")
+        .select("id")
+        .eq("camp_id", camp.id)
+        .eq("student_id", session.user.id)
+        .eq("task_id", targetTaskId)
+        .eq("status", "active")
+        .is("ended_at", null)
+        .order("started_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (existingSession?.id) savedSessionId = String(existingSession.id);
     }
 
-    try {
-      localStorage.removeItem("qemma_active_task_timer");
-    } catch (_e) {}
+    const totalAccumulatedSec = baseSec + runSec;
+    const updatedSecondsMap = { ...taskSecondsById, [targetTaskId]: totalAccumulatedSec };
+    persistTaskSecondsMap(updatedSecondsMap);
+
+    const activeTask = tasks.find(t => t.id === targetTaskId);
+    let endedAtIso = new Date().toISOString();
+    let finalSessionMinutes = Math.floor(runSec / 60);
+
+    if (savedSessionId) {
+      const { data: finishData, error: finishError } = await supabase.rpc(
+        "finish_camp_study_session",
+        { p_session_id: savedSessionId }
+      );
+      if (finishError) {
+        console.error("تعذر إنهاء جلسة المذاكرة على الخادم:", finishError.message);
+        setMessage("تعذر حفظ نهاية الجلسة على قاعدة البيانات: " + finishError.message);
+        return false;
+      }
+      const finishRow = Array.isArray(finishData) ? finishData[0] : finishData;
+      finalSessionMinutes = Math.max(0, Number(finishRow?.focus_minutes ?? finalSessionMinutes) || 0);
+      endedAtIso = finishRow?.ended_at || endedAtIso;
+      setLiveSessions(prev => prev.map(item =>
+        String(item.id) === String(savedSessionId)
+          ? {
+              ...item,
+              status: "completed",
+              ended_at: endedAtIso,
+              last_ping_at: endedAtIso,
+              focus_minutes: finalSessionMinutes
+            }
+          : item
+      ));
+    } else {
+      // Do not fabricate a historical server session from a browser-only timer.
+      // Keep only the minutes already persisted on the task record.
+      finalSessionMinutes = Math.max(0, Number(fallbackSpentMins) || 0);
+      setMessage("لم نعثر على جلسة محفوظة في قاعدة البيانات؛ احتفظنا بالوقت المسجل سابقًا ولم نضف وقتًا غير موثق.");
+    }
+
+    const exactTaskMins = savedSessionId
+      ? Math.floor(totalAccumulatedSec / 60)
+      : Math.max(0, Number(fallbackSpentMins) || 0);
+    const { error: taskUpdateError } = await supabase
+      .from("tasks")
+      .update({ time_spent: exactTaskMins })
+      .eq("id", targetTaskId);
+    if (taskUpdateError) console.error("تعذر تحديث ملخص وقت المهمة:", taskUpdateError.message);
+
+    try { localStorage.removeItem("qemma_active_task_timer"); } catch (_e) {}
     setActiveTimerTaskId(null);
     setActiveLiveSessionId(null);
     setTaskSeconds(0);
+    return true;
   }
 
   useEffect(() => {
@@ -937,7 +955,8 @@ export default function Home() {
       setTaskSeconds(baseSec + cappedRunSec);
       if (rawRunSec >= MAX_SINGLE_SESSION_SECONDS && !timerActionBusy) {
         const currentTaskObj = tasks.find(t => t.id === activeTimerTaskId);
-        void finalizeExistingTimer(activeTimerTaskId, Number(currentTaskObj?.time_spent) || 0, activeLiveSessionId).then(() => {
+        void finalizeExistingTimer(activeTimerTaskId, Number(currentTaskObj?.time_spent) || 0, activeLiveSessionId).then((saved) => {
+          if (!saved) return;
           setMessage("تم إغلاق الجلسة تلقائياً بعد 5 ساعات (300 دقيقة) وحفظ وقتك الفعلي بدقة.");
           void refresh();
         });
@@ -1320,105 +1339,128 @@ export default function Home() {
 
   useEffect(() => {
     if (!supabase || !session?.user?.id || !activeTimerTaskId) return;
+    let cancelled = false;
+    let inFlight = false;
 
     const syncHeartbeatToDb = async () => {
-      if (!supabase || !session?.user?.id || !activeTimerTaskId) return;
-
-      // حماية إضافية: إذا أصبحت المهمة مكتملة من أي نافذة/جهاز، لا نرسل heartbeat جديدًا.
-      const { data: timerTaskRow } = await supabase
-        .from("tasks")
-        .select("completed")
-        .eq("id", activeTimerTaskId)
-        .maybeSingle();
-      if (timerTaskRow?.completed) {
-        const finishedTask = tasks.find(t => t.id === activeTimerTaskId);
-        await finalizeExistingTimer(
-          activeTimerTaskId,
-          Number(finishedTask?.time_spent) || 0,
-          activeLiveSessionId
-        );
-        setMessage("المهمة مكتملة؛ تم إيقاف المؤقت ومنع احتساب وقت إضافي.");
-        await refresh();
-        return;
-      }
-
-      const savedTimer = localStorage.getItem("qemma_active_task_timer");
-      let totalSec = taskSeconds;
-      let sessionRunSec = 0;
-      let sessId = activeLiveSessionId;
-      if (savedTimer) {
-        try {
-          const parsed = JSON.parse(savedTimer);
-          if (parsed?.taskId === activeTimerTaskId && parsed?.startedAt) {
-            const baseSec = typeof parsed.baseSeconds === "number" ? parsed.baseSeconds : 0;
-            const runSec = Math.min(MAX_SINGLE_SESSION_SECONDS, Math.max(0, Math.floor((Date.now() - parsed.startedAt) / 1000)));
-            sessionRunSec = runSec;
-            totalSec = baseSec + runSec;
-          }
-          if (parsed?.sessionId && !sessId) {
-            sessId = parsed.sessionId;
-          }
-        } catch (_e) {}
-      }
-      const totalMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(totalSec / 60)));
-      const sessionMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(sessionRunSec / 60)));
-      await supabase.from("tasks").update({ time_spent: totalMins }).eq("id", activeTimerTaskId);
-
-      const activeTask = tasks.find(t => t.id === activeTimerTaskId);
-      const nowIso = new Date().toISOString();
-      if (sessId) {
-        const { error: heartbeatError } = await supabase
-          .from("study_sessions")
-          .update({
-            focus_minutes: sessionMins,
-            ended_at: null,
-            status: "active",
-            last_ping_at: nowIso,
-            session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"} (${formatDurationHoursMins(sessionMins)})`
-          })
-          .eq("id", sessId);
-        if (heartbeatError) console.error("تعذر تحديث جلسة المذاكرة:", heartbeatError.message);
-      } else if (camp?.id) {
-        const { data: created, error: createError } = await supabase
-          .from("study_sessions")
-          .insert({
-            camp_id: camp.id,
-            student_id: session.user.id,
-            task_id: activeTimerTaskId,
-            subject: activeTask?.subject || "مهمة شخصية",
-            focus_minutes: sessionMins,
-            status: "active",
-            started_at: nowIso,
-            ended_at: null,
-            study_day: getStudyDayKey(new Date()),
-            last_ping_at: nowIso,
-            session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
-          })
-          .select("id")
+      if (cancelled || inFlight || !supabase || !session?.user?.id || !activeTimerTaskId) return;
+      inFlight = true;
+      try {
+        const { data: timerTaskRow, error: taskReadError } = await supabase
+          .from("tasks")
+          .select("completed,time_spent")
+          .eq("id", activeTimerTaskId)
           .maybeSingle();
-        if (createError) console.error("تعذر إنشاء جلسة المذاكرة:", createError.message);
-        if (created?.id) setActiveLiveSessionId(created.id);
+        if (taskReadError) console.error("تعذر فحص حالة المهمة قبل تحديث الجلسة:", taskReadError.message);
+
+        if (timerTaskRow?.completed) {
+          const saved = await finalizeExistingTimer(activeTimerTaskId, Number(timerTaskRow.time_spent) || 0, activeLiveSessionId);
+          if (!saved) return;
+          setMessage("المهمة مكتملة؛ تم إيقاف المؤقت ومنع احتساب وقت إضافي.");
+          void refresh();
+          return;
+        }
+
+        let saved: any = null;
+        try {
+          const raw = localStorage.getItem("qemma_active_task_timer");
+          saved = raw ? JSON.parse(raw) : null;
+        } catch (_e) {}
+
+        let sessionId = activeLiveSessionId || saved?.sessionId || null;
+        if (!sessionId) {
+          const { data: activeRow } = await supabase
+            .from("study_sessions")
+            .select("id")
+            .eq("camp_id", camp?.id)
+            .eq("student_id", session.user.id)
+            .eq("task_id", activeTimerTaskId)
+            .eq("status", "active")
+            .is("ended_at", null)
+            .order("started_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (activeRow?.id) sessionId = String(activeRow.id);
+        }
+
+        if (!sessionId) {
+          console.error("لا توجد جلسة محفوظة يمكن تحديث نبضتها؛ لن ننشئ وقتًا تاريخيًا من المتصفح.");
+          return;
+        }
+
+        const startedAtMs = Number(saved?.startedAt) || Date.now();
+        const baseSeconds = Math.max(0, Number(saved?.baseSeconds) || 0);
+        const runSeconds = Math.min(
+          MAX_SINGLE_SESSION_SECONDS,
+          Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000))
+        );
+        const totalMinutes = Math.min(
+          MAX_SINGLE_SESSION_MINUTES,
+          Math.max(0, Math.floor((baseSeconds + runSeconds) / 60))
+        );
+
+        const { data: heartbeatData, error: heartbeatError } = await supabase.rpc(
+          "heartbeat_camp_study_session",
+          { p_session_id: sessionId }
+        );
+        if (heartbeatError) {
+          console.error("تعذر تحديث جلسة المذاكرة:", heartbeatError.message);
+          return;
+        }
+
+        const heartbeatRow = Array.isArray(heartbeatData) ? heartbeatData[0] : heartbeatData;
+        if (heartbeatRow?.is_active === false) {
+          try { localStorage.removeItem("qemma_active_task_timer"); } catch (_e) {}
+          setActiveTimerTaskId(null);
+          setActiveLiveSessionId(null);
+          setTaskSeconds(0);
+          setMessage("تم إغلاق جلسة المذاكرة من جلسة أخرى أو من الخادم؛ أوقفت المؤقت المحلي لمنع تضارب الوقت.");
+          void refresh();
+          return;
+        }
+        const nextSaved = { ...(saved || {}), taskId: activeTimerTaskId, sessionId };
+        try { localStorage.setItem("qemma_active_task_timer", JSON.stringify(nextSaved)); } catch (_e) {}
+        if (sessionId !== activeLiveSessionId) setActiveLiveSessionId(sessionId);
+
+        // time_spent is a compatibility mirror only; study_sessions remains the canonical source.
+        const { error: mirrorError } = await supabase
+          .from("tasks")
+          .update({ time_spent: totalMinutes })
+          .eq("id", activeTimerTaskId);
+        if (mirrorError) console.error("تعذر تحديث ملخص وقت المهمة:", mirrorError.message);
+
+        if (heartbeatRow?.focus_minutes !== undefined) {
+          setLiveSessions(prev => prev.map(row =>
+            String(row.id) === String(sessionId)
+              ? {
+                  ...row,
+                  focus_minutes: Number(heartbeatRow.focus_minutes) || 0,
+                  last_ping_at: heartbeatRow.last_ping_at || new Date().toISOString()
+                }
+              : row
+          ));
+        }
+      } finally {
+        inFlight = false;
       }
     };
 
-    const intervalId = window.setInterval(() => {
-      void syncHeartbeatToDb();
-    }, 20 * 1000);
-
+    // Send the first heartbeat immediately, then every 15 seconds.
+    void syncHeartbeatToDb();
+    const intervalId = window.setInterval(() => void syncHeartbeatToDb(), 15 * 1000);
     const onVisibilityOrFocus = () => {
-      if (document.visibilityState === "visible") {
-        void syncHeartbeatToDb();
-      }
+      if (document.visibilityState === "visible") void syncHeartbeatToDb();
     };
     window.addEventListener("focus", onVisibilityOrFocus);
     document.addEventListener("visibilitychange", onVisibilityOrFocus);
 
     return () => {
+      cancelled = true;
       window.clearInterval(intervalId);
       window.removeEventListener("focus", onVisibilityOrFocus);
       document.removeEventListener("visibilitychange", onVisibilityOrFocus);
     };
-  }, [activeTimerTaskId, activeLiveSessionId, session?.user?.id, camp?.id, tasks, taskSeconds]);
+  }, [activeTimerTaskId, activeLiveSessionId, session?.user?.id, camp?.id]);
 
   async function authSubmit(e: FormEvent) {
     e.preventDefault();
@@ -2578,7 +2620,8 @@ export default function Home() {
     setTimerActionBusy(true);
     try {
       if (activeTimerTaskId === taskId) {
-        await finalizeExistingTimer(taskId, currentSpent);
+        const saved = await finalizeExistingTimer(taskId, currentSpent);
+        if (!saved) return;
         setMessage("تم إيقاف المؤقت وحفظ وقتك الفعلي بنجاح.");
         void refresh();
         return;
@@ -2586,11 +2629,12 @@ export default function Home() {
 
       if (activeTimerTaskId && activeTimerTaskId !== taskId) {
         const prevTask = tasks.find(t => t.id === activeTimerTaskId);
-        await finalizeExistingTimer(
+        const saved = await finalizeExistingTimer(
           activeTimerTaskId,
           Number(prevTask?.time_spent) || 0,
           activeLiveSessionId
         );
+        if (!saved) return;
       }
 
       const startedAt = Date.now();
@@ -2598,87 +2642,25 @@ export default function Home() {
       const baseSeconds = taskSecondsById[taskId] ?? (Number(currentSpent) || 0) * 60;
       const activeTask = tasks.find(t => t.id === taskId);
       const studyDayStr = getStudyDayKey(new Date(startedAt));
+      const optimisticId = `local-live-${session.user.id}-${startedAt}`;
 
+      // Optimistic UI: the timer and room update immediately while the server creates the session.
       setActiveTimerTaskId(taskId);
+      setActiveLiveSessionId(null);
       setTaskSeconds(baseSeconds);
       try {
-        localStorage.setItem(
-          "qemma_active_task_timer",
-          JSON.stringify({
-            taskId,
-            startedAt,
-            baseSeconds,
-            sessionId: null,
-            studyDayKey: studyDayStr
-          })
-        );
+        localStorage.setItem("qemma_active_task_timer", JSON.stringify({
+          taskId,
+          startedAt,
+          baseSeconds,
+          sessionId: null,
+          studyDayKey: studyDayStr
+        }));
       } catch (_e) {}
-
-      await closePreviousActiveSessions(camp.id, session.user.id, startIso);
-
-      let createdSessionId: string | null = null;
-      const fullInsertPayload = {
-        camp_id: camp.id,
-        student_id: session.user.id,
-        task_id: taskId,
-        subject: activeTask?.subject || "مهمة شخصية",
-        focus_minutes: 0,
-        status: "active",
-        started_at: startIso,
-        study_day: studyDayStr,
-        last_ping_at: startIso,
-        session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
-      };
-
-      const { data: insertedSession, error: startSessionError } = await supabase
-        .from("study_sessions")
-        .insert(fullInsertPayload)
-        .select("id")
-        .maybeSingle();
-
-      if (startSessionError) {
-        const fallbackInsert = await supabase
-          .from("study_sessions")
-          .insert({
-            camp_id: camp.id,
-            student_id: session.user.id,
-            subject: activeTask?.subject || "مهمة شخصية",
-            focus_minutes: 0,
-            status: "active",
-            started_at: startIso
-          })
-          .select("id")
-          .maybeSingle();
-
-        if (fallbackInsert.error) {
-          console.error("Session insert error:", fallbackInsert.error);
-          setMessage("بدأ المؤقت محلياً، تنبيه قاعدة البيانات: " + fallbackInsert.error.message);
-        } else {
-          createdSessionId = fallbackInsert.data?.id ? String(fallbackInsert.data.id) : null;
-        }
-      } else {
-        createdSessionId = insertedSession?.id ? String(insertedSession.id) : null;
-      }
-
-      if (createdSessionId) {
-        setActiveLiveSessionId(createdSessionId);
-        try {
-          localStorage.setItem(
-            "qemma_active_task_timer",
-            JSON.stringify({
-              taskId,
-              startedAt,
-              baseSeconds,
-              sessionId: createdSessionId,
-              studyDayKey: studyDayStr
-            })
-          );
-        } catch (_e) {}
-      }
 
       setLiveSessions(prev => [
         {
-          id: createdSessionId || `local-live-${session.user.id}-${startedAt}`,
+          id: optimisticId,
           camp_id: camp.id,
           student_id: session.user.id,
           task_id: taskId,
@@ -2694,7 +2676,65 @@ export default function Home() {
         ...prev.filter(row => !(row.student_id === session.user.id && row.status === "active"))
       ]);
 
-      setMessage("تم تشغيل مؤقت المذاكرة وظهورك في غرفة المذاكرة الآن.");
+      const { data: startData, error: startError } = await supabase.rpc(
+        "start_camp_study_session",
+        {
+          p_camp_id: camp.id,
+          p_task_id: taskId,
+          p_subject: activeTask?.subject || "مهمة شخصية",
+          p_session_note: `جاري المذاكرة الآن: ${activeTask?.title || "مهمة"}`
+        }
+      );
+
+      if (startError) {
+        setLiveSessions(prev => prev.filter(row => String(row.id) !== optimisticId));
+        try { localStorage.removeItem("qemma_active_task_timer"); } catch (_e) {}
+        setActiveTimerTaskId(null);
+        setActiveLiveSessionId(null);
+        setTaskSeconds(0);
+        setMessage("تعذر تشغيل جلسة المذاكرة على الخادم: " + startError.message);
+        return;
+      }
+
+      const startRow = Array.isArray(startData) ? startData[0] : startData;
+      const createdSessionId = startRow?.session_id ? String(startRow.session_id) : "";
+      const serverStartedAt = startRow?.started_at || startIso;
+      const serverStartedMs = Date.parse(serverStartedAt);
+      const effectiveStartedAt = Number.isFinite(serverStartedMs) ? serverStartedMs : startedAt;
+
+      if (!createdSessionId) {
+        setLiveSessions(prev => prev.filter(row => String(row.id) !== optimisticId));
+        try { localStorage.removeItem("qemma_active_task_timer"); } catch (_e) {}
+        setActiveTimerTaskId(null);
+        setActiveLiveSessionId(null);
+        setTaskSeconds(0);
+        setMessage("الخادم لم يُرجع رقم جلسة صالحًا؛ لم يتم اعتماد تشغيل المؤقت.");
+        return;
+      }
+
+      setActiveLiveSessionId(createdSessionId);
+      const savedState = {
+        taskId,
+        startedAt: effectiveStartedAt,
+        baseSeconds,
+        sessionId: createdSessionId,
+        studyDayKey: getStudyDayKey(new Date(effectiveStartedAt))
+      };
+      try { localStorage.setItem("qemma_active_task_timer", JSON.stringify(savedState)); } catch (_e) {}
+
+      setLiveSessions(prev => prev.map(row =>
+        String(row.id) === optimisticId
+          ? {
+              ...row,
+              id: createdSessionId,
+              started_at: serverStartedAt,
+              last_ping_at: serverStartedAt,
+              study_day: savedState.studyDayKey
+            }
+          : row
+      ));
+      setMessage("تم تشغيل مؤقت المذاكرة وحفظ الجلسة على الخادم.");
+
     } catch (err: any) {
       console.error("toggleTaskTimer error:", err);
       setMessage("حدث خطأ أثناء تشغيل المؤقت: " + (err?.message || "يرجى المحاولة مرة أخرى"));
@@ -2718,11 +2758,12 @@ export default function Home() {
 
     // إغلاق الجلسة والمؤقت فوراً إذا كانت المهمة تعمل الآن حتى يتوقف احتساب الوقت نهائياً
     if (activeTimerTaskId === taskRow.id) {
-      await finalizeExistingTimer(
+      const saved = await finalizeExistingTimer(
         taskRow.id,
         Number(taskRow.time_spent) || 0,
         activeLiveSessionId
       );
+      if (!saved) return;
     }
 
     const nowIso = new Date().toISOString();
@@ -2796,11 +2837,12 @@ export default function Home() {
       // إيقاف مؤقت المهمة فور إرسال إثبات إنجازها، قبل تحديث completed.
       // يمنع استمرار heartbeat في احتساب وقت بعد إنهاء المهمة.
       if (activeTimerTaskId === proofTask.id) {
-        await finalizeExistingTimer(
+        const saved = await finalizeExistingTimer(
           proofTask.id,
           Number(proofTask.time_spent) || 0,
           activeLiveSessionId
         );
+        if (!saved) return;
       }
 
       const ext = (proofFile.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
