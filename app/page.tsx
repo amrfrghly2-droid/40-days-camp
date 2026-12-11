@@ -154,9 +154,6 @@ function formatClockFromSeconds(totalSecInput: number): string {
   return `${mins}د ${String(remSec).padStart(2, "0")}ث`;
 }
 
-const MAX_SINGLE_SESSION_SECONDS = 300 * 60;
-const MAX_SINGLE_SESSION_MINUTES = 300;
-
 const AVAILABLE_SUBJECTS = [
   "القرآن الكريم",
   "الفيزياء",
@@ -832,10 +829,7 @@ export default function Home() {
             baseSec = Math.max(0, parsed.baseSeconds);
           }
           if (parsed?.startedAt) {
-            runSec = Math.min(
-              MAX_SINGLE_SESSION_SECONDS,
-              Math.max(0, Math.floor((Date.now() - Number(parsed.startedAt)) / 1000))
-            );
+            runSec = Math.max(0, Math.floor((Date.now() - Number(parsed.startedAt)) / 1000));
           }
           if (parsed?.sessionId && !savedSessionId) savedSessionId = parsed.sessionId;
         }
@@ -858,9 +852,7 @@ export default function Home() {
       if (existingSession?.id) savedSessionId = String(existingSession.id);
     }
 
-    const totalAccumulatedSec = baseSec + runSec;
-    const updatedSecondsMap = { ...taskSecondsById, [targetTaskId]: totalAccumulatedSec };
-    persistTaskSecondsMap(updatedSecondsMap);
+    let totalAccumulatedSec = baseSec + runSec;
 
     const activeTask = tasks.find(t => t.id === targetTaskId);
     let endedAtIso = new Date().toISOString();
@@ -878,6 +870,7 @@ export default function Home() {
       }
       const finishRow = Array.isArray(finishData) ? finishData[0] : finishData;
       finalSessionMinutes = Math.max(0, Number(finishRow?.focus_minutes ?? finalSessionMinutes) || 0);
+      totalAccumulatedSec = baseSec + finalSessionMinutes * 60;
       endedAtIso = finishRow?.ended_at || endedAtIso;
       setLiveSessions(prev => prev.map(item =>
         String(item.id) === String(savedSessionId)
@@ -894,11 +887,15 @@ export default function Home() {
       // Do not fabricate a historical server session from a browser-only timer.
       // Keep only the minutes already persisted on the task record.
       finalSessionMinutes = Math.max(0, Number(fallbackSpentMins) || 0);
+      totalAccumulatedSec = finalSessionMinutes * 60;
       setMessage("لم نعثر على جلسة محفوظة في قاعدة البيانات؛ احتفظنا بالوقت المسجل سابقًا ولم نضف وقتًا غير موثق.");
     }
 
+    const updatedSecondsMap = { ...taskSecondsById, [targetTaskId]: totalAccumulatedSec };
+    persistTaskSecondsMap(updatedSecondsMap);
+
     const exactTaskMins = savedSessionId
-      ? Math.floor(totalAccumulatedSec / 60)
+      ? Math.max(0, Math.floor(baseSec / 60)) + finalSessionMinutes
       : Math.max(0, Number(fallbackSpentMins) || 0);
     const { error: taskUpdateError } = await supabase
       .from("tasks")
@@ -932,16 +929,7 @@ export default function Home() {
         } catch (_e) {}
       }
       const rawRunSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-      const cappedRunSec = Math.min(rawRunSec, MAX_SINGLE_SESSION_SECONDS);
-      setTaskSeconds(baseSec + cappedRunSec);
-      if (rawRunSec >= MAX_SINGLE_SESSION_SECONDS && !timerActionBusy) {
-        const currentTaskObj = tasks.find(t => t.id === activeTimerTaskId);
-        void finalizeExistingTimer(activeTimerTaskId, Number(currentTaskObj?.time_spent) || 0, activeLiveSessionId).then((saved) => {
-          if (!saved) return;
-          setMessage("تم إغلاق الجلسة تلقائياً بعد 5 ساعات (300 دقيقة) وحفظ وقتك الفعلي بدقة.");
-          void refresh();
-        });
-      }
+      setTaskSeconds(baseSec + rawRunSec);
     };
 
     syncElapsed();
@@ -1353,14 +1341,7 @@ export default function Home() {
 
         const startedAtMs = Number(saved?.startedAt) || Date.now();
         const baseSeconds = Math.max(0, Number(saved?.baseSeconds) || 0);
-        const runSeconds = Math.min(
-          MAX_SINGLE_SESSION_SECONDS,
-          Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000))
-        );
-        const totalMinutes = Math.min(
-          MAX_SINGLE_SESSION_MINUTES,
-          Math.max(0, Math.floor((baseSeconds + runSeconds) / 60))
-        );
+        const runSeconds = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
 
         const { data: heartbeatData, error: heartbeatError } = await supabase.rpc(
           "heartbeat_camp_study_session",
@@ -1386,6 +1367,11 @@ export default function Home() {
         if (sessionId !== activeLiveSessionId) setActiveLiveSessionId(sessionId);
 
         // time_spent is a compatibility mirror only; study_sessions remains the canonical source.
+        const serverSessionMinutes = Math.max(
+          0,
+          Number(heartbeatRow?.focus_minutes ?? Math.floor(runSeconds / 60)) || 0
+        );
+        const totalMinutes = Math.max(0, Math.floor(baseSeconds / 60)) + serverSessionMinutes;
         const { error: mirrorError } = await supabase
           .from("tasks")
           .update({ time_spent: totalMinutes })
@@ -1845,42 +1831,27 @@ export default function Home() {
     const startMs = Date.parse(sessionRow.started_at);
     if (!Number.isFinite(startMs)) return null;
 
-    const hardCapEndMs = startMs + MAX_SINGLE_SESSION_SECONDS * 1000;
-    const savedMinutes = Math.min(
-      MAX_SINGLE_SESSION_MINUTES,
-      Math.max(0, Math.floor(Number(sessionRow.focus_minutes) || 0))
-    );
-    const savedEndMs = startMs + savedMinutes * 60000;
     const nowMs = getAuthoritativeNow().getTime();
-
     const isClosed =
       Boolean(sessionRow.ended_at) ||
       sessionRow.status === "completed" ||
       sessionRow.status === "paused";
 
-    if (isClosed) {
-      const recordedEndMs = sessionRow.ended_at ? Date.parse(sessionRow.ended_at) : savedEndMs;
-      const validRecordedEnd = Number.isFinite(recordedEndMs) ? recordedEndMs : savedEndMs;
-      const effectiveEnd =
-        savedMinutes > 0
-          ? Math.min(savedEndMs, validRecordedEnd, hardCapEndMs)
-          : Math.min(validRecordedEnd, hardCapEndMs);
-      return { startMs, endMs: Math.max(startMs, effectiveEnd) };
+    if (!isClosed) {
+      // Active sessions continue accumulating even when the student's tab is closed.
+      return { startMs, endMs: Math.max(startMs, nowMs) };
     }
 
-    const pingMs = Date.parse(sessionRow.last_ping_at || sessionRow.started_at);
-    if (!Number.isFinite(pingMs)) {
-      return { startMs, endMs: Math.min(hardCapEndMs, Math.max(startMs, savedEndMs)) };
-    }
+    const recordedEndMs = sessionRow.ended_at ? Date.parse(sessionRow.ended_at) : NaN;
+    const accumulatedSeconds = Math.max(0, Number(sessionRow.accumulated_seconds) || 0);
+    const savedMinutes = Math.max(0, Math.floor(Number(sessionRow.focus_minutes) || 0));
+    const savedSeconds = accumulatedSeconds > 0 ? accumulatedSeconds : savedMinutes * 60;
+    const savedEndMs = startMs + savedSeconds * 1000;
+    const effectiveEnd = Number.isFinite(recordedEndMs)
+      ? Math.min(savedEndMs, recordedEndMs)
+      : savedEndMs;
 
-    const pingAgeMs = nowMs - pingMs;
-    if (pingAgeMs >= -30000 && pingAgeMs <= 120 * 1000) {
-      const liveEndMs = Math.min(nowMs, hardCapEndMs);
-      return { startMs, endMs: Math.max(startMs, liveEndMs) };
-    }
-
-    const staleEndMs = Math.min(pingMs + 30 * 1000, hardCapEndMs);
-    return { startMs, endMs: Math.max(startMs, Math.min(staleEndMs, Math.max(savedEndMs, pingMs))) };
+    return { startMs, endMs: Math.max(startMs, effectiveEnd) };
   }
 
   function getSessionMinutesForStudyDay(sessionRow: Row, dayKey: string): number {
@@ -1909,22 +1880,22 @@ export default function Home() {
   // Task-proof approval remains separate and does not gate study hours.
   function getSessionApprovedMinutes(sessionRow: Row): number {
     const interval = getSessionIntervalMs(sessionRow);
-    if (!interval) return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(sessionRow?.focus_minutes) || 0)));
-    return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor((interval.endMs - interval.startMs) / 60000)));
+    if (!interval) return Math.max(0, Math.floor(Number(sessionRow?.focus_minutes) || 0));
+    return Math.max(0, Math.floor((interval.endMs - interval.startMs) / 60000));
   }
 
   function getTaskRecordedMinutes(taskRow: Row): number {
     const tid = taskRow?.id;
     const localSec = tid ? taskSecondsById[tid] : undefined;
     const rawMins = localSec !== undefined ? Math.floor(Number(localSec) / 60) : Math.floor(Number(taskRow?.time_spent) || 0);
-    return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, rawMins));
+    return Math.max(0, rawMins);
   }
 
   function getTaskApprovedMinutes(taskRow: Row): number {
     const tid = taskRow?.id;
     if (!tid) return 0;
     if (approvedTaskHoursMap[tid] !== undefined) {
-      return Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(approvedTaskHoursMap[tid].minutes) || getTaskRecordedMinutes(taskRow))));
+      return Math.max(0, Math.floor(Number(approvedTaskHoursMap[tid].minutes) || getTaskRecordedMinutes(taskRow)));
     }
     return getTaskRecordedMinutes(taskRow);
   }
@@ -1934,7 +1905,7 @@ export default function Home() {
     const recordedMins = getTaskRecordedMinutes(taskRow);
     const chosenMins =
       typeof customMins === "number" && Number.isFinite(customMins)
-        ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(customMins)))
+        ? Math.max(0, Math.floor(customMins))
         : recordedMins;
     const noteTrimmed = (customNote ?? taskApprovalDraftNote[taskRow.id] ?? "").trim();
 
@@ -1992,9 +1963,9 @@ export default function Home() {
 
   async function handleDoctorApproveSession(sessionRow: Row, overrideMins?: number) {
     if (!sessionRow?.id) return;
-    const rawMins = Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(Number(sessionRow.focus_minutes) || 0)));
+    const rawMins = Math.max(0, Math.floor(Number(sessionRow.focus_minutes) || 0));
     const finalApprovedMins = typeof overrideMins === "number" && Number.isFinite(overrideMins)
-      ? Math.min(MAX_SINGLE_SESSION_MINUTES, Math.max(0, Math.floor(overrideMins)))
+      ? Math.max(0, Math.floor(overrideMins))
       : rawMins;
 
     setApprovingSessionId(sessionRow.id);
@@ -2445,6 +2416,81 @@ export default function Home() {
     }
   }
 
+  async function addManualPointsToStudent(studentId: string, studentName: string) {
+    if (!supabase || !camp || !session) return;
+    const rawPts = manualBonusPointsMap[studentId] ?? "10";
+    const ptsVal = Number(rawPts);
+    const reasonVal = (manualBonusReasonMap[studentId] || "").trim();
+
+    if (!Number.isFinite(ptsVal) || ptsVal === 0) {
+      setMessage("من فضلك اكتب عدداً صحيحاً للنقاط (أكبر أو أقل من صفر).");
+      return;
+    }
+
+    setManualBonusBusyId(studentId);
+    try {
+      const { error } = await supabase.from("bonus_points").insert([{
+        camp_id: camp.id,
+        student_id: studentId,
+        points: ptsVal,
+        reason: reasonVal || "تحديد نقاط المهام من الدكتور",
+        created_by: session.user.id
+      }]);
+
+      if (error) {
+        setMessage("تعذر حفظ النقاط: " + error.message);
+        return;
+      }
+
+      setBonusPointsByStudent(prev => ({
+        ...prev,
+        [studentId]: (prev[studentId] || 0) + ptsVal
+      }));
+      setLeaderboard(prev => {
+        const exists = prev.some((row: any) => row.student_id === studentId);
+        if (exists) {
+          return prev.map((row: any) =>
+            row.student_id === studentId
+              ? { ...row, total_points: (Number(row.total_points) || 0) + ptsVal, includes_bonus: true }
+              : row
+          );
+        }
+        return [...prev, { student_id: studentId, student_name: studentName, total_points: ptsVal, includes_bonus: true }];
+      });
+
+      try {
+        await supabase.from("notifications").insert([{
+          user_id: studentId,
+          notification_type: "bonus_points",
+          title: ptsVal > 0 ? `🎉 تمت إضافة ${ptsVal} نقطة إلى رصيدك المتراكم!` : `تعديل نقاط (${ptsVal})`,
+          body: reasonVal
+            ? `تمت إضافة ${ptsVal} نقطة من الدكتور بسبب: ${reasonVal}`
+            : `تمت إضافة ${ptsVal} نقطة من الدكتور وحفظها في رصيدك المتراكم.`
+        }]);
+      } catch (_notifErr) {}
+
+      setManualBonusReasonMap(prev => ({ ...prev, [studentId]: "" }));
+      setMessage(`تم اعتماد وحفظ ${ptsVal} نقطة لـ ${studentName} في رصيدها المتراكم.`);
+      void refresh();
+    } finally {
+      setManualBonusBusyId(null);
+    }
+  }
+
+  async function sendEncouragementNudge(studentId: string, studentName: string) {
+    if (!supabase) return;
+    const { error } = await supabase.from("notifications").insert([{
+      user_id: studentId,
+      title: "دفعة طاقة وتشجيع من الدكتور!",
+      body: "يا " + studentName + "، إحنا فخورين بمجهودك ومتابعينك خطوة بخطوة.. كملي تركيزك وربنا يفتح عليكِ."
+    }]);
+    if (error) {
+      setMessage("تعذر إرسال التشجيع: " + error.message);
+      return;
+    }
+    setMessage("تم إرسال إشعار التشجيع الفوري إلى " + studentName + " بنجاح.");
+  }
+
   async function toggleQuickTaskComplete(taskRow: Row) {
     if (!supabase || !session || !taskRow?.id) return;
     const currentlyDone = isTaskCompletedRow(taskRow);
@@ -2624,10 +2670,7 @@ export default function Home() {
       const nextApprovedMap = { ...approvedSessionMinsMap };
       matchingSessions.forEach((ms: any) => {
         if (ms?.id) {
-          nextApprovedMap[ms.id] = Math.min(
-            MAX_SINGLE_SESSION_MINUTES,
-            Math.max(0, Math.floor(Number(ms.focus_minutes) || 0))
-          );
+          nextApprovedMap[ms.id] = Math.max(0, Math.floor(Number(ms.focus_minutes) || 0));
         }
       });
       setApprovedSessionMinsMap(nextApprovedMap);
@@ -2915,7 +2958,7 @@ export default function Home() {
       } else if ((map[uid].name === "طالبة" || map[uid].name === "طالب") && displayName !== "طالبة") {
         map[uid].name = displayName;
       }
-      map[uid].totalMins += Math.min(MAX_SINGLE_SESSION_MINUTES, mins);
+      map[uid].totalMins += mins;
     });
     leaderboard.forEach((row: any) => {
       const uid = row?.student_id;
@@ -2952,7 +2995,7 @@ export default function Home() {
       } else if ((map[uid].name === "طالبة" || map[uid].name === "طالب") && displayName !== "طالبة") {
         map[uid].name = displayName;
       }
-      map[uid].totalMins += Math.min(MAX_SINGLE_SESSION_MINUTES, mins);
+      map[uid].totalMins += mins;
     });
     leaderboard.forEach((row: any) => {
       const uid = row?.student_id;
@@ -4112,7 +4155,7 @@ export default function Home() {
 
                     <div style={{ background: THEME.bgCardAlt, border: `2px solid ${THEME.emerald}`, padding: "22px", borderRadius: "16px", marginBottom: "24px" }}>
                       <h3 style={{ color: THEME.emeraldBright, margin: 0, fontSize: "1.12rem" }}>
-                        ⏱️ اعتماد ساعات المهام (حد أقصى 5 ساعات (300 دقيقة) للجلسة/المهمة الواحدة)
+                        ⏱️ اعتماد ساعات المهام
                       </h3>
                       <p style={{ margin: "4px 0 12px", fontSize: "0.84rem", color: THEME.textSecondary }}>
                         الساعات المعتمدة من الدكتور تُحسب بدقة في إجمالي الساعات وتحدي الـ 100 ساعة.
@@ -4206,11 +4249,10 @@ export default function Home() {
 
                                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
                                     <label style={{ fontSize: "0.78rem", color: THEME.textSecondary, display: "flex", alignItems: "center", gap: "6px" }}>
-                                      الدقائق المعتمدة (حد أقصى 300):
+                                      الدقائق المعتمدة:
                                       <input
                                         type="number"
                                         min={0}
-                                        max={MAX_SINGLE_SESSION_MINUTES}
                                         value={draftMinsVal}
                                         onChange={e => setTaskApprovalDraftMins(prev => ({ ...prev, [t.id]: e.target.value }))}
                                         style={{ width: "86px", padding: "6px 8px", borderRadius: "8px", background: THEME.bgCardAlt, color: "#fff", border: `1px solid ${THEME.border}`, fontSize: "0.84rem" }}
@@ -4966,7 +5008,7 @@ export default function Home() {
                                         getSessionApprovedMinutes(ls) === 0
                                     );
                                     if (!unapprovedSess) return null;
-                                    const cappedRaw = Math.min(MAX_SINGLE_SESSION_MINUTES, Number(unapprovedSess.focus_minutes) || 0);
+                                    const cappedRaw = Math.max(0, Number(unapprovedSess.focus_minutes) || 0);
                                     return (
                                       <button
                                         type="button"
